@@ -1,6 +1,6 @@
 # Architecture
 
-Status: scope and license confirmed on 2026-12-06. Nothing here is implemented. The facts behind each choice are in [research.md](research.md).
+Status: scope and license confirmed on 2026-12-06. The five hardware risks were measured the same day on an Old 3DS XL. No product component is implemented. The facts behind each choice are in [research.md](research.md).
 
 ## Goal
 
@@ -12,6 +12,7 @@ In scope for v1:
 
 - Games built from source with devkitARM and libctru, packaged as `.cia`.
 - A console running Luma3DS, on the same LAN as the host.
+- Old 3DS as the performance baseline: one application core at 268 MHz. New 3DS only gets faster.
 
 Out of scope for v1:
 
@@ -70,6 +71,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 | 7 | FBI and a QR code for the first install only | It is the installer every modded console already has | FBI for every deploy: one prompt per install |
 | 8 | Rosalina GDB as an optional backend | Real breakpoints and watchpoints when a person is present to enable it | Reimplementing a debugger |
 | 9 | MIT license | `probe` is linked statically into other people's games | Copyleft: would bind every game that links the probe |
+| 10 | Titles are always installed with `AM_StartCiaInstallOverwrite` | Measured: it works whether or not the title exists and on the running title itself; a first install costs about 10 s more than an overwrite | Delete then install, as FBI does: pays the first-install cost every time |
 
 ## Protocol
 
@@ -86,6 +88,8 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 1. Host asks the agent to launch a title. The agent stores the host address and its own title id in the 0x300-byte deliver argument, sets the chainloader and exits.
 2. The game starts. The probe reads the deliver argument and connects back to the host.
 3. On exit, on host request or after a crash report, the probe chainloads to the agent.
+
+The deliver argument starts with a magic number. `APT_ReceiveDeliverArg` reports an argument as received on a cold boot too, so the flag alone does not identify a chainload.
 
 ## Tool surface for agents
 
@@ -124,14 +128,20 @@ A feature is done when its hardware test passes. Emulator and simulator results 
 
 ## Performance budgets
 
-Provisional. Phase 1 measures Wi-Fi throughput and replaces these with numbers.
+Set against the measurements in [research.md](research.md#hardware-measurements), taken on an Old 3DS XL behind a Wi-Fi repeater.
 
-| Metric | Budget |
-|---|---|
-| Probe cost per frame when idle | under 1% of a 16.7 ms frame, no allocation |
-| Probe memory, excluding the socket buffer | under 256 KiB |
-| Screenshot, request to image on the host | under 500 ms |
-| Deploy of a 1 MiB CIA, build output to title running | under 10 s |
+| Metric | Measured baseline | Budget |
+|---|---|---|
+| Probe cost per frame when idle | not measured yet | under 1% of a 16.7 ms frame, no allocation |
+| Probe memory, excluding the socket buffer | not measured yet | under 256 KiB |
+| Top screen screenshot, request to image on the host | 430 ms uncompressed | under 300 ms, which requires compressing on the console |
+| Return from game to agent | 3.1 s | no regression |
+| Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
+
+Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
+
+- Development builds should keep large assets on the SD card, outside the CIA, so each deploy rewrites only code.
+- The agent accepts a file push to the SD card as a separate operation from installing a title.
 
 ## Roadmap
 
@@ -140,7 +150,7 @@ Each phase is a series of small pull requests into `develop`.
 | Phase | Outcome | Needs the console |
 |---|---|---|
 | 0 Foundations | Repository, license, CI skeleton, conventions, these documents | no |
-| 1 Spikes | The five risks below measured on hardware; decisions updated with numbers | yes |
+| 1 Spikes | Done 2026-12-06: the five risks below measured on hardware | yes |
 | 2 Protocol | `core`, schema and code generation, simulator, Python client, golden vectors, fuzzing | no |
 | 3 Agent | CIA with device info, install, launch, delete, files; CLI `deploy` and `run`; QR first install; first MCP tools | yes |
 | 4 Probe | Logs, screenshot, input, return to agent, crash capture and symbolication | yes |
@@ -151,13 +161,20 @@ Each phase is a series of small pull requests into `develop`.
 
 ## Risks and spikes
 
-| # | Risk | Spike |
+Measured on 2026-12-06 with the throwaway app on the `spike/hardware-risks` branch. Numbers are in [research.md](research.md#hardware-measurements).
+
+| # | Risk | Outcome |
 |---|---|---|
-| 1 | Self-update of a running CIA has no settled recipe | Try overwrite install and delete-then-install on the console; keep the one that survives 50 cycles |
-| 2 | Chainload and return with a deliver argument | Agent to game to agent, 100 round trips |
-| 3 | `threadOnException` delivery on a retail unit | Force data abort, prefetch abort and undefined instruction; confirm report and return |
-| 4 | Wi-Fi throughput is unknown | Measure upload and download at several chunk sizes on the target console |
-| 5 | Reading the finished frame from a citro3d game | Compare a captured frame with a known test pattern, pixel by pixel |
+| 1 | Self-update of a running CIA has no settled recipe | Settled: overwrite install onto the running title, then chainload to self. 50 of 50 consecutive cycles passed |
+| 2 | Chainload and return with a deliver argument | Works: 175 of 175 chainloads came back, 3.0 to 3.8 s each |
+| 3 | `threadOnException` delivery on a retail unit | Works for data abort, prefetch abort and undefined instruction. The handler can `longjmp` back into the main loop and the process keeps running |
+| 4 | Wi-Fi throughput is unknown | 550 to 600 KiB/s to the console, 620 to 790 KiB/s from it; chunks of 16 KiB or more |
+| 5 | Reading the finished frame from a citro3d game | Works: 0 of 96,000 pixels differ from the test pattern, through `gfxGetFramebuffer` and through `GSPGPU_ImportDisplayCaptureInfo` |
+
+Open after the spikes:
+
+- Install time for the same CIA varied between 4.5 and 7.2 s across runs. Cause unknown. Host timeouts must allow for it.
+- Nothing was measured on a New 3DS.
 
 ## What still needs a person
 
