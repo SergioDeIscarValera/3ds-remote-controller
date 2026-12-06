@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from rc3ds.protocol.codec import Field, FieldType, Message
 
-DEFAULT_PORT = 17500
+DEFAULT_PORT = 33300
 
 
 class Role(IntEnum):

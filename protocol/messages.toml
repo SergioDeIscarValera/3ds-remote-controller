@@ -7,7 +7,7 @@
 # After editing run: python3 protocol/generate.py
 
 [constants]
-default_port = 17500
+default_port = 33300
 
 [enums.role]
 agent = 0
