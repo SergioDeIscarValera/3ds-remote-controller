@@ -126,6 +126,21 @@ A citro2d test pattern on the top screen, read back and compared pixel by pixel 
 | Top, citro2d | BGR8 | 288,000 | 420 to 436 ms | 0 of 96,000 pixels differ, with either API |
 | Bottom, text console | RGB565 | 153,600 | 229 ms | readable |
 
+### The agent
+
+Builds 84 and 85 of `rc3ds-agent`, driven with the `rc3ds` command line from the host.
+
+| Operation | Result |
+|---|---|
+| First install of the agent, 225 KiB, through the spike | 19.0 s (write 16.6 s, finish 2.4 s) |
+| `rc3ds install --launch` of the agent onto itself, 3 runs | install 5.3 to 6.4 s; agent answering again 9.3 to 10.3 s after the command started |
+| `rc3ds info` | model, system version, Luma version, battery, Wi-Fi and SD space all match the console |
+| `rc3ds delete` of a title that is not installed | refused with `0xD8A083FA`; the agent keeps serving |
+
+IANA assigns TCP 17500, the first default port, to Dropbox LAN sync (`db-lsp`). A PC on the test network listened on it and reset every connection. The default moved to 33300, which IANA leaves unassigned.
+
+For a while the console answered neither ping nor TCP ("no route to host"). It came back on the same address without any action on the host. The address comes from DHCP, so it can change between sessions.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
