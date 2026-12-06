@@ -14,15 +14,20 @@ def simulator_binary() -> Path:
 
 
 @pytest.fixture
-def simulator_port(simulator_binary: Path) -> Iterator[int]:
+def simulator_process(simulator_binary: Path) -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
         [str(simulator_binary), "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
-    assert process.stdout is not None
-    announcement = process.stdout.readline()
     try:
-        yield int(announcement.rsplit(":", 1)[1])
+        yield process
     finally:
         process.terminate()
         _, sanitizer_report = process.communicate(timeout=10)
     assert sanitizer_report == ""
+
+
+@pytest.fixture
+def simulator_port(simulator_process: subprocess.Popen[str]) -> int:
+    assert simulator_process.stdout is not None
+    announcement = simulator_process.stdout.readline()
+    return int(announcement.rsplit(":", 1)[1])

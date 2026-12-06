@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from itertools import count
+from types import TracebackType
+from typing import Self, TypeVar
+
+from rc3ds.protocol.codec import Message
+from rc3ds.protocol.errors import ProtocolError
+from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
+from rc3ds.protocol.messages import ErrorCode, ErrorResponse
+
+ResponseT = TypeVar("ResponseT", bound=Message)
+
+_REQUEST_ID_MODULUS = 2**32
+_Reply = tuple[FrameHeader, bytes]
+
+
+class RemoteError(Exception):
+    """The device understood the frame and refused the request."""
+
+    def __init__(self, code: ErrorCode, detail: str) -> None:
+        super().__init__(f"{code.name.lower()}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+class ConnectionLostError(Exception):
+    """The connection ended before the device answered."""
+
+
+class Connection:
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self._reader = reader
+        self._writer = writer
+        self._request_ids = count(1)
+        self._pending: dict[int, asyncio.Future[_Reply]] = {}
+        self._end_reason: Exception = ConnectionLostError("connection closed")
+        self._receiving = asyncio.create_task(self._receive_until_closed())
+
+    @classmethod
+    async def open(cls, host: str, port: int, *, timeout: float = 5.0) -> Self:
+        async with asyncio.timeout(timeout):
+            reader, writer = await asyncio.open_connection(host, port)
+        return cls(reader, writer)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        self._receiving.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._receiving
+        self._writer.close()
+        with contextlib.suppress(OSError):
+            await self._writer.wait_closed()
+
+    async def request(
+        self, message: Message, response_type: type[ResponseT], *, timeout: float = 10.0
+    ) -> ResponseT:
+        if self._receiving.done():
+            raise self._end_reason
+        request_id = next(self._request_ids) % _REQUEST_ID_MODULUS
+        reply: asyncio.Future[_Reply] = asyncio.get_running_loop().create_future()
+        self._pending[request_id] = reply
+        try:
+            payload = message.encode()
+            header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload))
+            self._writer.write(header.encode() + payload)
+            async with asyncio.timeout(timeout):
+                await self._writer.drain()
+                reply_header, reply_payload = await reply
+        except TimeoutError:
+            raise
+        except OSError as error:
+            raise ConnectionLostError("the connection broke while sending") from error
+        finally:
+            self._pending.pop(request_id, None)
+        return _decode_reply(message, response_type, reply_header, reply_payload)
+
+    async def _receive_until_closed(self) -> None:
+        try:
+            while True:
+                header = FrameHeader.decode(await self._reader.readexactly(HEADER_SIZE))
+                payload = await self._reader.readexactly(header.payload_length)
+                self._deliver(header, payload)
+        except (asyncio.IncompleteReadError, OSError) as error:
+            self._end_reason = self._end_reason_after(error)
+        except ProtocolError as error:
+            self._end_reason = error
+        finally:
+            self._fail_pending()
+
+    def _deliver(self, header: FrameHeader, payload: bytes) -> None:
+        if header.kind is not FrameKind.RESPONSE:
+            return
+        reply = self._pending.get(header.request_id)
+        if reply is not None and not reply.done():
+            reply.set_result((header, payload))
+        elif header.type == ErrorResponse.TYPE:
+            self._end_reason = _remote_error(payload)
+
+    def _end_reason_after(self, error: Exception) -> Exception:
+        if isinstance(self._end_reason, RemoteError):
+            return self._end_reason
+        lost = ConnectionLostError("the device closed the connection")
+        lost.__cause__ = error
+        return lost
+
+    def _fail_pending(self) -> None:
+        for reply in self._pending.values():
+            if not reply.done():
+                reply.set_exception(self._end_reason)
+
+
+def _remote_error(payload: bytes) -> RemoteError:
+    error = ErrorResponse.decode(payload)
+    return RemoteError(error.code, error.detail)
+
+
+def _decode_reply(
+    request: Message, response_type: type[ResponseT], header: FrameHeader, payload: bytes
+) -> ResponseT:
+    if header.type == ErrorResponse.TYPE:
+        raise _remote_error(payload)
+    if header.type != request.TYPE:
+        raise ProtocolError(f"reply of type {header.type} to a request of type {request.TYPE}")
+    return response_type.decode(payload)
