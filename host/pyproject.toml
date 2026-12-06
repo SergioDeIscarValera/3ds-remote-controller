@@ -8,6 +8,12 @@ dependencies = []
 
 [project.scripts]
 rc3ds = "rc3ds.cli:main"
+rc3ds-mcp = "rc3ds.mcp_server:main"
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.3,<3",
+]
 
 [dependency-groups]
 dev = [

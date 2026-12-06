@@ -10,11 +10,11 @@ from pathlib import Path
 from rc3ds import cia, discovery
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.device import luma_version, model_name
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import DEFAULT_PORT, DeviceInfoResponse
 
-HOST_VARIABLE = "RC3DS_HOST"
-MODEL_NAMES = ("3DS", "3DS XL", "New 3DS", "2DS", "New 3DS XL", "New 2DS XL")
+HOST_VARIABLE = discovery.HOST_VARIABLE
 GIBIBYTE = 1024**3
 
 Command = Callable[[Agent, argparse.Namespace], Awaitable[None]]
@@ -31,21 +31,14 @@ def _title_id(text: str) -> int:
         raise argparse.ArgumentTypeError(f"{text!r} is not a hexadecimal title id") from None
 
 
-def _luma_version(packed: int) -> str:
-    if packed == 0:
-        return "not detected"
-    return f"{packed >> 24}.{packed >> 16 & 0xFF}.{packed >> 8 & 0xFF}"
-
-
 def _describe(info: DeviceInfoResponse) -> str:
-    model = MODEL_NAMES[info.model] if info.model < len(MODEL_NAMES) else f"model {info.model}"
     charging = ", charging" if info.is_charging else ""
     free, total = info.sd_free_bytes / GIBIBYTE, info.sd_total_bytes / GIBIBYTE
     return "\n".join(
         [
-            f"model    {model}",
+            f"model    {model_name(info.model)}",
             f"system   {info.system_version}",
-            f"luma     {_luma_version(info.luma_version)}",
+            f"luma     {luma_version(info.luma_version)}",
             f"battery  {info.battery_percent}%{charging}",
             f"wifi     {info.wifi_strength}/3",
             f"sd free  {free:.1f} of {total:.1f} GiB",
