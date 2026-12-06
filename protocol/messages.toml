@@ -1,0 +1,43 @@
+# Wire messages of the rc3ds protocol. Field order is wire order.
+#
+# Field types: u8, u16, u32, u64, i32, text (u16 length prefix, UTF-8),
+# rest (every remaining byte; only as the last field).
+#
+# After editing run: python3 protocol/generate.py
+
+[enums.role]
+agent = 0
+probe = 1
+
+[enums.error_code]
+unknown_type = 1
+malformed_payload = 2
+unsupported_version = 3
+
+[operations.error]
+type = 0
+response = [
+    { name = "code", type = "u16" },
+    { name = "detail", type = "text" },
+]
+
+[operations.hello]
+type = 1
+request = [
+    { name = "client", type = "text" },
+]
+response = [
+    { name = "role", type = "u8" },
+    { name = "build", type = "u32" },
+    { name = "title_id", type = "u64" },
+    { name = "features", type = "u32" },
+]
+
+[operations.ping]
+type = 2
+request = [
+    { name = "token", type = "u32" },
+]
+response = [
+    { name = "token", type = "u32" },
+]
