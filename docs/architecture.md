@@ -72,6 +72,8 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 | 8 | Rosalina GDB as an optional backend | Real breakpoints and watchpoints when a person is present to enable it | Reimplementing a debugger |
 | 9 | MIT license | `probe` is linked statically into other people's games | Copyleft: would bind every game that links the probe |
 | 10 | Titles are always installed with `AM_StartCiaInstallOverwrite` | Measured: it works whether or not the title exists and on the running title itself; a first install costs about 10 s more than an overwrite | Delete then install, as FBI does: pays the first-install cost every time |
+| 11 | The agent announces itself by UDP broadcast every 2 s; hosts also query | Measured: the console missed 38 of 40 broadcast queries, but every announcement arrived. Wi-Fi power saving makes a 3DS a poor receiver of broadcasts and a good sender | Query-only discovery, as 3dslink does: needs retries and still fails often |
+| 12 | Default port 33300, TCP and UDP | Unassigned by IANA | 17500: assigned to Dropbox LAN sync, which a PC on the test network was running |
 
 ## Protocol
 
@@ -91,7 +93,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - Requests carry an id; responses echo it. Unsolicited events (log lines, crash, exit) use id 0.
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
-- Discovery by UDP broadcast, with a fixed address as fallback.
+- Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
 - Pairing: the console shows a code on first contact; later connections prove knowledge of the shared secret by HMAC challenge. Without it, anyone on the LAN could install software on the console.
 
 ## Launch and return
@@ -163,7 +165,7 @@ Each phase is a series of small pull requests into `develop`.
 | 0 Foundations | Repository, license, CI skeleton, conventions, these documents | no |
 | 1 Spikes | Done 2026-12-06: the five risks below measured on hardware | yes |
 | 2 Protocol | Done 2026-12-06: `core`, schema and code generation, simulator, Python client, golden bytes, fuzzing | no |
-| 3 Agent | In progress. Built and tested off the console: CIA with device info, install, launch and delete; `rc3ds` command line. Remaining: hardware validation, files, QR first install, first MCP tools | yes |
+| 3 Agent | In progress. Validated on the console: device info, install, launch, delete, self-update and discovery, driven by the `rc3ds` command line. Remaining: files, QR first install, first MCP tools | yes |
 | 4 Probe | Logs, screenshot, input, return to agent, crash capture and symbolication | yes |
 | 5 Metrics | Frame, CPU, GPU and memory telemetry; budget assertions | yes |
 | 6 Tests | Scenario runner, golden images, frame stepping, state values, hardware suite | yes |
