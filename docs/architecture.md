@@ -90,7 +90,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - First exchange is `hello`: protocol version, role (`agent` or `probe`), feature bits, title id. The host refuses a major version it does not know.
 - Requests carry an id; responses echo it. Unsolicited events (log lines, crash, exit) use id 0.
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
-- Message layouts live in one schema file. The C header and the Python module are generated from it, and both test suites read the same golden vectors.
+- Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery by UDP broadcast, with a fixed address as fallback.
 - Pairing: the console shows a code on first contact; later connections prove knowledge of the shared secret by HMAC challenge. Without it, anyone on the LAN could install software on the console.
 
