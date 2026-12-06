@@ -16,3 +16,7 @@ class BadFlagsError(ProtocolError):
 
 class PayloadTooLargeError(ProtocolError):
     pass
+
+
+class MalformedPayloadError(ProtocolError):
+    pass
