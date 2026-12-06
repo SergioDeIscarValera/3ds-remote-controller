@@ -14,9 +14,19 @@ def simulator_binary() -> Path:
 
 
 @pytest.fixture
-def simulator_process(simulator_binary: Path) -> Iterator[subprocess.Popen[str]]:
+def simulator_state(tmp_path: Path) -> Path:
+    return tmp_path
+
+
+@pytest.fixture
+def simulator_process(
+    simulator_binary: Path, simulator_state: Path
+) -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
-        [str(simulator_binary), "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        [str(simulator_binary), "0", str(simulator_state)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
     try:
         yield process
