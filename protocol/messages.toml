@@ -2,6 +2,7 @@
 #
 # Field types: u8, u16, u32, u64, i32, text (u16 length prefix, UTF-8),
 # rest (every remaining byte; only as the last field).
+# An unsigned field may name an enum; the wire format does not change.
 #
 # After editing run: python3 protocol/generate.py
 
@@ -17,7 +18,7 @@ unsupported_version = 3
 [operations.error]
 type = 0
 response = [
-    { name = "code", type = "u16" },
+    { name = "code", type = "u16", enum = "error_code" },
     { name = "detail", type = "text" },
 ]
 
@@ -27,7 +28,7 @@ request = [
     { name = "client", type = "text" },
 ]
 response = [
-    { name = "role", type = "u8" },
+    { name = "role", type = "u8", enum = "role" },
     { name = "build", type = "u32" },
     { name = "title_id", type = "u64" },
     { name = "features", type = "u32" },
