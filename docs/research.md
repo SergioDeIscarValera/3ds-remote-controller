@@ -6,8 +6,7 @@ Snapshot: 2026-12-06. Facts the design depends on, with their source and how far
 - **local**: confirmed in the toolchain installed on the development host (libctru 2.7.0 headers).
 - **inferred**: follows from source that was read, not exercised.
 - **unverified**: secondary source or memory.
-
-Nothing below has been exercised on hardware yet. The hardware spikes in [architecture.md](architecture.md#risks-and-spikes) exist to close that gap.
+- **measured**: exercised on a real console; see [Hardware measurements](#hardware-measurements).
 
 ## What already exists
 
@@ -39,7 +38,7 @@ Read at [LumaTeam/Luma3DS](https://github.com/LumaTeam/Luma3DS) master `78d2a27`
 | With the debugger or InputRedirection enabled, sleep is blocked. Losing Wi-Fi can freeze the console. | source (release notes), unverified (freeze) |
 | Rosalina screenshots: BMP under `/luma/screenshots`, menu only, no IPC. | source (`menus.c`) |
 | Unhandled ARM11 crash: the console reboots, shows the exception screen and waits for a button. The dump is written only if A is pressed. | source (`arm9/source/exceptions.c`) |
-| A thread that registers `threadOnException` gets the exception delivered to its own handler instead. Luma forces this on for retail units. | source (`k11_extension/source/fatalExceptionHandlersMain.c`, `arm9/source/patches.c`), local (`3ds/thread.h`) |
+| A thread that registers `threadOnException` gets the exception delivered to its own handler instead. Luma forces this on for retail units. | source (`k11_extension/source/fatalExceptionHandlersMain.c`, `arm9/source/patches.c`), measured |
 | Luma replaces existing system modules only. It cannot start a new background module. | source (`arm9/source/firm.c`, `sysmodules/loader/source/loader.c`) |
 | `hb:ldr` `SetTarget`/`SetArgv` select the `.3dsx` loaded the next time the takeover title starts. | source (`sysmodules/loader/source/hbldr.c`) |
 | A CIA app can use `hb:ldr` and chainload to the takeover title to run a `.3dsx`. | inferred |
@@ -50,14 +49,14 @@ Read at [LumaTeam/Luma3DS](https://github.com/LumaTeam/Luma3DS) master `78d2a27`
 
 | Need | API | Status |
 |---|---|---|
-| Install a CIA without a prompt | `AM_StartCiaInstall`, `FSFILE_Write`, `AM_FinishCiaInstall`, `AM_CancelCIAInstall`, `AM_DeleteTitle` through `am:net` | source (FBI, Universal-Updater), local |
-| Overwrite an installed title | `AM_StartCiaInstallOverwrite` | local; not implemented in Azahar |
-| Self-update | Three different recipes in FBI, Checkpoint and Universal-Updater | source; no settled idiom |
-| Launch a title | `aptSetChainloader(titleId, mediaType)`, executed inside `aptExit()` | source (`libctru/source/services/apt.c`), local |
-| Pass data across the jump | `aptSetChainloaderArgs`, 0x300 bytes | local |
+| Install a CIA without a prompt | `AM_StartCiaInstall`, `FSFILE_Write`, `AM_FinishCiaInstall`, `AM_CancelCIAInstall`, `AM_DeleteTitle` through `am:net` | source (FBI, Universal-Updater), measured |
+| Overwrite an installed title | `AM_StartCiaInstallOverwrite` | measured; not implemented in Azahar |
+| Self-update | Three different recipes in FBI, Checkpoint and Universal-Updater. Checkpoint's overwrite install is the one that was measured | source, measured |
+| Launch a title | `aptSetChainloader(titleId, mediaType)`, executed inside `aptExit()` | source (`libctru/source/services/apt.c`), measured |
+| Pass data across the jump | `aptSetChainloaderArgs`, 0x300 bytes, read back with `APT_ReceiveDeliverArg` | measured |
 | Return to the launcher | `aptSetChainloaderToCaller`, or chainload to a known title id | local |
-| Crash handler | `threadOnException(handler, stack, data)` | local |
-| Read the displayed frame | `gfxGetFramebuffer`, `GSPGPU_ImportDisplayCaptureInfo`; screens are 240 px wide portrait buffers, BGR8 by default | local |
+| Crash handler | `threadOnException(handler, stack, data)` | measured |
+| Read the displayed frame | `gfxGetFramebuffer`, `GSPGPU_ImportDisplayCaptureInfo`; screens are 240 px wide portrait buffers, BGR8 by default | measured |
 | Frame timing | `svcGetSystemTick`, `osTickCounter*`, `C3D_GetProcessingTime`, `C3D_GetDrawingTime`, `C3D_GetCmdBufUsage` | local |
 | GPU operation timing | `GSPGPU_SetPerfLogMode`, `GSPGPU_GetPerfLog` | source |
 | Memory | `osGetMemRegionUsed/Free`, `linearSpaceFree`, `vramSpaceFree`, `mallinfo` | local |
@@ -65,13 +64,75 @@ Read at [LumaTeam/Luma3DS](https://github.com/LumaTeam/Luma3DS) master `78d2a27`
 
 Raw frame sizes: top 288,000 bytes, bottom 230,400 bytes in BGR8.
 
+## Hardware measurements
+
+Taken on 2026-12-06 with the throwaway app on the `spike/hardware-risks` branch.
+
+Console: Old 3DS XL, system 11.17.0-50E, Luma3DS 13.4, on Wi-Fi behind a repeater, 67 to 90 ms ping from the host.
+
+### Transfer over TCP
+
+2 MiB per run.
+
+| Chunk size | Host to console | Console to host |
+|---|---|---|
+| 1 KiB | 402 KiB/s | 498 KiB/s |
+| 4 KiB | 538 KiB/s | 621 KiB/s |
+| 16 KiB | 577 KiB/s | 706 KiB/s |
+| 64 KiB | 608 KiB/s | 629 KiB/s |
+| 128 KiB | 552 KiB/s | 786 KiB/s |
+
+One run per cell, so differences above 16 KiB are within noise.
+
+### Installing a CIA
+
+Time on the console from the first byte to `AM_FinishCiaInstall` returning, with a 128 KiB write buffer.
+
+| Case | Size | Total | Writing | Finishing |
+|---|---|---|---|---|
+| Overwrite of an installed title | 226 to 247 KiB | 4.5 to 7.2 s | 2.3 to 5.4 s | 1.7 to 2.7 s |
+| Overwrite of an installed title | 2.24 MiB | 11.7 s | 8.7 s | 2.9 s |
+| First install of a title | 226 KiB | 15.8 s | 13.8 s | 2.0 s |
+| First install of a title | 2.24 MiB | 21.9 s | 19.4 s | 2.5 s |
+
+- `AM_StartCiaInstall` on a title that already exists fails with `0xC8E083FC`.
+- `AM_StartCiaInstallOverwrite` succeeds whether or not the title exists.
+- Deleting the title first turns every install into a first install, about 10 s slower.
+- Waiting after a relaunch before installing made no difference.
+- No prompt appears on the console in any case.
+
+### Self-update
+
+The running title installed a new build of itself with `AM_StartCiaInstallOverwrite`, kept running, and reported the new build number after a chainload to itself. 50 of 50 consecutive cycles passed, each one an install onto the running title followed by a relaunch.
+
+An earlier run stopped at cycle 16: the host script used a 5 s socket timeout and the slowest write phase took 5.4 s. The console was not affected and went on to serve 100 chainloads.
+
+### Chainload and return
+
+175 of 175 chainloads to self came back with the deliver argument intact, 3.0 to 3.8 s from the request to the relaunched process answering on TCP.
+
+`APT_ReceiveDeliverArg` reported an argument as received on a cold boot, with sender `0xFFFFFFFFFFFFFFFF`. After a chainload the sender is the title that jumped.
+
+### Crash handling
+
+With `threadOnException` registered on the main thread, a write to address 0, a jump to an unmapped address and an undefined instruction each reached the handler with the exception type, fault address and full register set. The handler left with `longjmp` into the main loop and the process went on serving requests. `arm-none-eabi-addr2line` mapped each reported `pc` to the faulting source line.
+
+### Frame capture
+
+A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.
+
+| Screen | Format | Bytes | Request to image | Result |
+|---|---|---|---|---|
+| Top, citro2d | BGR8 | 288,000 | 420 to 436 ms | 0 of 96,000 pixels differ, with either API |
+| Bottom, text console | RGB565 | 153,600 | 229 ms | readable |
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
 
 | Finding | Status |
 |---|---|
-| `soc:U` maps onto host sockets, so a listener inside the emulator is reachable from the host. | inferred from `src/core/hle/service/soc/soc_u.cpp` |
+| `soc:U` maps onto host sockets, so a listener inside the emulator is reachable from the host. | confirmed by running the spike in Azahar 2127.1 and driving it from the host |
 | CIA install and title delete are implemented. Overwrite install is not. | source (`src/core/hle/service/am/am_net.cpp`) |
 | UDP RPC on 45987: memory, screenshot, input, performance stats, save states. Off by default (`enable_rpc_server`). | source (`src/core/rpc/`) |
 | Only the Qt frontend builds. No confirmed headless mode. | source |
