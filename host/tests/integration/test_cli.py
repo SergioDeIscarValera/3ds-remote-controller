@@ -2,7 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli
+from rc3ds import cli, discovery
+from rc3ds.discovery import Console
+from rc3ds.protocol.messages import Role
 from tests.test_cia import TITLE_ID, build_cia
 
 
@@ -91,13 +93,60 @@ def test_an_unreachable_console_fails_with_a_message(capsys: pytest.CaptureFixtu
     assert capsys.readouterr().err.startswith("rc3ds: ")
 
 
-def test_a_missing_address_is_a_usage_error(
+def console(name: str, port: int, address: str = "127.0.0.1") -> Console:
+    return Console(address, port, Role.AGENT, 95, 0x000400000F3D5A00, name)
+
+
+def pretend_the_network_holds(monkeypatch: pytest.MonkeyPatch, *consoles: Console) -> None:
+    async def fake_discover(timeout: float = 0, **options: object) -> list[Console]:
+        return list(consoles)
+
+    monkeypatch.delenv(cli.HOST_VARIABLE, raising=False)
+    monkeypatch.setattr(discovery, "discover", fake_discover)
+
+
+def test_without_an_address_the_discovered_console_is_used(
+    simulator_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pretend_the_network_holds(monkeypatch, console("simulator", simulator_port))
+
+    assert cli.main(["info"]) == 0
+
+    captured = capsys.readouterr()
+    assert "model    3DS XL" in captured.out
+    assert "using 'simulator' at 127.0.0.1" in captured.err
+
+
+def test_without_an_address_and_no_console_around_it_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv(cli.HOST_VARIABLE, raising=False)
+    pretend_the_network_holds(monkeypatch)
 
-    with pytest.raises(SystemExit) as stopped:
-        cli.main(["info"])
+    assert cli.main(["info"]) == 1
 
-    assert stopped.value.code == 2
-    assert "no console address" in capsys.readouterr().err
+    assert "no console found on the network" in capsys.readouterr().err
+
+
+def test_discover_lists_every_console(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pretend_the_network_holds(
+        monkeypatch, console("Sergio", 33300, "192.168.1.64"), console("kitchen", 33300, "10.0.0.9")
+    )
+
+    assert cli.main(["discover"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "192.168.1.64:33300  Sergio  agent build 95, title 000400000F3D5A00",
+        "10.0.0.9:33300  kitchen  agent build 95, title 000400000F3D5A00",
+    ]
+
+
+def test_discover_with_nothing_found_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pretend_the_network_holds(monkeypatch)
+
+    assert cli.main(["discover"]) == 1
+
+    assert "no console answered" in capsys.readouterr().err

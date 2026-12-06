@@ -7,7 +7,7 @@ import sys
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
-from rc3ds import cia
+from rc3ds import cia, discovery
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.protocol.errors import ProtocolError
@@ -18,6 +18,10 @@ MODEL_NAMES = ("3DS", "3DS XL", "New 3DS", "2DS", "New 3DS XL", "New 2DS XL")
 GIBIBYTE = 1024**3
 
 Command = Callable[[Agent, argparse.Namespace], Awaitable[None]]
+
+
+class NoConsoleError(Exception):
+    """Discovery found no console to talk to."""
 
 
 def _title_id(text: str) -> int:
@@ -47,6 +51,21 @@ def _describe(info: DeviceInfoResponse) -> str:
             f"sd free  {free:.1f} of {total:.1f} GiB",
         ]
     )
+
+
+def _card(console: discovery.Console) -> str:
+    return (
+        f"{console.address}:{console.port}  {console.name}  "
+        f"{console.role.name.lower()} build {console.build}, title {console.title_id:016X}"
+    )
+
+
+async def _discover(arguments: argparse.Namespace) -> None:
+    consoles = await discovery.discover(arguments.timeout)
+    if not consoles:
+        raise NoConsoleError("no console answered")
+    for console in consoles:
+        print(_card(console))
 
 
 async def _info(agent: Agent, arguments: argparse.Namespace) -> None:
@@ -83,10 +102,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--host",
         default=os.environ.get(HOST_VARIABLE),
-        help=f"address of the console (default: ${HOST_VARIABLE})",
+        help=f"address of the console (default: ${HOST_VARIABLE}, else the first one discovered)",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     commands = parser.add_subparsers(dest="command", required=True)
+
+    find = commands.add_parser("discover", help="list the consoles on the local network")
+    find.add_argument(
+        "--timeout",
+        type=float,
+        default=discovery.DEFAULT_TIMEOUT,
+        help="seconds to listen (default: %(default)s)",
+    )
 
     commands.add_parser("info", help="show the console and agent state").set_defaults(run=_info)
 
@@ -105,8 +132,23 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def _address(arguments: argparse.Namespace) -> tuple[str, int]:
+    if arguments.host:
+        return arguments.host, arguments.port
+    consoles = await discovery.discover(first_only=True)
+    if not consoles:
+        raise NoConsoleError(f"no console found on the network: pass --host or set {HOST_VARIABLE}")
+    console = consoles[0]
+    print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
+    return console.address, console.port
+
+
 async def _run(arguments: argparse.Namespace) -> None:
-    async with await Connection.open(arguments.host, arguments.port) as connection:
+    if arguments.command == "discover":
+        await _discover(arguments)
+        return
+    host, port = await _address(arguments)
+    async with await Connection.open(host, port) as connection:
         command: Command = arguments.run
         await command(Agent(connection), arguments)
 
@@ -114,11 +156,16 @@ async def _run(arguments: argparse.Namespace) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
-    if not arguments.host:
-        parser.error(f"no console address: pass --host or set {HOST_VARIABLE}")
     try:
         asyncio.run(_run(arguments))
-    except (RemoteError, ConnectionLostError, ProtocolError, cia.CiaError, OSError) as error:
+    except (
+        RemoteError,
+        ConnectionLostError,
+        ProtocolError,
+        cia.CiaError,
+        NoConsoleError,
+        OSError,
+    ) as error:
         print(f"rc3ds: {error or type(error).__name__}", file=sys.stderr)
         return 1
     return 0
