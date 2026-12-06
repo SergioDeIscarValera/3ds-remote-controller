@@ -43,7 +43,7 @@ class Parsing(unittest.TestCase):
             schema_with(bad={"type": 1, "request": fields})
 
     def test_rejects_a_field_with_extra_keys(self) -> None:
-        with self.assertRaisesRegex(generate.SchemaError, "exactly"):
+        with self.assertRaisesRegex(generate.SchemaError, "optionally"):
             schema_with(bad={"type": 1, "request": [{"name": "x", "type": "u8", "size": 4}]})
 
     def test_rejects_two_operations_with_one_type(self) -> None:
@@ -67,7 +67,51 @@ class Parsing(unittest.TestCase):
             generate.parse_schema({"enums": {"role": {"agent": 0, "probe": 0}}})
 
 
+class Enums(unittest.TestCase):
+    def schema(self, field: dict[str, str]) -> generate.Schema:
+        document = {
+            "enums": {"role": {"agent": 0}},
+            "operations": {"demo": {"type": 1, "response": [field]}},
+        }
+        return generate.parse_schema(document)
+
+    def test_a_field_may_name_an_enum(self) -> None:
+        schema = self.schema({"name": "role", "type": "u8", "enum": "role"})
+        self.assertEqual(schema.messages[0].fields[0].enum, "role")
+
+    def test_rejects_an_unknown_enum(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "unknown enum"):
+            self.schema({"name": "role", "type": "u8", "enum": "colour"})
+
+    def test_rejects_an_enum_on_a_text_field(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "unsigned integer"):
+            self.schema({"name": "role", "type": "text", "enum": "role"})
+
+
 class Rendering(unittest.TestCase):
+    def test_python_messages_carry_type_fields_and_enum_annotations(self) -> None:
+        document = {
+            "enums": {"role": {"agent": 0}},
+            "operations": {
+                "demo": {
+                    "type": 5,
+                    "response": [
+                        {"name": "role", "type": "u8", "enum": "role"},
+                        {"name": "label", "type": "text"},
+                    ],
+                }
+            },
+        }
+        source = generate.render_python(generate.parse_schema(document))
+        self.assertIn("class Role(IntEnum):\n    AGENT = 0\n", source)
+        self.assertIn("class DemoResponse(Message):\n    TYPE: ClassVar[int] = 5\n", source)
+        self.assertIn('Field("role", FieldType.U8, Role),', source)
+        self.assertIn("    role: Role\n    label: str\n", source)
+
+    def test_python_single_field_table_stays_on_one_line(self) -> None:
+        source = generate.render_python(schema_with(ping=PING))
+        self.assertIn('= (Field("token", FieldType.U32),)\n', source)
+
     def test_layout_rows_follow_field_order(self) -> None:
         fields = [{"name": "first", "type": "u8"}, {"name": "second", "type": "text"}]
         source = generate.render_c_source(schema_with(demo={"type": 5, "response": fields}))
