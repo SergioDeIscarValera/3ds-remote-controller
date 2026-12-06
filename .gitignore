@@ -8,3 +8,7 @@ build/
 __pycache__/
 .venv/
 dist/
+.hypothesis/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
