@@ -190,6 +190,8 @@ def render_c_header(schema: Schema) -> str:
         *(c_enum(enum.name.upper(), list(enum.members)) for enum in schema.enums),
         *(c_struct(message) for message in schema.messages),
         "".join(f"extern const rc3ds_layout {c_layout_name(m)};\n" for m in schema.messages),
+        f"#define RC3DS_LAYOUT_COUNT {len(schema.messages)}\n"
+        "extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];\n",
         "#endif\n",
     ]
     return "\n".join(sections)
@@ -214,8 +216,20 @@ def render_c_source(schema: Schema) -> str:
         for operation in schema.operations
         for message in operation.messages
     ]
+    registry = (
+        "/* clang-format off */\n"
+        "const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {\n"
+        + "".join(f"    &{c_layout_name(message)},\n" for message in schema.messages)
+        + "};\n"
+        "/* clang-format on */\n"
+    )
     return "\n".join(
-        [f'/* {BANNER} */\n#include "rc3ds/messages.h"\n', "#include <stddef.h>\n", *layouts]
+        [
+            f'/* {BANNER} */\n#include "rc3ds/messages.h"\n',
+            "#include <stddef.h>\n",
+            *layouts,
+            registry,
+        ]
     )
 
 

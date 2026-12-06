@@ -52,4 +52,7 @@ extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_PING_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PING_RESPONSE_LAYOUT;
 
+#define RC3DS_LAYOUT_COUNT 5
+extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
+
 #endif
