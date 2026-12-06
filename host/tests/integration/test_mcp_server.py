@@ -1,0 +1,192 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp import Client
+from mcp.types import CallToolResult, TextContent
+
+from rc3ds import discovery
+from rc3ds.discovery import Console
+from rc3ds.mcp_server import server
+from rc3ds.protocol.messages import Role
+from tests.test_cia import TITLE_ID, build_cia
+
+TOOLS = {"discover_consoles", "console_info", "install_title", "launch_title", "delete_title"}
+
+
+def text(result: CallToolResult) -> str:
+    return " ".join(block.text for block in result.content if isinstance(block, TextContent))
+
+
+async def call(tool: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
+    async with Client(server) as client:
+        return await client.call_tool(tool, arguments or {})
+
+
+def pretend_the_network_holds(monkeypatch: pytest.MonkeyPatch, *consoles: Console) -> None:
+    async def fake_discover(timeout: float = 0, **options: object) -> list[Console]:
+        return list(consoles)
+
+    monkeypatch.delenv(discovery.HOST_VARIABLE, raising=False)
+    monkeypatch.setattr(discovery, "discover", fake_discover)
+
+
+@pytest.fixture
+def host(simulator_port: int) -> str:
+    return f"127.0.0.1:{simulator_port}"
+
+
+@pytest.fixture
+def game(tmp_path: Path) -> Path:
+    path = tmp_path / "game.cia"
+    path.write_bytes(build_cia())
+    return path
+
+
+def events(state: Path) -> list[str]:
+    return (state / "events.log").read_text().splitlines()
+
+
+async def test_lists_the_tools_with_their_hints() -> None:
+    async with Client(server) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    assert set(tools) == TOOLS
+    assert tools["console_info"].annotations is not None
+    assert tools["console_info"].annotations.read_only_hint
+    assert tools["delete_title"].annotations is not None
+    assert tools["delete_title"].annotations.destructive_hint
+    assert all(tools[name].description for name in TOOLS)
+
+
+async def test_console_info_describes_the_device(host: str) -> None:
+    result = await call("console_info", {"host": host})
+
+    assert not result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["model"] == "3DS XL"
+    assert result.structured_content["luma_version"] == "13.4.0"
+    assert result.structured_content["agent_title_id"] == "000400000F3D5A00"
+
+
+async def test_install_reports_progress_and_can_launch(
+    host: str, game: Path, simulator_state: Path
+) -> None:
+    reported: list[tuple[float, float | None]] = []
+
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        reported.append((progress, total))
+
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "install_title",
+            {"cia_path": str(game), "launch": True, "host": host},
+            progress_callback=record,
+        )
+
+    assert not result.is_error, text(result)
+    assert result.structured_content is not None
+    assert result.structured_content["title_id"] == f"{TITLE_ID:016X}"
+    assert result.structured_content["launched"] is True
+    assert reported[-1] == (game.stat().st_size, game.stat().st_size)
+    assert events(simulator_state) == [f"install {game.stat().st_size}", f"launch {TITLE_ID:016x}"]
+
+
+async def test_launch_and_delete_take_hexadecimal_ids(host: str, simulator_state: Path) -> None:
+    launched = await call("launch_title", {"title_id": "000400000F3D5000", "host": host})
+    deleted = await call("delete_title", {"title_id": "0x000400000f3d5100", "host": host})
+
+    assert not launched.is_error
+    assert not deleted.is_error
+    assert events(simulator_state) == ["launch 000400000f3d5000", "delete 000400000f3d5100"]
+
+
+async def test_a_title_id_that_is_not_hexadecimal_is_refused(host: str) -> None:
+    result = await call("launch_title", {"title_id": "pokemon", "host": host})
+
+    assert result.is_error
+
+
+async def test_a_refusal_from_the_device_is_an_error_result(
+    host: str, game: Path, simulator_state: Path
+) -> None:
+    (simulator_state / "refuse-install").touch()
+
+    result = await call("install_title", {"cia_path": str(game), "host": host})
+
+    assert result.is_error
+    assert "0xC8E083FC" in text(result)
+
+
+async def test_a_file_that_is_not_a_cia_is_refused_before_connecting(
+    host: str, tmp_path: Path, simulator_state: Path
+) -> None:
+    notes = tmp_path / "notes.txt"
+    notes.write_bytes(b"x" * 0x3000)
+
+    result = await call("install_title", {"cia_path": str(notes), "host": host})
+
+    assert result.is_error
+    assert "not a CIA" in text(result)
+    assert not (simulator_state / "events.log").exists()
+
+
+async def test_a_missing_file_is_an_error_result(host: str, tmp_path: Path) -> None:
+    result = await call("install_title", {"cia_path": str(tmp_path / "gone.cia"), "host": host})
+
+    assert result.is_error
+    assert "gone.cia" in text(result)
+
+
+async def test_without_a_host_the_discovered_console_is_used(
+    simulator_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = Console("127.0.0.1", simulator_port, Role.AGENT, 0, TITLE_ID, "simulator")
+    pretend_the_network_holds(monkeypatch, found)
+
+    result = await call("console_info")
+
+    assert not result.is_error, text(result)
+    assert result.structured_content is not None
+    assert result.structured_content["address"] == "127.0.0.1"
+
+
+async def test_without_a_host_and_no_console_around_the_error_says_what_to_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend_the_network_holds(monkeypatch)
+
+    result = await call("console_info")
+
+    assert result.is_error
+    assert "RC3DS Agent app must be open" in text(result)
+
+
+async def test_an_unreachable_console_is_an_error_result() -> None:
+    result = await call("console_info", {"host": "127.0.0.1:1"})
+
+    assert result.is_error
+    assert "127.0.0.1" in text(result)
+
+
+async def test_discover_consoles_lists_what_the_network_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend_the_network_holds(
+        monkeypatch, Console("192.168.1.64", 33300, Role.AGENT, 95, TITLE_ID, "Sergio")
+    )
+
+    result = await call("discover_consoles")
+
+    assert result.structured_content == {
+        "result": [
+            {
+                "address": "192.168.1.64",
+                "port": 33300,
+                "name": "Sergio",
+                "role": "agent",
+                "build": 95,
+                "title_id": f"{TITLE_ID:016X}",
+            }
+        ]
+    }

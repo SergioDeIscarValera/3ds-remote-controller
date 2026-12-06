@@ -80,7 +80,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install locked dependencies
-        run: uv sync --locked
+        run: uv sync --locked --all-extras
       - name: Lint
         run: uv run ruff check .
       - name: Format
