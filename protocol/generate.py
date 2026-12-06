@@ -77,6 +77,7 @@ class Enum:
 
 @dataclass(frozen=True)
 class Schema:
+    constants: tuple[tuple[str, int], ...]
     enums: tuple[Enum, ...]
     operations: tuple[Operation, ...]
 
@@ -150,7 +151,16 @@ def parse_enum(name: str, raw: dict[str, int]) -> Enum:
     return Enum(require_name(name, "enum"), members)
 
 
+def parse_constants(raw: dict[str, Any]) -> tuple[tuple[str, int], ...]:
+    for name, value in raw.items():
+        require_name(name, "constant")
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise SchemaError(f"constant {name}: must be an integer")
+    return tuple(raw.items())
+
+
 def parse_schema(document: dict[str, Any]) -> Schema:
+    constants = parse_constants(document.get("constants", {}))
     enums = tuple(parse_enum(name, raw) for name, raw in document.get("enums", {}).items())
     enum_names = {enum.name for enum in enums}
     operations = tuple(
@@ -160,7 +170,8 @@ def parse_schema(document: dict[str, Any]) -> Schema:
     type_ids = [operation.type_id for operation in operations]
     if len(set(type_ids)) != len(type_ids):
         raise SchemaError("two operations share a type")
-    return Schema(enums, tuple(sorted(operations, key=lambda operation: operation.type_id)))
+    ordered = tuple(sorted(operations, key=lambda operation: operation.type_id))
+    return Schema(constants, enums, ordered)
 
 
 def load_schema(path: Path) -> Schema:
@@ -189,6 +200,7 @@ def render_c_header(schema: Schema) -> str:
     sections = [
         f"{C_BANNER}#ifndef RC3DS_MESSAGES_H\n#define RC3DS_MESSAGES_H\n",
         '#include "rc3ds/message.h"\n',
+        "".join(f"#define RC3DS_{name.upper()} {value}\n" for name, value in schema.constants),
         c_enum("TYPE", type_ids),
         *(c_enum(enum.name.upper(), list(enum.members)) for enum in schema.enums),
         *(c_struct(message) for message in schema.messages if message.fields),
@@ -282,6 +294,7 @@ def python_message(operation: Operation, message: Message) -> str:
 
 
 def render_python(schema: Schema) -> str:
+    constants = "".join(f"{name.upper()} = {value}\n" for name, value in schema.constants)
     blocks = [
         *(python_enum(enum) for enum in schema.enums),
         *(
@@ -297,7 +310,8 @@ def render_python(schema: Schema) -> str:
         "from typing import ClassVar\n\n"
         "from rc3ds.protocol.codec import Field, FieldType, Message\n"
     )
-    return header + "".join(f"\n\n{block}" for block in blocks)
+    preamble = header + (f"\n{constants}" if constants else "")
+    return preamble + "".join(f"\n\n{block}" for block in blocks)
 
 
 def render_outputs(schema: Schema) -> dict[Path, str]:

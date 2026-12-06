@@ -5,6 +5,8 @@
 
 #include "rc3ds/message.h"
 
+#define RC3DS_DEFAULT_PORT 17500
+
 enum {
     RC3DS_TYPE_ERROR = 0,
     RC3DS_TYPE_HELLO = 1,
