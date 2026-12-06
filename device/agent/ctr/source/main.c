@@ -17,6 +17,7 @@
 #define READS_PER_FRAME 8
 #define NO_SOCKET (-1)
 #define CONSOLE_NAME_CAPACITY 32
+#define ANNOUNCE_INTERVAL_MS 2000
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -32,12 +33,13 @@ typedef struct {
     int listener;
     int discovery;
     int client;
+    u64 next_announce_ms;
 } application;
 
 static u8 incoming[RC3DS_SERVER_INCOMING_SIZE];
 static u8 outgoing[RC3DS_SERVER_OUTGOING_SIZE];
 static u8 read_chunk[READ_CHUNK_SIZE];
-static u8 discovery_reply[RC3DS_DISCOVERY_DATAGRAM_SIZE];
+static u8 discovery_datagram[RC3DS_DISCOVERY_DATAGRAM_SIZE];
 static u8 console_name[CONSOLE_NAME_CAPACITY];
 
 static bool write_all(void *context, const uint8_t *data, size_t size)
@@ -67,9 +69,12 @@ static int open_socket(int type)
         .sin_addr.s_addr = htonl(INADDR_ANY),
     };
     int opened = socket(AF_INET, type, 0);
+    int broadcast = 1;
 
     if (opened < 0)
         return NO_SOCKET;
+    if (type == SOCK_DGRAM)
+        setsockopt(opened, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof broadcast);
     if (bind(opened, (struct sockaddr *)&address, sizeof address) < 0 ||
         (type == SOCK_STREAM && listen(opened, 1) < 0)) {
         close(opened);
@@ -131,10 +136,29 @@ static void answer_discovery(application *app)
 
     if (received <= 0)
         return;
-    length = rc3ds_discovery_answer(&app->card, datagram, (size_t)received, discovery_reply);
+    length = rc3ds_discovery_answer(&app->card, datagram, (size_t)received, discovery_datagram);
     if (length > 0)
-        sendto(app->discovery, discovery_reply, length, 0, (struct sockaddr *)&sender,
+        sendto(app->discovery, discovery_datagram, length, 0, (struct sockaddr *)&sender,
                sender_length);
+}
+
+static void announce_when_due(application *app)
+{
+    struct sockaddr_in everyone = {
+        .sin_family = AF_INET,
+        .sin_port = htons(RC3DS_DEFAULT_PORT),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+    u64 now = osGetTime();
+    size_t length;
+
+    if (now < app->next_announce_ms)
+        return;
+    app->next_announce_ms = now + ANNOUNCE_INTERVAL_MS;
+    length = rc3ds_discovery_announce(&app->card, discovery_datagram);
+    if (length > 0)
+        sendto(app->discovery, discovery_datagram, length, 0, (struct sockaddr *)&everyone,
+               sizeof everyone);
 }
 
 static void print_banner(const application *app)
@@ -159,8 +183,11 @@ static void run(application *app)
         if (hidKeysDown() & KEY_START)
             break;
 
-        if (app->discovery != NO_SOCKET && is_readable(app->discovery))
-            answer_discovery(app);
+        if (app->discovery != NO_SOCKET) {
+            announce_when_due(app);
+            if (is_readable(app->discovery))
+                answer_discovery(app);
+        }
         if (app->client == NO_SOCKET && app->listener != NO_SOCKET && is_readable(app->listener))
             accept_client(app);
         else if (app->client != NO_SOCKET)
