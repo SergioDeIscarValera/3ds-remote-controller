@@ -51,6 +51,7 @@ response = [
 ]
 
 # Sent alone in a UDP datagram to the default port, usually as a broadcast.
+# The agent also broadcasts the response as an event, request id 0, every 2 s.
 [operations.discover]
 type = 3
 request = []

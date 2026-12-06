@@ -23,7 +23,7 @@ static const rc3ds_discover_response CARD = {
     .name = {(const uint8_t *)NAME, sizeof NAME - 1},
 };
 
-static uint8_t reply[RC3DS_DISCOVERY_REPLY_SIZE];
+static uint8_t reply[RC3DS_DISCOVERY_DATAGRAM_SIZE];
 
 static size_t answer_variant(size_t byte, uint8_t value)
 {
@@ -64,6 +64,20 @@ static void ignores_frames_that_are_not_a_discover_request(void)
     CHECK(answer_variant(PAYLOAD_LENGTH, 1) == 0);
 }
 
+static void an_announcement_is_the_card_as_an_event_without_a_request_id(void)
+{
+    enum { FLAGS = 5, REQUEST_ID = 8, REQUEST_ID_SIZE = 4 };
+    uint8_t expected[sizeof GOLDEN_REPLY];
+    memcpy(expected, GOLDEN_REPLY, sizeof expected);
+    expected[FLAGS] = RC3DS_FRAME_EVENT;
+    memset(expected + REQUEST_ID, 0, REQUEST_ID_SIZE);
+
+    size_t length = rc3ds_discovery_announce(&CARD, reply);
+
+    CHECK(length == sizeof expected);
+    CHECK(memcmp(reply, expected, sizeof expected) == 0);
+}
+
 static void stays_silent_when_the_name_does_not_fit(void)
 {
     static const uint8_t long_name[RC3DS_TEXT_MAX_LENGTH + 1];
@@ -71,6 +85,7 @@ static void stays_silent_when_the_name_does_not_fit(void)
     card.name = (rc3ds_span){long_name, sizeof long_name};
 
     CHECK(rc3ds_discovery_answer(&card, DISCOVER_REQUEST, sizeof DISCOVER_REQUEST, reply) == 0);
+    CHECK(rc3ds_discovery_announce(&card, reply) == 0);
 }
 
 static void the_longest_name_fits_the_reply_buffer(void)
@@ -80,7 +95,7 @@ static void the_longest_name_fits_the_reply_buffer(void)
     card.name = (rc3ds_span){longest_name, sizeof longest_name};
 
     CHECK(rc3ds_discovery_answer(&card, DISCOVER_REQUEST, sizeof DISCOVER_REQUEST, reply) ==
-          RC3DS_DISCOVERY_REPLY_SIZE);
+          RC3DS_DISCOVERY_DATAGRAM_SIZE);
 }
 
 int main(void)
@@ -88,6 +103,7 @@ int main(void)
     RUN(answers_a_discover_request_with_the_card);
     RUN(ignores_datagrams_of_the_wrong_length);
     RUN(ignores_frames_that_are_not_a_discover_request);
+    RUN(an_announcement_is_the_card_as_an_event_without_a_request_id);
     RUN(stays_silent_when_the_name_does_not_fit);
     RUN(the_longest_name_fits_the_reply_buffer);
     return check_failures == 0 ? 0 : 1;

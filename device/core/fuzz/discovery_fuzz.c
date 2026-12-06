@@ -7,7 +7,7 @@
 
 enum { REQUEST_ID_OFFSET = 8 };
 
-static uint8_t reply[RC3DS_DISCOVERY_REPLY_SIZE];
+static uint8_t reply[RC3DS_DISCOVERY_DATAGRAM_SIZE];
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
