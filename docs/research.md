@@ -141,6 +141,19 @@ IANA assigns TCP 17500, the first default port, to Dropbox LAN sync (`db-lsp`). 
 
 For a while the console answered neither ping nor TCP ("no route to host"). It came back on the same address without any action on the host. The address comes from DHCP, so it can change between sessions.
 
+### Discovery
+
+Builds 93 (queries) and 95 (announcements) on UDP 33300, host on the same Wi-Fi network, the console behind a repeater.
+
+| Path | Result |
+|---|---|
+| Unicast query to the console | 20 of 20 answered, 7 to 57 ms |
+| Broadcast query, to 255.255.255.255 and to 192.168.1.255 | 2 of 40 answered |
+| Announcement broadcast by the console every 2 s | 14 of 14 received over 30 s, the first 3 s after launch |
+| `rc3ds info` with no address | console found and answered in 1.2 s end to end |
+
+Broadcasts from another PC on the network did reach the host, so the loss is on the console's receive side. That matches 802.11 power saving, where a station may sleep through the beacons that carry buffered broadcasts while unicast frames wait for it. The console's MAC seen by the host is locally administered (`ae:…`), which suggests the repeater translates addresses.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
