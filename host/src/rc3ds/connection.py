@@ -20,10 +20,12 @@ _Reply = tuple[FrameHeader, bytes]
 class RemoteError(Exception):
     """The device understood the frame and refused the request."""
 
-    def __init__(self, code: ErrorCode, detail: str) -> None:
-        super().__init__(f"{code.name.lower()}: {detail}")
+    def __init__(self, code: ErrorCode, detail: str, platform_result: int = 0) -> None:
+        result = f" (0x{platform_result:08X})" if platform_result else ""
+        super().__init__(f"{code.name.lower()}: {detail}{result}")
         self.code = code
         self.detail = detail
+        self.platform_result = platform_result
 
 
 class ConnectionLostError(Exception):
@@ -124,7 +126,7 @@ class Connection:
 
 def _remote_error(payload: bytes) -> RemoteError:
     error = ErrorResponse.decode(payload)
-    return RemoteError(error.code, error.detail)
+    return RemoteError(error.code, error.detail, error.platform_result)
 
 
 def _decode_reply(

@@ -46,6 +46,7 @@ static void error_response_round_trips(void)
 {
     rc3ds_error_response sent = {
         .code = RC3DS_ERROR_CODE_UNKNOWN_TYPE,
+        .platform_result = 0xC8E083FC,
         .detail = {(const uint8_t *)"no such type", 12},
     };
     rc3ds_error_response received = {0};
@@ -58,6 +59,7 @@ static void error_response_round_trips(void)
           RC3DS_MESSAGE_OK);
 
     CHECK(received.code == sent.code);
+    CHECK(received.platform_result == sent.platform_result);
     CHECK(received.detail.length == sent.detail.length);
     CHECK(memcmp(received.detail.data, sent.detail.data, sent.detail.length) == 0);
 }

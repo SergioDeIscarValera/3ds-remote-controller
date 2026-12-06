@@ -15,11 +15,14 @@ unknown_type = 1
 malformed_payload = 2
 unsupported_version = 3
 not_a_request = 4
+operation_failed = 5
+invalid_state = 6
 
 [operations.error]
 type = 0
 response = [
     { name = "code", type = "u16", enum = "error_code" },
+    { name = "platform_result", type = "u32" },
     { name = "detail", type = "text" },
 ]
 
@@ -43,3 +46,61 @@ request = [
 response = [
     { name = "token", type = "u32" },
 ]
+
+[operations.device_info]
+type = 16
+request = []
+response = [
+    { name = "model", type = "u8" },
+    { name = "is_new_3ds", type = "u8" },
+    { name = "battery_percent", type = "u8" },
+    { name = "is_charging", type = "u8" },
+    { name = "wifi_strength", type = "u8" },
+    { name = "luma_version", type = "u32" },
+    { name = "sd_free_bytes", type = "u64" },
+    { name = "sd_total_bytes", type = "u64" },
+    { name = "system_version", type = "text" },
+]
+
+[operations.install_begin]
+type = 32
+request = [
+    { name = "size", type = "u32" },
+]
+response = []
+
+[operations.install_chunk]
+type = 33
+request = [
+    { name = "data", type = "rest" },
+]
+response = [
+    { name = "received", type = "u32" },
+]
+
+[operations.install_finish]
+type = 34
+request = []
+response = [
+    { name = "write_ms", type = "u32" },
+    { name = "finish_ms", type = "u32" },
+]
+
+[operations.install_abort]
+type = 35
+request = []
+response = []
+
+[operations.title_launch]
+type = 48
+request = [
+    { name = "title_id", type = "u64" },
+]
+response = []
+
+[operations.title_delete]
+type = 49
+request = [
+    { name = "title_id", type = "u64" },
+]
+response = []

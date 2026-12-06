@@ -6,6 +6,8 @@
 
 enum { SINK_CAPACITY = 1024, CUSTOM_TYPE = 100 };
 
+static const uint32_t PLATFORM_RESULT = 0xC8E083FC;
+
 typedef struct {
     uint8_t bytes[SINK_CAPACITY];
     size_t size;
@@ -46,7 +48,10 @@ static void handle_custom(void *context, const rc3ds_request *request)
     int *calls = context;
     rc3ds_ping_response reply = {.token = (uint32_t)request->length};
     (*calls)++;
-    rc3ds_request_reply(request, &RC3DS_PING_RESPONSE_LAYOUT, &reply);
+    if (request->length == 0)
+        rc3ds_request_fail_platform(request, PLATFORM_RESULT, "platform refused");
+    else
+        rc3ds_request_reply(request, &RC3DS_PING_RESPONSE_LAYOUT, &reply);
 }
 
 static void start(fixture *test)
@@ -98,7 +103,8 @@ static bool next_response(fixture *test, response *out)
     return written->read_position <= written->size;
 }
 
-static void check_error(fixture *test, uint32_t request_id, uint16_t code)
+static void check_error_with_result(fixture *test, uint32_t request_id, uint16_t code,
+                                    uint32_t platform_result)
 {
     response reply;
     rc3ds_error_response error = {0};
@@ -110,7 +116,13 @@ static void check_error(fixture *test, uint32_t request_id, uint16_t code)
     CHECK(rc3ds_message_decode(&RC3DS_ERROR_RESPONSE_LAYOUT, reply.payload,
                                reply.header.payload_length, &error) == RC3DS_MESSAGE_OK);
     CHECK(error.code == code);
+    CHECK(error.platform_result == platform_result);
     CHECK(error.detail.length > 0);
+}
+
+static void check_error(fixture *test, uint32_t request_id, uint16_t code)
+{
+    check_error_with_result(test, request_id, code, 0);
 }
 
 static void hello_reports_the_identity(void)
@@ -181,6 +193,16 @@ static void routes_receive_their_requests(void)
     CHECK(reply.header.type == CUSTOM_TYPE);
     CHECK(reply.header.request_id == 21);
     CHECK(reply.payload[0] == sizeof payload);
+}
+
+static void a_platform_failure_carries_the_platform_result(void)
+{
+    fixture test;
+    start(&test);
+
+    CHECK(feed_frame(&test, RC3DS_FRAME_REQUEST, CUSTOM_TYPE, 22, NULL, 0));
+
+    check_error_with_result(&test, 22, RC3DS_ERROR_CODE_OPERATION_FAILED, PLATFORM_RESULT);
 }
 
 static void an_unknown_type_gets_an_error_and_the_connection_stays_open(void)
@@ -261,6 +283,7 @@ int main(void)
     RUN(ping_echoes_the_token);
     RUN(answers_several_requests_in_order);
     RUN(routes_receive_their_requests);
+    RUN(a_platform_failure_carries_the_platform_result);
     RUN(an_unknown_type_gets_an_error_and_the_connection_stays_open);
     RUN(a_payload_that_does_not_decode_gets_an_error);
     RUN(a_frame_that_is_not_a_request_gets_an_error);

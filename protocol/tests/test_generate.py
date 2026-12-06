@@ -116,6 +116,15 @@ class Rendering(unittest.TestCase):
             generate.render_c_source(schema),
         )
 
+    def test_an_empty_message_has_a_layout_but_no_struct(self) -> None:
+        schema = schema_with(stop={"type": 7, "request": []})
+        self.assertNotIn("typedef struct", generate.render_c_header(schema))
+        self.assertIn(
+            "RC3DS_STOP_REQUEST_LAYOUT = {RC3DS_TYPE_STOP, 0, NULL};",
+            generate.render_c_source(schema),
+        )
+        self.assertIn("FIELDS: ClassVar[tuple[Field, ...]] = ()\n", generate.render_python(schema))
+
     def test_python_single_field_table_stays_on_one_line(self) -> None:
         source = generate.render_python(schema_with(ping=PING))
         self.assertIn('= (Field("token", FieldType.U32),)\n', source)

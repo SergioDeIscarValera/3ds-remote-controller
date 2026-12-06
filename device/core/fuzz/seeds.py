@@ -41,7 +41,7 @@ def seeds() -> dict[str, bytes]:
         "message/hello_request": hello,
         "message/hello_response": HelloResponse(Role.PROBE, 42, 0x000400000F3D5000, 5).encode(),
         "message/ping": ping,
-        "message/error": ErrorResponse(ErrorCode.UNKNOWN_TYPE, "no handler").encode(),
+        "message/error": ErrorResponse(ErrorCode.UNKNOWN_TYPE, 0, "no handler").encode(),
     }
 
 

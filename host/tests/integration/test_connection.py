@@ -95,6 +95,7 @@ async def test_a_refused_request_raises_and_the_connection_stays_usable(
         await connection.request(UnknownRequest(), PingResponse)
 
     assert refused.value.code is ErrorCode.UNKNOWN_TYPE
+    assert refused.value.platform_result == 0
     assert (await connection.request(PingRequest(token=1), PingResponse)).token == 1
 
 
@@ -140,9 +141,7 @@ async def test_a_refusal_before_closing_is_what_the_caller_sees(stub_device: Stu
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         await reader.readexactly(HEADER_SIZE)
-        refusal = ErrorResponse(
-            code=ErrorCode.UNSUPPORTED_VERSION, detail="protocol version mismatch"
-        )
+        refusal = ErrorResponse(ErrorCode.UNSUPPORTED_VERSION, 0, "protocol version mismatch")
         writer.write(response_frame(refusal, request_id=0))
         await writer.drain()
 

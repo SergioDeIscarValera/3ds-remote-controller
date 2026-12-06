@@ -17,6 +17,8 @@ class ErrorCode(IntEnum):
     MALFORMED_PAYLOAD = 2
     UNSUPPORTED_VERSION = 3
     NOT_A_REQUEST = 4
+    OPERATION_FAILED = 5
+    INVALID_STATE = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,10 +26,12 @@ class ErrorResponse(Message):
     TYPE: ClassVar[int] = 0
     FIELDS: ClassVar[tuple[Field, ...]] = (
         Field("code", FieldType.U16, ErrorCode),
+        Field("platform_result", FieldType.U32),
         Field("detail", FieldType.TEXT),
     )
 
     code: ErrorCode
+    platform_result: int
     detail: str
 
 
@@ -69,3 +73,123 @@ class PingResponse(Message):
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("token", FieldType.U32),)
 
     token: int
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceInfoRequest(Message):
+    TYPE: ClassVar[int] = 16
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceInfoResponse(Message):
+    TYPE: ClassVar[int] = 16
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("model", FieldType.U8),
+        Field("is_new_3ds", FieldType.U8),
+        Field("battery_percent", FieldType.U8),
+        Field("is_charging", FieldType.U8),
+        Field("wifi_strength", FieldType.U8),
+        Field("luma_version", FieldType.U32),
+        Field("sd_free_bytes", FieldType.U64),
+        Field("sd_total_bytes", FieldType.U64),
+        Field("system_version", FieldType.TEXT),
+    )
+
+    model: int
+    is_new_3ds: int
+    battery_percent: int
+    is_charging: int
+    wifi_strength: int
+    luma_version: int
+    sd_free_bytes: int
+    sd_total_bytes: int
+    system_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class InstallBeginRequest(Message):
+    TYPE: ClassVar[int] = 32
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("size", FieldType.U32),)
+
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class InstallBeginResponse(Message):
+    TYPE: ClassVar[int] = 32
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class InstallChunkRequest(Message):
+    TYPE: ClassVar[int] = 33
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("data", FieldType.REST),)
+
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class InstallChunkResponse(Message):
+    TYPE: ClassVar[int] = 33
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("received", FieldType.U32),)
+
+    received: int
+
+
+@dataclass(frozen=True, slots=True)
+class InstallFinishRequest(Message):
+    TYPE: ClassVar[int] = 34
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class InstallFinishResponse(Message):
+    TYPE: ClassVar[int] = 34
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("write_ms", FieldType.U32),
+        Field("finish_ms", FieldType.U32),
+    )
+
+    write_ms: int
+    finish_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class InstallAbortRequest(Message):
+    TYPE: ClassVar[int] = 35
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class InstallAbortResponse(Message):
+    TYPE: ClassVar[int] = 35
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TitleLaunchRequest(Message):
+    TYPE: ClassVar[int] = 48
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("title_id", FieldType.U64),)
+
+    title_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class TitleLaunchResponse(Message):
+    TYPE: ClassVar[int] = 48
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TitleDeleteRequest(Message):
+    TYPE: ClassVar[int] = 49
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("title_id", FieldType.U64),)
+
+    title_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class TitleDeleteResponse(Message):
+    TYPE: ClassVar[int] = 49
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
