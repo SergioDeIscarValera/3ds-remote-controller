@@ -25,3 +25,19 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: tools/check-commit-messages.sh "$BASE_SHA" "$HEAD_SHA"
+
+  core-tests:
+    name: Core tests (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run with sanitizers
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/core test
