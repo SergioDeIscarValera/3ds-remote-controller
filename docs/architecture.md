@@ -75,7 +75,18 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 
 ## Protocol
 
-- One TCP connection per client. Little-endian. Fixed header: magic, protocol version, message type, flags, request id, payload length.
+- One TCP connection per client. Little-endian. Every frame starts with a 16-byte header:
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 0 | 4 | Magic `RC3D` |
+  | 4 | 1 | Protocol version, currently 1 |
+  | 5 | 1 | Flags: bits 0-1 kind (0 request, 1 response, 2 event), bit 2 more frames follow, other bits zero |
+  | 6 | 2 | Message type |
+  | 8 | 4 | Request id |
+  | 12 | 4 | Payload length, at most 65,536 |
+
+  A receiver rejects a wrong magic, an unknown version, a reserved flag or an oversized payload before reading further, so its buffers stay bounded.
 - First exchange is `hello`: protocol version, role (`agent` or `probe`), feature bits, title id. The host refuses a major version it does not know.
 - Requests carry an id; responses echo it. Unsolicited events (log lines, crash, exit) use id 0.
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
