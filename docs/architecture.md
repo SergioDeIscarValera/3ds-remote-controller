@@ -1,6 +1,6 @@
 # Architecture
 
-Status: scope and license confirmed on 2026-12-06. The five hardware risks were measured the same day on an Old 3DS XL. No product component is implemented. The facts behind each choice are in [research.md](research.md).
+Status: scope and license confirmed on 2026-12-06. The five hardware risks were measured the same day on an Old 3DS XL. Phase 2 is complete; phase 3 is implemented and tested on the simulator and in Azahar, and not yet run on a console. The facts behind each choice are in [research.md](research.md).
 
 ## Goal
 
@@ -96,8 +96,8 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 
 ## Launch and return
 
-1. Host asks the agent to launch a title. The agent stores the host address and its own title id in the 0x300-byte deliver argument, sets the chainloader and exits.
-2. The game starts. The probe reads the deliver argument and connects back to the host.
+1. Host asks the agent to launch a title. The agent stores its own title id in the 0x300-byte deliver argument, sets the chainloader and exits.
+2. The game starts. The probe reads the deliver argument and listens on the same port the agent used. The host reconnects to the console; the hello reply says whether it reached the agent or a probe.
 3. On exit, on host request or after a crash report, the probe chainloads to the agent.
 
 The deliver argument starts with a magic number. `APT_ReceiveDeliverArg` reports an argument as received on a cold boot too, so the flag alone does not identify a chainload.
@@ -162,8 +162,8 @@ Each phase is a series of small pull requests into `develop`.
 |---|---|---|
 | 0 Foundations | Repository, license, CI skeleton, conventions, these documents | no |
 | 1 Spikes | Done 2026-12-06: the five risks below measured on hardware | yes |
-| 2 Protocol | `core`, schema and code generation, simulator, Python client, golden vectors, fuzzing | no |
-| 3 Agent | CIA with device info, install, launch, delete, files; CLI `deploy` and `run`; QR first install; first MCP tools | yes |
+| 2 Protocol | Done 2026-12-06: `core`, schema and code generation, simulator, Python client, golden bytes, fuzzing | no |
+| 3 Agent | In progress. Built and tested off the console: CIA with device info, install, launch and delete; `rc3ds` command line. Remaining: hardware validation, files, QR first install, first MCP tools | yes |
 | 4 Probe | Logs, screenshot, input, return to agent, crash capture and symbolication | yes |
 | 5 Metrics | Frame, CPU, GPU and memory telemetry; budget assertions | yes |
 | 6 Tests | Scenario runner, golden images, frame stepping, state values, hardware suite | yes |
