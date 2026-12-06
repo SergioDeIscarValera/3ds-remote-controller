@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 
 from rc3ds.protocol import messages
 from rc3ds.protocol.codec import TEXT_MAX_LENGTH, Field, FieldType, Message
-from rc3ds.protocol.messages import HelloResponse, Role
+from rc3ds.protocol.messages import DiscoverResponse, HelloResponse, Role
 
 MAX_BYTES_PER_CHARACTER = 4
 INTEGER_RANGES = {
@@ -36,6 +36,13 @@ def values_for(field: Field) -> st.SearchStrategy[Any]:
 def test_hello_response_matches_the_bytes_the_core_produces() -> None:
     response = HelloResponse(role=Role.PROBE, build=42, title_id=0x000400000F3D5000, features=5)
     assert response.encode() == bytes.fromhex("01 2a000000 00503d0f00000400 05000000")
+
+
+def test_discover_response_matches_the_bytes_the_core_produces() -> None:
+    response = DiscoverResponse(
+        role=Role.AGENT, build=85, title_id=0x000400000F3D5A00, port=33300, name="3DS XL"
+    )
+    assert response.encode() == bytes.fromhex("00 55000000 005a3d0f00000400 1482 0600") + b"3DS XL"
 
 
 def test_the_schema_defines_messages() -> None:

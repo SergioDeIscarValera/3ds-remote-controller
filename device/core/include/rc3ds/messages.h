@@ -11,6 +11,7 @@ enum {
     RC3DS_TYPE_ERROR = 0,
     RC3DS_TYPE_HELLO = 1,
     RC3DS_TYPE_PING = 2,
+    RC3DS_TYPE_DISCOVER = 3,
     RC3DS_TYPE_DEVICE_INFO = 16,
     RC3DS_TYPE_INSTALL_BEGIN = 32,
     RC3DS_TYPE_INSTALL_CHUNK = 33,
@@ -60,6 +61,14 @@ typedef struct {
 } rc3ds_ping_response;
 
 typedef struct {
+    uint8_t role;
+    uint32_t build;
+    uint64_t title_id;
+    uint16_t port;
+    rc3ds_span name;
+} rc3ds_discover_response;
+
+typedef struct {
     uint8_t model;
     uint8_t is_new_3ds;
     uint8_t battery_percent;
@@ -101,6 +110,8 @@ extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_PING_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PING_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_DISCOVER_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_DISCOVER_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_DEVICE_INFO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_DEVICE_INFO_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT;
@@ -116,7 +127,7 @@ extern const rc3ds_layout RC3DS_TITLE_LAUNCH_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_TITLE_DELETE_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_TITLE_DELETE_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 19
+#define RC3DS_LAYOUT_COUNT 21
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

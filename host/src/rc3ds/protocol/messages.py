@@ -78,6 +78,30 @@ class PingResponse(Message):
 
 
 @dataclass(frozen=True, slots=True)
+class DiscoverRequest(Message):
+    TYPE: ClassVar[int] = 3
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoverResponse(Message):
+    TYPE: ClassVar[int] = 3
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("role", FieldType.U8, Role),
+        Field("build", FieldType.U32),
+        Field("title_id", FieldType.U64),
+        Field("port", FieldType.U16),
+        Field("name", FieldType.TEXT),
+    )
+
+    role: Role
+    build: int
+    title_id: int
+    port: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class DeviceInfoRequest(Message):
     TYPE: ClassVar[int] = 16
     FIELDS: ClassVar[tuple[Field, ...]] = ()
