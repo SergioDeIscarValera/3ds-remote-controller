@@ -2,17 +2,21 @@
 
 #include "posix_platform.h"
 #include "rc3ds/agent.h"
+#include "rc3ds/discovery.h"
 #include "rc3ds/messages.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { READ_CHUNK_SIZE = 4096, SIMULATOR_BUILD = 0 };
+enum { READ_CHUNK_SIZE = 4096, SIMULATOR_BUILD = 0, NO_SOCKET = -1 };
+
+#define NAME "simulator"
 
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_AGENT,
@@ -37,30 +41,64 @@ static bool write_all(void *context, const uint8_t *data, size_t size)
     return true;
 }
 
-static void serve(int client, rc3ds_agent *agent)
-{
+typedef struct {
+    rc3ds_agent agent;
     rc3ds_server server;
+    rc3ds_discover_response card;
+    int listener;
+    int discovery;
+    int client;
+} simulator;
+
+static uint8_t discovery_reply[RC3DS_DISCOVERY_DATAGRAM_SIZE];
+
+static void accept_client(simulator *sim)
+{
     rc3ds_server_config config = {
         .identity = IDENTITY,
-        .routes = agent->routes,
+        .routes = sim->agent.routes,
         .route_count = RC3DS_AGENT_ROUTE_COUNT,
         .write = write_all,
-        .write_context = &client,
+        .write_context = &sim->client,
         .incoming = incoming,
         .outgoing = outgoing,
     };
-    uint8_t chunk[READ_CHUNK_SIZE];
 
-    rc3ds_server_init(&server, &config);
-    for (;;) {
-        ssize_t received = recv(client, chunk, sizeof chunk, 0);
-        if (received <= 0 || !rc3ds_server_feed(&server, chunk, (size_t)received))
-            break;
-    }
-    rc3ds_agent_connection_closed(agent);
+    sim->client = accept(sim->listener, NULL, NULL);
+    if (sim->client >= 0)
+        rc3ds_server_init(&sim->server, &config);
 }
 
-static int listen_on_loopback(uint16_t port)
+static void serve_client(simulator *sim)
+{
+    uint8_t chunk[READ_CHUNK_SIZE];
+    ssize_t received = recv(sim->client, chunk, sizeof chunk, 0);
+
+    if (received > 0 && rc3ds_server_feed(&sim->server, chunk, (size_t)received))
+        return;
+    rc3ds_agent_connection_closed(&sim->agent);
+    close(sim->client);
+    sim->client = NO_SOCKET;
+}
+
+static void answer_discovery(simulator *sim)
+{
+    uint8_t datagram[RC3DS_FRAME_HEADER_SIZE + 1];
+    struct sockaddr_in sender;
+    socklen_t sender_length = sizeof sender;
+    ssize_t received = recvfrom(sim->discovery, datagram, sizeof datagram, 0,
+                                (struct sockaddr *)&sender, &sender_length);
+    size_t length;
+
+    if (received <= 0)
+        return;
+    length = rc3ds_discovery_answer(&sim->card, datagram, (size_t)received, discovery_reply);
+    if (length > 0)
+        sendto(sim->discovery, discovery_reply, length, 0, (struct sockaddr *)&sender,
+               sender_length);
+}
+
+static int open_on_loopback(int type, uint16_t port)
 {
     struct sockaddr_in address = {
         .sin_family = AF_INET,
@@ -68,17 +106,17 @@ static int listen_on_loopback(uint16_t port)
         .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
     };
     int reuse = 1;
-    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    int opened = socket(AF_INET, type, 0);
 
-    if (listener < 0)
-        return -1;
-    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
-    if (bind(listener, (struct sockaddr *)&address, sizeof address) < 0 ||
-        listen(listener, 1) < 0) {
-        close(listener);
-        return -1;
+    if (opened < 0)
+        return NO_SOCKET;
+    setsockopt(opened, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
+    if (bind(opened, (struct sockaddr *)&address, sizeof address) < 0 ||
+        (type == SOCK_STREAM && listen(opened, 1) < 0)) {
+        close(opened);
+        return NO_SOCKET;
     }
-    return listener;
+    return opened;
 }
 
 static uint16_t bound_port(int listener)
@@ -100,8 +138,32 @@ static bool parse_port(const char *text, uint16_t *port)
     return true;
 }
 
+static void run(simulator *sim)
+{
+    for (;;) {
+        struct pollfd watched[] = {
+            {.fd = sim->client == NO_SOCKET ? sim->listener : NO_SOCKET, .events = POLLIN},
+            {.fd = sim->discovery, .events = POLLIN},
+            {.fd = sim->client, .events = POLLIN},
+        };
+        if (poll(watched, sizeof watched / sizeof watched[0], -1) < 0) {
+            if (errno == EINTR)
+                continue;
+            perror("poll");
+            return;
+        }
+        if (watched[1].revents)
+            answer_discovery(sim);
+        if (watched[2].revents)
+            serve_client(sim);
+        else if (watched[0].revents)
+            accept_client(sim);
+    }
+}
+
 int main(int argc, char **argv)
 {
+    static simulator sim = {.listener = NO_SOCKET, .discovery = NO_SOCKET, .client = NO_SOCKET};
     uint16_t port = 0;
     if (argc > 3 || (argc >= 2 && !parse_port(argv[1], &port))) {
         fprintf(stderr, "usage: %s [port [state-directory]]\n", argv[0]);
@@ -110,26 +172,25 @@ int main(int argc, char **argv)
 
     posix_platform_state state = {.directory = argc == 3 ? argv[2] : "."};
     rc3ds_platform platform = posix_platform(&state);
-    rc3ds_agent agent;
-    rc3ds_agent_init(&agent, &platform);
+    rc3ds_agent_init(&sim.agent, &platform);
 
-    int listener = listen_on_loopback(port);
-    if (listener < 0) {
+    sim.listener = open_on_loopback(SOCK_STREAM, port);
+    if (sim.listener >= 0)
+        sim.discovery = open_on_loopback(SOCK_DGRAM, bound_port(sim.listener));
+    if (sim.discovery < 0) {
         perror("listen");
         return 1;
     }
-    printf("listening on 127.0.0.1:%u\n", bound_port(listener));
+    sim.card = (rc3ds_discover_response){
+        .role = IDENTITY.role,
+        .build = IDENTITY.build,
+        .title_id = IDENTITY.title_id,
+        .port = bound_port(sim.listener),
+        .name = {(const uint8_t *)NAME, sizeof NAME - 1},
+    };
+    printf("listening on 127.0.0.1:%u\n", sim.card.port);
     fflush(stdout);
 
-    for (;;) {
-        int client = accept(listener, NULL, NULL);
-        if (client < 0) {
-            if (errno == EINTR)
-                continue;
-            perror("accept");
-            return 1;
-        }
-        serve(client, &agent);
-        close(client);
-    }
+    run(&sim);
+    return 1;
 }
