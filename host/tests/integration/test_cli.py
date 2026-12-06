@@ -1,0 +1,103 @@
+from pathlib import Path
+
+import pytest
+
+from rc3ds import cli
+from tests.test_cia import TITLE_ID, build_cia
+
+
+def run(port: int, *arguments: str) -> int:
+    return cli.main(["--host", "127.0.0.1", "--port", str(port), *arguments])
+
+
+def events(state: Path) -> list[str]:
+    return (state / "events.log").read_text().splitlines()
+
+
+def test_info_prints_the_device_state(
+    simulator_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(simulator_port, "info") == 0
+
+    output = capsys.readouterr().out
+    assert "model    3DS XL" in output
+    assert "luma     13.4.0" in output
+    assert "battery  77%" in output
+    assert "sd free  4.0 of 8.0 GiB" in output
+
+
+def test_install_sends_the_file_and_names_its_title(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = tmp_path / "game.cia"
+    title.write_bytes(build_cia())
+
+    assert run(simulator_port, "install", str(title)) == 0
+
+    assert (simulator_state / "installed.cia").read_bytes() == title.read_bytes()
+    assert f"installed game.cia as {TITLE_ID:016X}" in capsys.readouterr().out
+    assert events(simulator_state) == [f"install {title.stat().st_size}"]
+
+
+def test_install_with_launch_starts_the_title(
+    simulator_port: int, simulator_state: Path, tmp_path: Path
+) -> None:
+    title = tmp_path / "game.cia"
+    title.write_bytes(build_cia())
+
+    assert run(simulator_port, "install", str(title), "--launch") == 0
+
+    assert events(simulator_state)[-1] == f"launch {TITLE_ID:016x}"
+
+
+def test_launch_and_delete_take_a_hexadecimal_title_id(
+    simulator_port: int, simulator_state: Path
+) -> None:
+    assert run(simulator_port, "launch", "000400000F3D5000") == 0
+    assert run(simulator_port, "delete", "000400000f3d5100") == 0
+
+    assert events(simulator_state) == ["launch 000400000f3d5000", "delete 000400000f3d5100"]
+
+
+def test_a_refusal_from_the_device_is_reported_and_fails(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (simulator_state / "refuse-install").touch()
+    title = tmp_path / "game.cia"
+    title.write_bytes(build_cia())
+
+    assert run(simulator_port, "install", str(title)) == 1
+
+    message = capsys.readouterr().err
+    assert "operation_failed" in message
+    assert "0xC8E083FC" in message
+
+
+def test_a_file_that_is_not_a_cia_is_refused_before_sending(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    not_a_title = tmp_path / "notes.txt"
+    not_a_title.write_bytes(b"x" * 0x3000)
+
+    assert run(simulator_port, "install", str(not_a_title)) == 1
+
+    assert "not a CIA" in capsys.readouterr().err
+    assert not (simulator_state / "events.log").exists()
+
+
+def test_an_unreachable_console_fails_with_a_message(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--host", "127.0.0.1", "--port", "1", "info"]) == 1
+
+    assert capsys.readouterr().err.startswith("rc3ds: ")
+
+
+def test_a_missing_address_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(cli.HOST_VARIABLE, raising=False)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["info"])
+
+    assert stopped.value.code == 2
+    assert "no console address" in capsys.readouterr().err
