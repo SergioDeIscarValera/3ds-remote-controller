@@ -66,18 +66,40 @@ class Connection:
         with contextlib.suppress(OSError):
             await self._writer.wait_closed()
 
-    async def request(
+    def post(
         self, message: Message, response_type: type[ResponseT], *, timeout: float = 10.0
-    ) -> ResponseT:
+    ) -> asyncio.Task[ResponseT]:
+        """Writes the request now and returns a task for its reply.
+
+        Requests posted one after another reach the device in that order, so several
+        can be in flight at once.
+        """
         if self._receiving.done():
             raise self._end_reason
+        payload = message.encode()
         request_id = next(self._request_ids) % _REQUEST_ID_MODULUS
         reply: asyncio.Future[_Reply] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = reply
+        header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload))
+        self._writer.write(header.encode() + payload)
+        return asyncio.create_task(
+            self._await_reply(message, response_type, request_id, reply, timeout)
+        )
+
+    async def request(
+        self, message: Message, response_type: type[ResponseT], *, timeout: float = 10.0
+    ) -> ResponseT:
+        return await self.post(message, response_type, timeout=timeout)
+
+    async def _await_reply(
+        self,
+        message: Message,
+        response_type: type[ResponseT],
+        request_id: int,
+        reply: asyncio.Future[_Reply],
+        timeout: float,
+    ) -> ResponseT:
         try:
-            payload = message.encode()
-            header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload))
-            self._writer.write(header.encode() + payload)
             async with asyncio.timeout(timeout):
                 await self._writer.drain()
                 reply_header, reply_payload = await reply

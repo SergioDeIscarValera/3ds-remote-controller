@@ -1,7 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "posix_platform.h"
+#include "rc3ds/agent.h"
 #include "rc3ds/messages.h"
-#include "rc3ds/server.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -36,11 +37,13 @@ static bool write_all(void *context, const uint8_t *data, size_t size)
     return true;
 }
 
-static void serve(int client)
+static void serve(int client, rc3ds_agent *agent)
 {
     rc3ds_server server;
     rc3ds_server_config config = {
         .identity = IDENTITY,
+        .routes = agent->routes,
+        .route_count = RC3DS_AGENT_ROUTE_COUNT,
         .write = write_all,
         .write_context = &client,
         .incoming = incoming,
@@ -52,8 +55,9 @@ static void serve(int client)
     for (;;) {
         ssize_t received = recv(client, chunk, sizeof chunk, 0);
         if (received <= 0 || !rc3ds_server_feed(&server, chunk, (size_t)received))
-            return;
+            break;
     }
+    rc3ds_agent_connection_closed(agent);
 }
 
 static int listen_on_loopback(uint16_t port)
@@ -99,10 +103,15 @@ static bool parse_port(const char *text, uint16_t *port)
 int main(int argc, char **argv)
 {
     uint16_t port = 0;
-    if (argc > 2 || (argc == 2 && !parse_port(argv[1], &port))) {
-        fprintf(stderr, "usage: %s [port]\n", argv[0]);
+    if (argc > 3 || (argc >= 2 && !parse_port(argv[1], &port))) {
+        fprintf(stderr, "usage: %s [port [state-directory]]\n", argv[0]);
         return 2;
     }
+
+    posix_platform_state state = {.directory = argc == 3 ? argv[2] : "."};
+    rc3ds_platform platform = posix_platform(&state);
+    rc3ds_agent agent;
+    rc3ds_agent_init(&agent, &platform);
 
     int listener = listen_on_loopback(port);
     if (listener < 0) {
@@ -120,7 +129,7 @@ int main(int argc, char **argv)
             perror("accept");
             return 1;
         }
-        serve(client);
+        serve(client, &agent);
         close(client);
     }
 }
