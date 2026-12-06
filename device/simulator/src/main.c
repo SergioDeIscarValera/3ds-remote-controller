@@ -14,7 +14,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { READ_CHUNK_SIZE = 4096, SIMULATOR_BUILD = 0, NO_SOCKET = -1 };
+enum { READ_CHUNK_SIZE = 4096, SIMULATOR_BUILD = 0, NO_SOCKET = -1, PORT_ATTEMPTS = 16 };
 
 #define NAME "simulator"
 
@@ -138,6 +138,24 @@ static bool parse_port(const char *text, uint16_t *port)
     return true;
 }
 
+/* A port of 0 lets the system choose; the UDP twin of its choice may be taken, so choose again. */
+static bool open_sockets(simulator *sim, uint16_t port)
+{
+    for (int attempt = 0; attempt < PORT_ATTEMPTS; attempt++) {
+        sim->listener = open_on_loopback(SOCK_STREAM, port);
+        if (sim->listener == NO_SOCKET)
+            return false;
+        sim->discovery = open_on_loopback(SOCK_DGRAM, bound_port(sim->listener));
+        if (sim->discovery != NO_SOCKET)
+            return true;
+        close(sim->listener);
+        sim->listener = NO_SOCKET;
+        if (port != 0)
+            return false;
+    }
+    return false;
+}
+
 static void run(simulator *sim)
 {
     for (;;) {
@@ -174,10 +192,7 @@ int main(int argc, char **argv)
     rc3ds_platform platform = posix_platform(&state);
     rc3ds_agent_init(&sim.agent, &platform);
 
-    sim.listener = open_on_loopback(SOCK_STREAM, port);
-    if (sim.listener >= 0)
-        sim.discovery = open_on_loopback(SOCK_DGRAM, bound_port(sim.listener));
-    if (sim.discovery < 0) {
+    if (!open_sockets(&sim, port)) {
         perror("listen");
         return 1;
     }
