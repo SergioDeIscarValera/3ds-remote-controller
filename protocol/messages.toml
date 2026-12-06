@@ -6,6 +6,9 @@
 #
 # After editing run: python3 protocol/generate.py
 
+[constants]
+default_port = 17500
+
 [enums.role]
 agent = 0
 probe = 1

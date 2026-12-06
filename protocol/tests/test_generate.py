@@ -88,6 +88,17 @@ class Enums(unittest.TestCase):
             self.schema({"name": "role", "type": "text", "enum": "role"})
 
 
+class Constants(unittest.TestCase):
+    def test_constants_reach_both_languages(self) -> None:
+        schema = generate.parse_schema({"constants": {"default_port": 17500}})
+        self.assertIn("#define RC3DS_DEFAULT_PORT 17500\n", generate.render_c_header(schema))
+        self.assertIn("\nDEFAULT_PORT = 17500\n", generate.render_python(schema))
+
+    def test_rejects_a_constant_that_is_not_an_integer(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "must be an integer"):
+            generate.parse_schema({"constants": {"default_port": "17500"}})
+
+
 class Rendering(unittest.TestCase):
     def test_python_messages_carry_type_fields_and_enum_annotations(self) -> None:
         document = {
