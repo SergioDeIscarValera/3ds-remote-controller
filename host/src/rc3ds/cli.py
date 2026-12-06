@@ -14,7 +14,7 @@ from rc3ds.device import luma_version, model_name
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import DEFAULT_PORT, DeviceInfoResponse
 
-HOST_VARIABLE = "RC3DS_HOST"
+HOST_VARIABLE = discovery.HOST_VARIABLE
 GIBIBYTE = 1024**3
 
 Command = Callable[[Agent, argparse.Namespace], Awaitable[None]]

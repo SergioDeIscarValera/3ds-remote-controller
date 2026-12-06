@@ -17,6 +17,7 @@ from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
 from rc3ds.protocol.messages import DEFAULT_PORT, DiscoverRequest, DiscoverResponse, Role
 
+HOST_VARIABLE = "RC3DS_HOST"
 BROADCAST = "255.255.255.255"
 ANNOUNCE_INTERVAL_SECONDS = 2.0
 DEFAULT_TIMEOUT = ANNOUNCE_INTERVAL_SECONDS + 0.5
