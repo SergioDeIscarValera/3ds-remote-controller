@@ -41,6 +41,10 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
         run: make -C device/core test
+      - name: Build the simulator
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/simulator
 
   protocol:
     name: Protocol schema
