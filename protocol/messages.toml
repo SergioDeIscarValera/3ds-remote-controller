@@ -50,6 +50,19 @@ response = [
     { name = "token", type = "u32" },
 ]
 
+# Sent alone in a UDP datagram to the default port, usually as a broadcast.
+# The agent also broadcasts the response as an event, request id 0, every 2 s.
+[operations.discover]
+type = 3
+request = []
+response = [
+    { name = "role", type = "u8", enum = "role" },
+    { name = "build", type = "u32" },
+    { name = "title_id", type = "u64" },
+    { name = "port", type = "u16" },
+    { name = "name", type = "text" },
+]
+
 [operations.device_info]
 type = 16
 request = []

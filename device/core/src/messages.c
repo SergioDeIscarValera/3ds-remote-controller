@@ -34,6 +34,17 @@ static const rc3ds_field PING_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_PING_RESPONSE_LAYOUT = {RC3DS_TYPE_PING, 1, PING_RESPONSE_FIELDS};
 
+const rc3ds_layout RC3DS_DISCOVER_REQUEST_LAYOUT = {RC3DS_TYPE_DISCOVER, 0, NULL};
+
+static const rc3ds_field DISCOVER_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_discover_response, role)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_discover_response, build)},
+    {RC3DS_FIELD_U64, offsetof(rc3ds_discover_response, title_id)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_discover_response, port)},
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_discover_response, name)},
+};
+const rc3ds_layout RC3DS_DISCOVER_RESPONSE_LAYOUT = {RC3DS_TYPE_DISCOVER, 5, DISCOVER_RESPONSE_FIELDS};
+
 const rc3ds_layout RC3DS_DEVICE_INFO_REQUEST_LAYOUT = {RC3DS_TYPE_DEVICE_INFO, 0, NULL};
 
 static const rc3ds_field DEVICE_INFO_RESPONSE_FIELDS[] = {
@@ -98,6 +109,8 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_HELLO_RESPONSE_LAYOUT,
     &RC3DS_PING_REQUEST_LAYOUT,
     &RC3DS_PING_RESPONSE_LAYOUT,
+    &RC3DS_DISCOVER_REQUEST_LAYOUT,
+    &RC3DS_DISCOVER_RESPONSE_LAYOUT,
     &RC3DS_DEVICE_INFO_REQUEST_LAYOUT,
     &RC3DS_DEVICE_INFO_RESPONSE_LAYOUT,
     &RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT,

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from rc3ds.protocol.frame import FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
+    DiscoverRequest,
+    DiscoverResponse,
     ErrorCode,
     ErrorResponse,
     HelloRequest,
@@ -42,6 +44,11 @@ def seeds() -> dict[str, bytes]:
         "message/hello_response": HelloResponse(Role.PROBE, 42, 0x000400000F3D5000, 5).encode(),
         "message/ping": ping,
         "message/error": ErrorResponse(ErrorCode.UNKNOWN_TYPE, 0, "no handler").encode(),
+        "message/discover": DiscoverResponse(
+            Role.AGENT, 85, 0x000400000F3D5A00, 33300, "3DS XL"
+        ).encode(),
+        "discovery/request": frame(DiscoverRequest.TYPE, 7, b""),
+        "discovery/ping": frame(PingRequest.TYPE, 7, b""),
     }
 
 
