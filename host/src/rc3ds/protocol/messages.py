@@ -16,6 +16,7 @@ class ErrorCode(IntEnum):
     UNKNOWN_TYPE = 1
     MALFORMED_PAYLOAD = 2
     UNSUPPORTED_VERSION = 3
+    NOT_A_REQUEST = 4
 
 
 @dataclass(frozen=True, slots=True)

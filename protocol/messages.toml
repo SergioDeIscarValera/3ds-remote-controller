@@ -14,6 +14,7 @@ probe = 1
 unknown_type = 1
 malformed_payload = 2
 unsupported_version = 3
+not_a_request = 4
 
 [operations.error]
 type = 0
