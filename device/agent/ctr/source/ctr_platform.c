@@ -5,6 +5,9 @@
 #define LUMA_VERSION_INFO_TYPE 0x10000
 #define DELIVER_ARGUMENT_SIZE 0x300
 #define DELIVER_MAGIC 0x44334352u
+#define USER_NAME_BLOCK 0x000A0000
+#define USER_NAME_BLOCK_SIZE 0x1C
+#define USER_NAME_UNITS 10
 
 typedef struct {
     u32 magic;
@@ -38,6 +41,20 @@ u64 ctr_own_title_id(void)
     u64 title_id = 0;
     APT_GetProgramID(&title_id);
     return title_id;
+}
+
+size_t ctr_console_name(uint8_t *out, size_t capacity)
+{
+    u16 block[USER_NAME_BLOCK_SIZE / sizeof(u16)] = {0};
+    ssize_t written;
+
+    if (R_FAILED(CFGU_GetConfigInfoBlk2(sizeof block, USER_NAME_BLOCK, block)))
+        return 0;
+    block[USER_NAME_UNITS] = 0;
+    written = utf16_to_utf8(out, block, capacity);
+    if (written < 0)
+        return 0;
+    return (size_t)written < capacity ? (size_t)written : capacity;
 }
 
 static uint32_t now_ms(void *context)
