@@ -41,3 +41,15 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
         run: make -C device/core test
+
+  protocol:
+    name: Protocol schema
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generated code is up to date
+        run: python3 protocol/generate.py --check
+      - name: Generator tests
+        run: python3 -m unittest discover -s protocol/tests -v
