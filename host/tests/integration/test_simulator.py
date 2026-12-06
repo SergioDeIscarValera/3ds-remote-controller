@@ -6,6 +6,8 @@ import pytest
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.frame import HEADER_SIZE, PROTOCOL_VERSION, FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
+    DiscoverRequest,
+    DiscoverResponse,
     ErrorCode,
     ErrorResponse,
     HelloRequest,
@@ -17,6 +19,7 @@ from rc3ds.protocol.messages import (
 
 UNKNOWN_TYPE = 999
 VERSION_OFFSET = 4
+SILENCE_SECONDS = 0.3
 
 
 class Peer:
@@ -140,3 +143,47 @@ def test_a_new_client_is_served_after_the_previous_one_was_dropped(simulator_por
     accepted.close()
 
     assert PingResponse.decode(payload).token == 2
+
+
+def discover(port: int, datagram: bytes) -> bytes | None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.settimeout(SILENCE_SECONDS)
+        probe.sendto(datagram, ("127.0.0.1", port))
+        try:
+            return probe.recv(65536)
+        except TimeoutError:
+            return None
+
+
+def test_a_discover_datagram_is_answered_with_the_address_card(simulator_port: int) -> None:
+    reply = discover(simulator_port, request_frame(11, DiscoverRequest()))
+
+    assert reply is not None
+    header = FrameHeader.decode(reply[:HEADER_SIZE])
+    assert (header.kind, header.type, header.request_id) == (FrameKind.RESPONSE, 3, 11)
+    card = DiscoverResponse.decode(reply[HEADER_SIZE:])
+    assert (card.role, card.port, card.name) == (Role.AGENT, simulator_port, "simulator")
+
+
+def test_discovery_is_answered_while_a_client_is_connected(peer: Peer, simulator_port: int) -> None:
+    assert discover(simulator_port, request_frame(1, DiscoverRequest())) is not None
+
+    peer.send(request_frame(2, PingRequest(token=3)))
+    _, payload = peer.read_frame()
+    assert PingResponse.decode(payload).token == 3
+
+
+@pytest.mark.parametrize(
+    "datagram",
+    [
+        b"",
+        b"hello",
+        request_frame(1, PingRequest(token=1)),
+        request_frame(1, DiscoverRequest()) + b"x",
+        FrameHeader(FrameKind.RESPONSE, DiscoverRequest.TYPE, 1, 0).encode(),
+    ],
+    ids=["empty", "text", "ping", "trailing-byte", "response"],
+)
+def test_other_datagrams_get_no_answer(simulator_port: int, datagram: bytes) -> None:
+    assert discover(simulator_port, datagram) is None
+    assert discover(simulator_port, request_frame(1, DiscoverRequest())) is not None

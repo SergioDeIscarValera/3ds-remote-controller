@@ -1,5 +1,6 @@
 #include "ctr_platform.h"
 #include "rc3ds/agent.h"
+#include "rc3ds/discovery.h"
 #include "rc3ds/messages.h"
 
 #include <3ds.h>
@@ -15,6 +16,8 @@
 #define READ_CHUNK_SIZE 0x4000
 #define READS_PER_FRAME 8
 #define NO_SOCKET (-1)
+#define CONSOLE_NAME_CAPACITY 32
+#define ANNOUNCE_INTERVAL_MS 2000
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -25,13 +28,19 @@ typedef struct {
     rc3ds_platform platform;
     rc3ds_agent agent;
     rc3ds_server server;
+    rc3ds_identity identity;
+    rc3ds_discover_response card;
     int listener;
+    int discovery;
     int client;
+    u64 next_announce_ms;
 } application;
 
 static u8 incoming[RC3DS_SERVER_INCOMING_SIZE];
 static u8 outgoing[RC3DS_SERVER_OUTGOING_SIZE];
 static u8 read_chunk[READ_CHUNK_SIZE];
+static u8 discovery_datagram[RC3DS_DISCOVERY_DATAGRAM_SIZE];
+static u8 console_name[CONSOLE_NAME_CAPACITY];
 
 static bool write_all(void *context, const uint8_t *data, size_t size)
 {
@@ -52,23 +61,26 @@ static bool is_readable(int descriptor)
     return poll(&watched, 1, 0) > 0;
 }
 
-static int open_listener(void)
+static int open_socket(int type)
 {
     struct sockaddr_in address = {
         .sin_family = AF_INET,
         .sin_port = htons(RC3DS_DEFAULT_PORT),
         .sin_addr.s_addr = htonl(INADDR_ANY),
     };
-    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    int opened = socket(AF_INET, type, 0);
+    int broadcast = 1;
 
-    if (listener < 0)
+    if (opened < 0)
         return NO_SOCKET;
-    if (bind(listener, (struct sockaddr *)&address, sizeof address) < 0 ||
-        listen(listener, 1) < 0) {
-        close(listener);
+    if (type == SOCK_DGRAM)
+        setsockopt(opened, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof broadcast);
+    if (bind(opened, (struct sockaddr *)&address, sizeof address) < 0 ||
+        (type == SOCK_STREAM && listen(opened, 1) < 0)) {
+        close(opened);
         return NO_SOCKET;
     }
-    return listener;
+    return opened;
 }
 
 static void accept_client(application *app)
@@ -80,12 +92,7 @@ static void accept_client(application *app)
     }
 
     rc3ds_server_config config = {
-        .identity =
-            {
-                .role = RC3DS_ROLE_AGENT,
-                .build = RC3DS_BUILD,
-                .title_id = ctr_own_title_id(),
-            },
+        .identity = app->identity,
         .routes = app->agent.routes,
         .route_count = RC3DS_AGENT_ROUTE_COUNT,
         .write = write_all,
@@ -118,6 +125,42 @@ static void serve_client(application *app)
     }
 }
 
+static void answer_discovery(application *app)
+{
+    u8 datagram[RC3DS_FRAME_HEADER_SIZE + 1];
+    struct sockaddr_in sender;
+    socklen_t sender_length = sizeof sender;
+    ssize_t received = recvfrom(app->discovery, datagram, sizeof datagram, 0,
+                                (struct sockaddr *)&sender, &sender_length);
+    size_t length;
+
+    if (received <= 0)
+        return;
+    length = rc3ds_discovery_answer(&app->card, datagram, (size_t)received, discovery_datagram);
+    if (length > 0)
+        sendto(app->discovery, discovery_datagram, length, 0, (struct sockaddr *)&sender,
+               sender_length);
+}
+
+static void announce_when_due(application *app)
+{
+    struct sockaddr_in everyone = {
+        .sin_family = AF_INET,
+        .sin_port = htons(RC3DS_DEFAULT_PORT),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+    u64 now = osGetTime();
+    size_t length;
+
+    if (now < app->next_announce_ms)
+        return;
+    app->next_announce_ms = now + ANNOUNCE_INTERVAL_MS;
+    length = rc3ds_discovery_announce(&app->card, discovery_datagram);
+    if (length > 0)
+        sendto(app->discovery, discovery_datagram, length, 0, (struct sockaddr *)&everyone,
+               sizeof everyone);
+}
+
 static void print_banner(const application *app)
 {
     struct in_addr address = {.s_addr = (in_addr_t)gethostid()};
@@ -126,6 +169,10 @@ static void print_banner(const application *app)
         printf("could not listen on port %d\n", RC3DS_DEFAULT_PORT);
     else
         printf("%s:%d\n", inet_ntoa(address), RC3DS_DEFAULT_PORT);
+    if (app->discovery == NO_SOCKET)
+        printf("discovery is off\n");
+    else
+        printf("discoverable as \"%.*s\"\n", (int)app->card.name.length, app->card.name.data);
     printf("START exits\n\n");
 }
 
@@ -136,6 +183,11 @@ static void run(application *app)
         if (hidKeysDown() & KEY_START)
             break;
 
+        if (app->discovery != NO_SOCKET) {
+            announce_when_due(app);
+            if (is_readable(app->discovery))
+                answer_discovery(app);
+        }
         if (app->client == NO_SOCKET && app->listener != NO_SOCKET && is_readable(app->listener))
             accept_client(app);
         else if (app->client != NO_SOCKET)
@@ -146,7 +198,11 @@ static void run(application *app)
 
 int main(void)
 {
-    static application app = {.listener = NO_SOCKET, .client = NO_SOCKET};
+    static application app = {
+        .listener = NO_SOCKET,
+        .discovery = NO_SOCKET,
+        .client = NO_SOCKET,
+    };
     u32 *soc_buffer = memalign(0x1000, SOC_BUFFER_SIZE);
 
     gfxInitDefault();
@@ -158,7 +214,20 @@ int main(void)
 
     app.platform = ctr_platform(&app.platform_state);
     rc3ds_agent_init(&app.agent, &app.platform);
-    app.listener = open_listener();
+    app.identity = (rc3ds_identity){
+        .role = RC3DS_ROLE_AGENT,
+        .build = RC3DS_BUILD,
+        .title_id = ctr_own_title_id(),
+    };
+    app.card = (rc3ds_discover_response){
+        .role = app.identity.role,
+        .build = app.identity.build,
+        .title_id = app.identity.title_id,
+        .port = RC3DS_DEFAULT_PORT,
+        .name = {console_name, (uint32_t)ctr_console_name(console_name, sizeof console_name)},
+    };
+    app.listener = open_socket(SOCK_STREAM);
+    app.discovery = open_socket(SOCK_DGRAM);
     print_banner(&app);
 
     run(&app);
@@ -167,6 +236,8 @@ int main(void)
         drop_client(&app);
     if (app.listener != NO_SOCKET)
         close(app.listener);
+    if (app.discovery != NO_SOCKET)
+        close(app.discovery);
     socExit();
     ctr_platform_stop();
     gfxExit();
