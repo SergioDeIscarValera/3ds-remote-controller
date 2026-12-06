@@ -31,3 +31,13 @@ static const rc3ds_field PING_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_ping_response, token)},
 };
 const rc3ds_layout RC3DS_PING_RESPONSE_LAYOUT = {RC3DS_TYPE_PING, 1, PING_RESPONSE_FIELDS};
+
+/* clang-format off */
+const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
+    &RC3DS_ERROR_RESPONSE_LAYOUT,
+    &RC3DS_HELLO_REQUEST_LAYOUT,
+    &RC3DS_HELLO_RESPONSE_LAYOUT,
+    &RC3DS_PING_REQUEST_LAYOUT,
+    &RC3DS_PING_RESPONSE_LAYOUT,
+};
+/* clang-format on */

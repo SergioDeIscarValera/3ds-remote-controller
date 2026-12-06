@@ -108,6 +108,14 @@ class Rendering(unittest.TestCase):
         self.assertIn('Field("role", FieldType.U8, Role),', source)
         self.assertIn("    role: Role\n    label: str\n", source)
 
+    def test_c_registry_lists_every_layout(self) -> None:
+        schema = schema_with(ping={**PING, "response": []})
+        self.assertIn("#define RC3DS_LAYOUT_COUNT 2\n", generate.render_c_header(schema))
+        self.assertIn(
+            "    &RC3DS_PING_REQUEST_LAYOUT,\n    &RC3DS_PING_RESPONSE_LAYOUT,\n};",
+            generate.render_c_source(schema),
+        )
+
     def test_python_single_field_table_stays_on_one_line(self) -> None:
         source = generate.render_python(schema_with(ping=PING))
         self.assertIn('= (Field("token", FieldType.U32),)\n', source)

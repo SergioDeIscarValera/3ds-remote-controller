@@ -7,7 +7,14 @@ CFLAGS   := -std=c17 -g -O1 $(WARNINGS) $(SANITIZE) -Iinclude
 SOURCES  := $(wildcard src/*.c)
 TESTS    := $(patsubst tests/%_test.c,$(BUILD)/%_test,$(wildcard tests/*_test.c))
 
-.PHONY: test clean
+FUZZ_CC      ?= clang
+FUZZ_SECONDS ?= 30
+FUZZ_BUILD   := build/fuzz
+FUZZ_CFLAGS  := -std=c17 -g -O1 $(WARNINGS) -fsanitize=fuzzer,address,undefined \
+                -fno-sanitize-recover=all -Iinclude -DRC3DS_FRAME_MAX_PAYLOAD=256u
+FUZZERS      := $(patsubst fuzz/%_fuzz.c,$(FUZZ_BUILD)/%_fuzz,$(wildcard fuzz/*_fuzz.c))
+
+.PHONY: test fuzz clean
 
 test: $(TESTS)
 	@for test in $(TESTS); do echo "== $$test"; ./$$test || exit 1; done
@@ -15,6 +22,20 @@ test: $(TESTS)
 $(BUILD)/%_test: tests/%_test.c tests/check.h $(SOURCES) $(wildcard include/rc3ds/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $< $(SOURCES) -o $@
+
+fuzz: $(FUZZERS)
+	@for fuzzer in $(FUZZERS); do \
+		name=$$(basename $$fuzzer _fuzz); \
+		mkdir -p $(FUZZ_BUILD)/found/$$name; \
+		echo "== $$name for $(FUZZ_SECONDS) s"; \
+		./$$fuzzer -max_total_time=$(FUZZ_SECONDS) -max_len=4096 -print_final_stats=1 \
+			-artifact_prefix=$(FUZZ_BUILD)/ $(FUZZ_BUILD)/found/$$name fuzz/corpus/$$name \
+			|| exit 1; \
+	done
+
+$(FUZZ_BUILD)/%_fuzz: fuzz/%_fuzz.c $(SOURCES) $(wildcard include/rc3ds/*.h)
+	@mkdir -p $(FUZZ_BUILD)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $< $(SOURCES) -o $@
 
 clean:
 	rm -rf build

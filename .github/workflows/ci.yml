@@ -85,3 +85,23 @@ jobs:
         run: uv run mypy
       - name: Test
         run: uv run pytest
+
+  core-fuzz:
+    name: Core fuzzing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fuzz each target for 60 seconds
+        run: make -C device/core fuzz FUZZ_SECONDS=60
+      - name: Keep the inputs that crashed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: |
+            device/core/build/fuzz/crash-*
+            device/core/build/fuzz/leak-*
+            device/core/build/fuzz/timeout-*
+          if-no-files-found: ignore
