@@ -30,10 +30,12 @@ static void send_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
         server->closed = true;
 }
 
-static void send_error(rc3ds_server *server, uint32_t request_id, uint16_t code, const char *detail)
+static void send_error(rc3ds_server *server, uint32_t request_id, uint16_t code,
+                       uint32_t platform_result, const char *detail)
 {
     rc3ds_error_response error = {
         .code = code,
+        .platform_result = platform_result,
         .detail = {(const uint8_t *)detail, (uint32_t)strlen(detail)},
     };
     send_frame(server, RC3DS_TYPE_ERROR, request_id, &RC3DS_ERROR_RESPONSE_LAYOUT, &error);
@@ -56,7 +58,14 @@ void rc3ds_request_reply(const rc3ds_request *request, const rc3ds_layout *layou
 
 void rc3ds_request_fail(const rc3ds_request *request, uint16_t error_code, const char *detail)
 {
-    send_error(request->server, request->id, error_code, detail);
+    send_error(request->server, request->id, error_code, 0, detail);
+}
+
+void rc3ds_request_fail_platform(const rc3ds_request *request, uint32_t platform_result,
+                                 const char *detail)
+{
+    send_error(request->server, request->id, RC3DS_ERROR_CODE_OPERATION_FAILED, platform_result,
+               detail);
 }
 
 static void handle_hello(const rc3ds_request *request)
@@ -144,7 +153,7 @@ bool rc3ds_server_feed(rc3ds_server *server, const uint8_t *data, size_t size)
 
     rc3ds_frame_status status = rc3ds_receiver_feed(&server->receiver, data, size);
     if (status == RC3DS_FRAME_UNSUPPORTED_VERSION)
-        send_error(server, 0, RC3DS_ERROR_CODE_UNSUPPORTED_VERSION, "protocol version mismatch");
+        send_error(server, 0, RC3DS_ERROR_CODE_UNSUPPORTED_VERSION, 0, "protocol version mismatch");
     if (status != RC3DS_FRAME_OK)
         server->closed = true;
     return !server->closed;

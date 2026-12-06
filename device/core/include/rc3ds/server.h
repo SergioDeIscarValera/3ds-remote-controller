@@ -68,4 +68,8 @@ void rc3ds_request_reply(const rc3ds_request *request, const rc3ds_layout *layou
 
 void rc3ds_request_fail(const rc3ds_request *request, uint16_t error_code, const char *detail);
 
+/* Replies with operation_failed, carrying the platform's own result code. */
+void rc3ds_request_fail_platform(const rc3ds_request *request, uint32_t platform_result,
+                                 const char *detail);
+
 #endif
