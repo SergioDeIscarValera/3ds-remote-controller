@@ -5,6 +5,7 @@ description = "Build, deploy and drive Nintendo 3DS homebrew on a real console"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
+    "cryptography>=44",
     "segno>=1.6,<2",
 ]
 

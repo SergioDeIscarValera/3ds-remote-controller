@@ -10,3 +10,5 @@ cppcheck --quiet --error-exitcode=1 --std=c11 \
   --enable=warning,style,performance,portability \
   --suppress=constParameterCallback \
   "${INCLUDES[@]}" "${SOURCES[@]}"
+
+(cd device/third_party && sha256sum --quiet --check SHA256SUMS)

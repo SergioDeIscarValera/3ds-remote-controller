@@ -393,6 +393,26 @@ Build 135 of the agent, served by `rc3ds bootstrap` from the host and installed 
 | Install | FBI replaced the installed agent without asking |
 | Agent opened from the HOME Menu | answered `rc3ds info` with build 135 |
 
+### Sealing cost
+
+Monocypher 4.0.2, built with the probe's flags (`-O2`, ARM11 at 268 MHz), in a throwaway title on the Old 3DS XL. The input was a fixed pattern. Each figure is the mean of 10 to 2,000 runs. The title ran twice, the second time with the 190 KiB rows added; the figures both runs measured agree to within 4%.
+
+| Operation | Size | Time | Throughput |
+|---|---|---|---|
+| `PS_GenerateRandomBytes` | 32 bytes | 2.1 to 2.4 ms | |
+| X25519 public key | | 8.1 ms | |
+| X25519 shared secret | | 8.1 ms | |
+| ChaCha20-Poly1305 | 64 bytes | 0.03 ms | 2.6 MB/s |
+| ChaCha20-Poly1305 | 16 KiB | 2.6 ms | 6.4 MB/s |
+| ChaCha20-Poly1305 | 190 KiB | 32 ms | 6.1 MB/s |
+| ChaCha20-Poly1305 | 518,400 bytes, both screens raw | 85 ms | 6.1 MB/s |
+| Poly1305 alone | 190 KiB | 13 ms | 15 MB/s |
+| ChaCha20 alone | 190 KiB | 19 ms | 10 MB/s |
+| Keyed BLAKE2b | 16 KiB | 5.4 ms | 3.0 MB/s |
+| Keyed BLAKE2b | 518,400 bytes | 173 ms | 3.0 MB/s |
+
+Screenshots travel compressed: 3 to 190 KB in the scenes measured under [Screenshot compression](#screenshot-compression), 80 to 483 ms from request to image. Sealing them adds under 1 ms to 32 ms, at most 7% of the round trip. A tag alone would save 19 ms on the largest and leave game output, files and CIAs readable on the network, so every frame is sealed. BLAKE2b is half as fast as the seal and stays on small inputs: key derivation and the proof after `hello`. Pairing costs two X25519 operations on the console, 16 ms.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
