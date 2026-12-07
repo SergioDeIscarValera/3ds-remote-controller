@@ -11,7 +11,18 @@ from rc3ds.mcp_server import server
 from rc3ds.protocol.messages import Role
 from tests.test_cia import TITLE_ID, build_cia
 
-TOOLS = {"discover_consoles", "console_info", "install_title", "launch_title", "delete_title"}
+TOOLS = {
+    "discover_consoles",
+    "console_info",
+    "install_title",
+    "launch_title",
+    "delete_title",
+    "push_file",
+    "pull_file",
+    "list_directory",
+    "delete_path",
+    "create_directory",
+}
 
 
 def text(result: CallToolResult) -> str:
@@ -190,3 +201,91 @@ async def test_discover_consoles_lists_what_the_network_holds(
             }
         ]
     }
+
+
+@pytest.fixture
+def sd(simulator_state: Path) -> Path:
+    return simulator_state / "sd"
+
+
+async def test_push_file_reports_progress_and_keeps_the_name_for_a_directory(
+    host: str, tmp_path: Path, sd: Path
+) -> None:
+    local = tmp_path / "save.bin"
+    local.write_bytes(b"s" * 100_000)
+    (sd / "saves").mkdir()
+    reported: list[tuple[float, float | None]] = []
+
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        reported.append((progress, total))
+
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "push_file",
+            {"local_path": str(local), "sd_path": "/saves/", "host": host},
+            progress_callback=record,
+        )
+
+    assert not result.is_error, text(result)
+    assert result.structured_content is not None
+    assert result.structured_content["sd_path"] == "/saves/save.bin"
+    assert result.structured_content["size_bytes"] == 100_000
+    assert (sd / "saves" / "save.bin").read_bytes() == local.read_bytes()
+    assert reported[-1] == (100_000, 100_000)
+
+
+async def test_pull_file_writes_into_a_local_directory(host: str, tmp_path: Path, sd: Path) -> None:
+    (sd / "log.txt").write_text("frame 1\n")
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+
+    result = await call(
+        "pull_file", {"sd_path": "/log.txt", "local_path": str(downloads), "host": host}
+    )
+
+    assert not result.is_error, text(result)
+    assert result.structured_content is not None
+    assert result.structured_content["local_path"] == str(downloads / "log.txt")
+    assert (downloads / "log.txt").read_text() == "frame 1\n"
+
+
+async def test_list_directory_gives_kinds_and_sizes_by_name(host: str, sd: Path) -> None:
+    (sd / "b.bin").write_bytes(b"x" * 1234)
+    (sd / "A").mkdir()
+
+    result = await call("list_directory", {"host": host})
+
+    assert not result.is_error, text(result)
+    assert result.structured_content == {
+        "result": [
+            {"name": "A", "kind": "directory", "size_bytes": 0},
+            {"name": "b.bin", "kind": "file", "size_bytes": 1234},
+        ]
+    }
+
+
+async def test_create_directory_and_delete_path_change_the_card(host: str, sd: Path) -> None:
+    (sd / "old.bin").touch()
+
+    created = await call("create_directory", {"sd_path": "/saves", "host": host})
+    deleted = await call("delete_path", {"sd_path": "/old.bin", "host": host})
+
+    assert not created.is_error
+    assert not deleted.is_error
+    assert [path.name for path in sd.iterdir()] == ["saves"]
+
+
+async def test_a_relative_sd_path_is_refused(host: str) -> None:
+    result = await call("delete_path", {"sd_path": "saves", "host": host})
+
+    assert result.is_error
+
+
+async def test_a_missing_file_on_the_card_is_an_error_result(host: str, tmp_path: Path) -> None:
+    result = await call(
+        "pull_file", {"sd_path": "/nothing.bin", "local_path": str(tmp_path / "x"), "host": host}
+    )
+
+    assert result.is_error
+    assert "operation_failed" in text(result)
+    assert not (tmp_path / "x").exists()
