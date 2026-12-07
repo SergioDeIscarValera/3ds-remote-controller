@@ -4,6 +4,7 @@ import asyncio
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from rc3ds import lz4
 from rc3ds.connection import Connection
@@ -30,11 +31,13 @@ from rc3ds.protocol.messages import (
     ScreenshotRequest,
     ScreenshotResponse,
 )
-from rc3ds.screens import Image, pixel_size, screen_image, undo_difference
+from rc3ds.screens import Image, pixel_size, screen_image, stack, undo_difference
 
 SCREENSHOT_CHUNK_SIZE = MAX_PAYLOAD
 INPUT_POLL_SECONDS = 0.02
 INPUT_STALL_SECONDS = 2.0
+
+Screen = Literal["both", "top", "bottom"]
 
 
 class InputStalledError(Exception):
@@ -47,6 +50,14 @@ class Screenshot:
     bottom: Image
     between_frames: bool
     """False when the game did not reach its main loop in time, so a frame may be half drawn."""
+
+    def image(self, screen: Screen) -> Image:
+        """One screen, or both with the bottom one centred below the top one."""
+        if screen == "top":
+            return self.top
+        if screen == "bottom":
+            return self.bottom
+        return stack(self.top, self.bottom)
 
 
 class Probe:

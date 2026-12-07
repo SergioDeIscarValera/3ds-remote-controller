@@ -8,13 +8,14 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import get_args
 
 from rc3ds import bootstrap, cia, crash, discovery, screens, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, parse_step
-from rc3ds.probe import InputStalledError, Probe
+from rc3ds.probe import InputStalledError, Probe, Screen
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
     DeviceInfoResponse,
@@ -173,15 +174,10 @@ async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
         print("rc3ds: the game ended", file=sys.stderr)
 
 
-async def _save_screenshot(probe: Probe, file: Path, screen: str) -> None:
+async def _save_screenshot(probe: Probe, file: Path, screen: Screen) -> None:
     started = time.monotonic()
     shot = await probe.screenshot()
-    if screen == "top":
-        image = shot.top
-    elif screen == "bottom":
-        image = shot.bottom
-    else:
-        image = screens.stack(shot.top, shot.bottom)
+    image = shot.image(screen)
     file.write_bytes(screens.png(image))
     elapsed = time.monotonic() - started
     shown = "both screens" if screen == "both" else f"the {screen} screen"
@@ -363,7 +359,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     screenshot.add_argument(
         "--screen",
-        choices=("both", "top", "bottom"),
+        choices=get_args(Screen),
         default="both",
         help="both stacks the bottom screen under the top one",
     )
