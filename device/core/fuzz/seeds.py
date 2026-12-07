@@ -7,8 +7,11 @@ from pathlib import Path
 
 from rc3ds.protocol.frame import FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
+    DirectoryEntry,
+    DirectoryListResponse,
     DiscoverRequest,
     DiscoverResponse,
+    EntryKind,
     ErrorCode,
     ErrorResponse,
     HelloRequest,
@@ -47,6 +50,16 @@ def seeds() -> dict[str, bytes]:
         "message/discover": DiscoverResponse(
             Role.AGENT, 85, 0x000400000F3D5A00, 33300, "3DS XL"
         ).encode(),
+        "message/directory_list": DirectoryListResponse(
+            0,
+            (
+                DirectoryEntry(EntryKind.DIRECTORY, 0, "3ds"),
+                DirectoryEntry(EntryKind.FILE, 1234, "boot.firm"),
+            ),
+        ).encode(),
+        "path/nested": b"/3ds/game/save.bin",
+        "path/root": b"/",
+        "path/dot-dot": b"/a/../b",
         "discovery/request": frame(DiscoverRequest.TYPE, 7, b""),
         "discovery/ping": frame(PingRequest.TYPE, 7, b""),
     }
