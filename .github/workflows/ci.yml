@@ -131,6 +131,9 @@ jobs:
         run: shellcheck tools/*.sh
       - name: C sources
         run: tools/check-static.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: C formatting
+        run: tools/check-format.sh
 
   agent-build:
     name: Builds for the 3DS
