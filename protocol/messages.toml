@@ -200,3 +200,11 @@ request = [
     { name = "path", type = "text" },
 ]
 response = []
+
+# Served by a game that links the probe.
+
+# Makes the game leave its main loop; it then returns to the agent.
+[operations.probe_stop]
+type = 128
+request = []
+response = []
