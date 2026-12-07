@@ -1,18 +1,14 @@
 #include "ctr_platform.h"
 
+#include "rc3ds/launch.h"
+
 #include <string.h>
 
 #define LUMA_VERSION_INFO_TYPE 0x10000
 #define DELIVER_ARGUMENT_SIZE 0x300
-#define DELIVER_MAGIC 0x44334352u
 #define USER_NAME_BLOCK 0x000A0000
 #define USER_NAME_BLOCK_SIZE 0x1C
 #define USER_NAME_UNITS 10
-
-typedef struct {
-    u32 magic;
-    u64 return_title_id;
-} __attribute__((packed)) deliver_argument;
 
 static u8 deliver_buffer[DELIVER_ARGUMENT_SIZE];
 
@@ -127,10 +123,8 @@ static rc3ds_platform_result title_delete(void *context, uint64_t title_id)
 static rc3ds_platform_result title_launch(void *context, uint64_t title_id)
 {
     ctr_platform_state *state = context;
-    deliver_argument argument = {DELIVER_MAGIC, ctr_own_title_id()};
-
     memset(deliver_buffer, 0, sizeof deliver_buffer);
-    memcpy(deliver_buffer, &argument, sizeof argument);
+    rc3ds_launch_argument_write(ctr_own_title_id(), deliver_buffer);
     aptSetChainloader(title_id, MEDIATYPE_SD);
     aptSetChainloaderArgs(deliver_buffer, sizeof deliver_buffer, NULL);
     state->launch_pending = true;
