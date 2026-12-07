@@ -135,6 +135,11 @@ The probe demo, build 180, crashed on request: SELECT wrote to address 0, Y fail
 
 The exception handler leaves with `exit`, so the game's `atexit` functions run, the probe's among them, and `aptExit` jumps to the agent. A crash inside a function that holds a lock the exit path needs, such as `malloc`'s, would stop that return; the console then needs a button press as before.
 
+`rc3ds crash --elf` with the demo's ELF:
+- **The write.** `pc` was located in `crash_on_request` at `main.c:15`, inlined into `main` at line 47. `lr` was located at the `hidKeysDown()` call on line 13.
+- **The write's stack.** It held the address of `exit`, which crt0 leaves as `main`'s return. No instruction before that address is a call, so the scan listed no calls, which is correct.
+- **The assert.** The scan found the return into `main.c:17` first. Below it were return addresses left by calls that had already returned: `snprintf` inside the wrapper, and `printf` in `report_input`. Without unwind tables a scan cannot tell those apart from live ones, so the command says that some may be left over.
+
 ### Frame capture
 
 A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery
+from rc3ds import cli, connection, crash, discovery, symbols
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
@@ -22,6 +22,7 @@ from rc3ds.protocol.messages import (
     Role,
     ScreenshotEncoding,
 )
+from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
 
 GAME = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
@@ -402,3 +403,38 @@ def test_crash_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixt
     assert run(simulator_port, "crash") == 1
 
     assert "not a game that links the probe" in capsys.readouterr().err
+
+
+async def test_crash_with_the_elf_names_the_source_lines(
+    probe_port: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    elf = write_elf(
+        tmp_path / "game.elf",
+        {address - 4: arm(ARM_BL) for address in (0x001001A4, 0x00100300, 0x00100700)},
+    )
+    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
+    await crash_the_game(probe_port, "select")
+
+    assert await asyncio.to_thread(run, probe_port, "crash", "--elf", str(elf)) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    start = lines.index("pc  function_1002c8 at /src/game.c:712")
+    assert lines[start + 1 : start + 6] == [
+        "lr  function_1001a3 at /src/game.c:419",
+        "",
+        "return addresses on the stack, innermost first; "
+        "some may be left over from calls that already returned:",
+        "0x0fffff0c  0x00100300  function_1002ff at /src/game.c:767",
+        "0x0fffff1c  0x00100700  function_1006ff at /src/game.c:1791",
+    ]
+
+
+def test_crash_with_an_unreadable_elf_fails_before_asking(
+    probe_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "crash", "--elf", str(tmp_path / "missing.elf")) == 1
+
+    assert "cannot read" in capsys.readouterr().err

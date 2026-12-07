@@ -1,7 +1,11 @@
 import struct
+from collections.abc import Iterable
+from pathlib import Path
 
-from rc3ds.crash import describe, general_registers, stack_words
+from rc3ds.crash import Symbols, describe, general_registers, stack_words, symbolicate
 from rc3ds.protocol.messages import CrashKind, CrashReportResponse
+from rc3ds.symbols import Elf, Place
+from tests.test_symbols import THUMB_BL, thumb, write_elf
 
 
 def report(
@@ -85,3 +89,88 @@ def test_a_short_last_row_shows_what_there_is() -> None:
         "0x00000000  00000000 00000001 00000002 00000003",
         "0x00000010  00000004 00000005",
     ]
+
+
+def elf_with_calls_before(tmp_path: Path, *return_addresses: int) -> Elf:
+    calls = {address - 4: struct.pack("<I", 0xEB000000) for address in return_addresses}
+    return Elf.read(write_elf(tmp_path / "game.elf", calls))
+
+
+def at_lookup(addresses: Iterable[int]) -> dict[int, tuple[Place, ...]]:
+    return {address: (Place(f"at_{address:x}", "/src/game.c", 1),) for address in addresses}
+
+
+def test_symbols_cover_pc_lr_and_the_return_addresses_on_the_stack(tmp_path: Path) -> None:
+    elf = elf_with_calls_before(tmp_path, 0x00100AB0, 0x00100300)
+    crashed = report(CrashKind.DATA_ABORT, stack=words(0x00100300, 0x00100400, 0x00100300))
+
+    found = symbolicate(crashed, elf, at_lookup)
+
+    assert found.calls == ((0x0FFFFF00, 0x00100300), (0x0FFFFF08, 0x00100300))
+    assert found.places == {
+        0x00100ABC: (Place("at_100abc", "/src/game.c", 1),),
+        0x00100AB0: (Place("at_100aaf", "/src/game.c", 1),),
+        0x00100300: (Place("at_1002ff", "/src/game.c", 1),),
+    }
+
+
+def test_a_thumb_return_address_is_looked_up_inside_the_call(tmp_path: Path) -> None:
+    elf = Elf.read(write_elf(tmp_path / "game.elf", {0x00100100: thumb(*THUMB_BL)}))
+    crashed = report(CrashKind.DATA_ABORT, stack=words(0x00100105))
+
+    found = symbolicate(crashed, elf, at_lookup)
+
+    assert found.places[0x00100105] == (Place("at_100103", "/src/game.c", 1),)
+
+
+def test_lr_that_no_call_returns_to_is_not_located(tmp_path: Path) -> None:
+    elf = elf_with_calls_before(tmp_path)
+
+    found = symbolicate(report(CrashKind.DATA_ABORT), elf, at_lookup)
+
+    assert list(found.places) == [0x00100ABC]
+
+
+def test_an_assertion_locates_only_pc_from_its_registers(tmp_path: Path) -> None:
+    elf = elf_with_calls_before(tmp_path, 0x00100AB0)
+
+    found = symbolicate(report(CrashKind.ASSERTION), elf, at_lookup)
+
+    assert list(found.places) == [0x00100ABC]
+
+
+def test_the_source_lines_come_before_the_stack(tmp_path: Path) -> None:
+    elf = elf_with_calls_before(tmp_path, 0x00100AB0, 0x00100300)
+    crashed = report(CrashKind.DATA_ABORT, stack=words(0x00100300))
+    found = Symbols(
+        {
+            0x00100ABC: (Place("inner", "/src/a.c", 3), Place("outer", "/src/a.c", 9)),
+            0x00100AB0: (Place("outer", "/src/a.c", 8),),
+            0x00100300: (Place(None, None, None),),
+        },
+        symbolicate(crashed, elf, at_lookup).calls,
+    )
+
+    lines = describe(crashed, found).splitlines()
+
+    start = lines.index("pc  inner at /src/a.c:3")
+    assert lines[start : start + 7] == [
+        "pc  inner at /src/a.c:3",
+        "    inlined into outer at /src/a.c:9",
+        "lr  outer at /src/a.c:8",
+        "",
+        "return addresses on the stack, innermost first; "
+        "some may be left over from calls that already returned:",
+        "0x0fffff00  0x00100300  unknown",
+        "",
+    ]
+    assert lines[start + 7] == "stack, 4 bytes from sp:"
+
+
+def test_no_calls_on_the_stack_is_said(tmp_path: Path) -> None:
+    crashed = report(CrashKind.ABORT)
+    found = symbolicate(crashed, elf_with_calls_before(tmp_path), at_lookup)
+
+    lines = describe(crashed, found).splitlines()
+
+    assert lines[lines.index("pc  at_100abc at /src/game.c:1") + 1] == "no calls found on the stack"

@@ -9,7 +9,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
-from rc3ds import bootstrap, cia, crash, discovery, screens, target
+from rc3ds import bootstrap, cia, crash, discovery, screens, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -200,12 +200,17 @@ async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> 
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
+    elf = None if arguments.elf is None else symbols.Elf.read(arguments.elf)
     await _require_probe(connection)
     report = await Probe(connection).crash_report()
     if report is None:
         print("the game has not crashed")
         return
-    print(crash.describe(report))
+    found = None
+    if elf is not None:
+        path = elf.path
+        found = crash.symbolicate(report, elf, lambda addresses: symbols.locate(path, addresses))
+    print(crash.describe(report, found))
 
 
 def _count(number: int, thing: str) -> str:
@@ -386,14 +391,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     play.set_defaults(run=_input)
 
-    commands.add_parser(
+    crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
         description=(
             "A game that crashes waits 30 s for this before it returns to the agent; "
-            "rc3ds stop ends the wait sooner."
+            "rc3ds stop ends the wait sooner. With the game's ELF, the crash and the calls "
+            f"that led to it are shown as source lines, through {symbols.ADDR2LINE} from "
+            f"${symbols.ADDR2LINE_VARIABLE}, $DEVKITARM/bin or PATH."
         ),
-    ).set_defaults(run=_crash)
+    )
+    crashed.add_argument(
+        "--elf", type=Path, metavar="FILE", help="the game's ELF, built with debug information"
+    )
+    crashed.set_defaults(run=_crash)
 
     stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
     stop.add_argument(
@@ -458,6 +469,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         TargetError,
         InputSyntaxError,
         InputStalledError,
+        symbols.SymbolsError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)
