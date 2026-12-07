@@ -301,7 +301,9 @@ async def _resume(connection: Connection, arguments: argparse.Namespace) -> None
 
 async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
     await _require_probe(connection)
-    watched = state.read(await Probe(connection).read_state())
+    probe = Probe(connection)
+    await probe.wait_for_main_loop()
+    watched = state.read(await probe.read_state())
     print(state.describe(watched, arguments.names))
 
 

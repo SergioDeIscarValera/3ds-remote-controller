@@ -47,6 +47,8 @@ INPUT_POLL_SECONDS = 0.02
 INPUT_STALL_SECONDS = 2.0
 FRAME_POLL_SECONDS = 0.005
 FRAME_STALL_SECONDS = 2.0
+MAIN_LOOP_SECONDS = 10.0
+"""How long a game may take to load before it first calls aptMainLoop."""
 RUNS_FREELY = 0xFFFFFFFF
 """to_run while the game runs without a step to finish."""
 MOST_FRAMES_A_STEP = RUNS_FREELY - 1
@@ -140,6 +142,15 @@ class Probe:
         return await self._until_held(
             await self.frame_control(FrameAction.STEP, frames), stall_seconds
         )
+
+    async def wait_for_main_loop(self, timeout: float = MAIN_LOOP_SECONDS) -> None:
+        """Returns once the game has run its first frame, where it copies the values it
+        watches: it holds there, or has started a second frame."""
+        deadline = time.monotonic() + timeout
+        while not ((status := await self.frame_control()).held or status.frame > 0):
+            if time.monotonic() >= deadline:
+                raise FrameStalledError(f"the game did not reach its main loop in {timeout:g} s")
+            await asyncio.sleep(FRAME_POLL_SECONDS)
 
     async def runs_freely(self) -> bool:
         """False while the game is paused or finishing a step, when input waits for steps."""

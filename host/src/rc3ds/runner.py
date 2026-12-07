@@ -35,8 +35,6 @@ from rc3ds.target import TargetError
 
 CLIENT_NAME = "rc3ds test"
 POLL_SECONDS = 0.05
-MAIN_LOOP_TIMEOUT = 10.0
-"""Seconds a game may take to load before it first calls aptMainLoop."""
 LOG_LINES = 20
 _BEYOND_THE_LAST = 0xFFFFFFFF
 
@@ -118,7 +116,7 @@ class _Run:
                 raise TargetError("the console runs the agent, not a game: launch one first")
             self.game = Probe(connection)
         if in_main_loop and not self.looping:
-            await _main_loop(self.game)
+            await self.game.wait_for_main_loop()
             self.looping = True
         return self.game
 
@@ -232,17 +230,6 @@ async def _launch(run: _Run, title_id: int, paused: bool) -> None:
     run.log.clear()
     run.log_cursor = 0
     await run.probe()
-
-
-async def _main_loop(probe: Probe) -> None:
-    """Returns once the game holds or has started a second frame, so it has run its first."""
-    deadline = time.monotonic() + MAIN_LOOP_TIMEOUT
-    while not ((status := await probe.frame_control()).held or status.frame > 0):
-        if time.monotonic() >= deadline:
-            raise StepFailedError(
-                f"the game did not reach its main loop in {MAIN_LOOP_TIMEOUT:g} s"
-            )
-        await asyncio.sleep(POLL_SECONDS)
 
 
 async def _until(

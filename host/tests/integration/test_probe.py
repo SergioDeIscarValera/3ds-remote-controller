@@ -18,6 +18,7 @@ from rc3ds.probe import FrameStalledError, InputStalledError, Probe
 from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportResponse,
+    FrameControlResponse,
     InputStatusResponse,
     MetricsReadResponse,
     Role,
@@ -922,3 +923,35 @@ def test_input_to_a_paused_game_is_queued_for_its_steps(
     assert run(probe_port, "step", "3") == 0
     assert run(probe_port, "state", "a_presses") == 0
     assert capsys.readouterr().out.splitlines()[-1] == "a_presses = 2"
+
+
+async def test_a_game_reaches_its_main_loop_once_it_ran_a_frame(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.wait_for_main_loop()
+        watched = state.read(await probe.read_state())
+
+    assert watched.values["scene"] == "title"
+
+
+async def test_a_held_game_is_in_its_main_loop(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.pause()
+
+        await probe.wait_for_main_loop(timeout=0.01)
+
+
+async def test_a_game_still_loading_is_waited_for_then_given_up_on(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def loading(self: Probe, *arguments: object) -> FrameControlResponse:
+        return FrameControlResponse(held=0, frame=0, to_run=0xFFFFFFFF)
+
+    monkeypatch.setattr(Probe, "frame_control", loading)
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        started = time.monotonic()
+        with pytest.raises(FrameStalledError, match=r"did not reach its main loop in 0\.2 s"):
+            await Probe(connection).wait_for_main_loop(timeout=0.2)
+
+    assert 0.2 <= time.monotonic() - started < 1
