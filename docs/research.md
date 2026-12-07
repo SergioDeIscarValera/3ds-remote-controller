@@ -60,6 +60,12 @@ Read at [LumaTeam/Luma3DS](https://github.com/LumaTeam/Luma3DS) master `78d2a27`
 | Frame timing | `svcGetSystemTick`, `osTickCounter*`, `C3D_GetProcessingTime`, `C3D_GetDrawingTime`, `C3D_GetCmdBufUsage` | local |
 | GPU operation timing | `GSPGPU_SetPerfLogMode`, `GSPGPU_GetPerfLog` | source |
 | Memory | `osGetMemRegionUsed/Free`, `linearSpaceFree`, `vramSpaceFree`, `mallinfo` | local |
+| Wrap libctru from a game without changing its source | `-Wl,--wrap`: nothing inside libctru calls `aptMainLoop` or the `hid*` getters, so wrappers see every call the game makes | source (libctru master `0347d0d`) |
+| Leave a game's loop on request | `aptMainLoop` returns `!aptShouldClose()`; `aptExit` then chainloads when a target is set and no close was ordered | source (`apt.c`) |
+| Share the socket service | `socInit` returns -1 when `soc:` already exists; `socExit` tears it down with no reference count | source (`soc_init.c`) |
+| Inject input | `hidScanInput` keeps held, down and up keys in statics of `hid.c` and merges `irrst` keys; `hidKeysDownRepeat` clears its value when read | source (`hid.c`) |
+| Crash handler scope | `threadOnException` writes the handler into the calling thread's TLS; the handler must not return | source (`thread.h`) |
+| Threads of an application | priority 0x18 to 0x3F, main thread usually 0x30; core 1 needs `APT_SetAppCpuTimeLimit` and allows one thread | source (`thread.h`, `svc.h`) |
 | Device state | `APT_CheckNew3DS`, `CFGU_GetSystemModel`, `PTMU_GetBatteryLevel`, `MCUHWC_GetBatteryVoltage`, `osGetWifiStrength` | local |
 
 Raw frame sizes: top 288,000 bytes, bottom 230,400 bytes in BGR8.

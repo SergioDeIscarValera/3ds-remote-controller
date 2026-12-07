@@ -104,6 +104,29 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 
 The deliver argument starts with a magic number. `APT_ReceiveDeliverArg` reports an argument as received on a cold boot too, so the flag alone does not identify a chainload.
 
+## Probe
+
+A static library, `librc3ds-probe.a`, linked into the development build of a game. The game's Makefile includes `device/probe/probe.mk`, which adds the library and its `-Wl,--wrap` flags; the game's source does not change.
+
+| Concern | How |
+|---|---|
+| Start | The first call to the wrapped `aptMainLoop` starts one network thread on the game's core, at a priority above the game's main thread. It serves the shared endpoint with role `probe`, so discovery finds the game too |
+| Sockets | The probe owns `soc:`. `socInit` refuses a second user and `socExit` has no reference count, so the wrapped pair answers the game with success and leaves the service running |
+| Return to the agent | A launch from the agent leaves the agent's title id in the deliver argument. The probe makes it the chainload target at start, so every normal exit of the game returns to the agent. A stop request makes the wrapped `aptMainLoop` return false: the game leaves its loop, runs its own cleanup, and `aptExit` jumps. A close ordered from the HOME Menu skips the jump |
+| Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
+| Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
+| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers. The probe compresses them losslessly and streams them in frames; the host rotates and writes PNG. The codec is chosen by measurement |
+| Crashes | A `threadOnException` handler on the game's main thread records the fault, registers and stack words, wakes the network thread and never returns. The host symbolicates the addresses against the game's ELF. How the game then returns to the agent is measured in its pull request |
+
+Pull requests, each validated on the console with a sample game that links the probe:
+
+1. The probe serves `hello` and `stop` from inside the sample game, and the game returns to the agent. Host: wait for a probe after a launch, `rc3ds stop`
+2. Logs
+3. Screenshots
+4. Input
+5. Crash reports and symbolication
+6. MCP tools for the above, and documentation
+
 ## Tool surface for agents
 
 Few task-level tools, each returning a short structured result:
