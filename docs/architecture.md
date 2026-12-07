@@ -134,7 +134,7 @@ The probe measures the game from inside, every frame, and keeps the last frames 
 | Measure | How | Source |
 |---|---|---|
 | Frame time | Interval between calls to the wrapped `aptMainLoop`, with `svcGetSystemTick` at 268 MHz | `os.h` |
-| CPU time of the main thread | The frame time minus the time spent in the wrapped waits: `gspWaitForEvent`, `gspWaitForAnyEvent` and `gxCmdQueueWait`. `gspWaitForVBlank` is `gspWaitForEvent`, and citro3d waits through all three. The kernel gives no CPU time per thread | `gspgpu.h`, `svc.h`, symbols of `libcitro3d.a` |
+| CPU time of the main thread | The frame time minus the time spent in the wrapped waits: `gspWaitForEvent`, `gspWaitForAnyEvent`, `gxCmdQueueWait` and `aptMainLoop` itself. `gspWaitForVBlank` is `gspWaitForEvent`, and citro3d waits through all three. The kernel gives no CPU time per thread. A main thread that waits on another thread of the game, on a `LightEvent` for example, has that wait counted as CPU time | `gspgpu.h`, `svc.h`, symbols of `libcitro3d.a` |
 | GPU time | Difference of `totalDurationUs` of the P3D entry of `GSPGPU_GetPerfLog` between frames, after `GSPGPU_SetPerfLogMode(true)` | `gspgpu.h` |
 | Memory | Heap in use from `mallinfo`, `linearSpaceFree` and `vramSpaceFree`, read when asked. `osGetMemRegionUsed(MEMREGION_APPLICATION)` is left out: libctru takes the whole region at start, so it always reads 64 MiB | `linear.h`, `vram.h`, [measured](research.md#metrics) |
 | Probe cost | Time inside the probe's own wrappers per frame, measured the same way | |
