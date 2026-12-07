@@ -5,7 +5,11 @@
 
 rc3ds_metrics *ctr_metrics(void);
 
-/* Marks a new frame; aptMainLoop calls it on the game's main thread. */
+/* Reads the heap, linear memory and VRAM from libctru's allocators. */
+void ctr_memory_status(void *context, rc3ds_memory_status_response *out);
+
+/* Marks a new frame; aptMainLoop calls it on the game's main thread. The first
+   call turns on the GPU's performance log, which then times every frame. */
 void ctr_metrics_frame(void);
 
 /* aptMainLoop's own wait for the system, on the main thread. */

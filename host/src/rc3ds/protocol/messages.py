@@ -89,10 +89,12 @@ class FrameSample(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
         Field("frame_us", FieldType.U32),
         Field("cpu_us", FieldType.U32),
+        Field("gpu_us", FieldType.U32),
     )
 
     frame_us: int
     cpu_us: int
+    gpu_us: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,3 +627,27 @@ class MetricsReadResponse(Message):
     start: int
     next: int
     frames: tuple[FrameSample, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryStatusRequest(Message):
+    TYPE: ClassVar[int] = 136
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryStatusResponse(Message):
+    TYPE: ClassVar[int] = 136
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("heap_used", FieldType.U32),
+        Field("heap_size", FieldType.U32),
+        Field("linear_free", FieldType.U32),
+        Field("linear_size", FieldType.U32),
+        Field("vram_free", FieldType.U32),
+    )
+
+    heap_used: int
+    heap_size: int
+    linear_free: int
+    linear_size: int
+    vram_free: int

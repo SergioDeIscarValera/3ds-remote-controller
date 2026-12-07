@@ -24,8 +24,9 @@ const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT = {0, 6, INPUT_STEP_FIELDS};
 static const rc3ds_field FRAME_SAMPLE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_frame_sample, frame_us)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_frame_sample, cpu_us)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frame_sample, gpu_us)},
 };
-const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT = {0, 2, FRAME_SAMPLE_FIELDS};
+const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT = {0, 3, FRAME_SAMPLE_FIELDS};
 
 static const rc3ds_field ERROR_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U16, offsetof(rc3ds_error_response, code)},
@@ -290,6 +291,17 @@ static const rc3ds_field METRICS_READ_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_METRICS_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_METRICS_READ, 3, METRICS_READ_RESPONSE_FIELDS};
 
+const rc3ds_layout RC3DS_MEMORY_STATUS_REQUEST_LAYOUT = {RC3DS_TYPE_MEMORY_STATUS, 0, NULL};
+
+static const rc3ds_field MEMORY_STATUS_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_memory_status_response, heap_used)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_memory_status_response, heap_size)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_memory_status_response, linear_free)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_memory_status_response, linear_size)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_memory_status_response, vram_free)},
+};
+const rc3ds_layout RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT = {RC3DS_TYPE_MEMORY_STATUS, 5, MEMORY_STATUS_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -347,4 +359,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT,
     &RC3DS_METRICS_READ_REQUEST_LAYOUT,
     &RC3DS_METRICS_READ_RESPONSE_LAYOUT,
+    &RC3DS_MEMORY_STATUS_REQUEST_LAYOUT,
+    &RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT,
 };

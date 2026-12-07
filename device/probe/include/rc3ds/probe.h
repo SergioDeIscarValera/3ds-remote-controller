@@ -12,7 +12,13 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 
-#define RC3DS_PROBE_ROUTE_COUNT 8
+#define RC3DS_PROBE_ROUTE_COUNT 9
+
+/* Reads the game's memory now, from the host's thread. */
+typedef struct {
+    void (*read)(void *context, rc3ds_memory_status_response *out);
+    void *context;
+} rc3ds_memory_source;
 
 typedef struct {
     rc3ds_log *log;
@@ -20,6 +26,7 @@ typedef struct {
     rc3ds_input *input;
     const rc3ds_crash *crash;
     rc3ds_metrics *metrics;
+    rc3ds_memory_source memory;
 } rc3ds_probe_config;
 
 /* What a game that links the probe serves, apart from hello and ping. Requests

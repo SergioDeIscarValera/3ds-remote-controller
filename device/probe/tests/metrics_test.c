@@ -15,7 +15,7 @@ static uint32_t read_all(uint32_t cursor, uint32_t *start)
 static void frames(uint32_t count, uint64_t *now, uint64_t length)
 {
     for (uint32_t index = 0; index < count; index++) {
-        rc3ds_metrics_frame(&metrics, *now);
+        rc3ds_metrics_frame(&metrics, *now, 0);
         *now += length;
     }
 }
@@ -25,7 +25,7 @@ static void the_first_mark_only_starts_a_frame(void)
     uint32_t start = 99;
     rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
 
-    rc3ds_metrics_frame(&metrics, 500);
+    rc3ds_metrics_frame(&metrics, 500, 0);
 
     CHECK(read_all(0, &start) == 0 && start == 0);
 }
@@ -35,12 +35,12 @@ static void a_frame_is_the_time_between_marks_less_its_waits(void)
     uint32_t start = 99;
     rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
 
-    rc3ds_metrics_frame(&metrics, 1000);
+    rc3ds_metrics_frame(&metrics, 1000, 0);
     rc3ds_metrics_wait_begin(&metrics, 3000);
     rc3ds_metrics_wait_end(&metrics, 10000);
     rc3ds_metrics_wait_begin(&metrics, 12000);
     rc3ds_metrics_wait_end(&metrics, 15000);
-    rc3ds_metrics_frame(&metrics, 17700);
+    rc3ds_metrics_frame(&metrics, 17700, 0);
 
     CHECK(read_all(0, &start) == 1 && start == 0);
     CHECK(out[0].frame_us == 16700 && out[0].cpu_us == 6700);
@@ -51,13 +51,13 @@ static void a_wait_inside_a_wait_counts_once(void)
     uint32_t start = 0;
     rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
 
-    rc3ds_metrics_frame(&metrics, 0);
+    rc3ds_metrics_frame(&metrics, 0, 0);
     rc3ds_metrics_wait_begin(&metrics, 1000);
     rc3ds_metrics_wait_begin(&metrics, 2000);
     rc3ds_metrics_wait_end(&metrics, 3000);
     rc3ds_metrics_wait_end(&metrics, 5000);
     rc3ds_metrics_wait_end(&metrics, 6000);
-    rc3ds_metrics_frame(&metrics, 10000);
+    rc3ds_metrics_frame(&metrics, 10000, 0);
 
     CHECK(read_all(0, &start) == 1);
     CHECK(out[0].frame_us == 10000 && out[0].cpu_us == 6000);
@@ -68,11 +68,11 @@ static void a_wait_across_frames_is_split_between_them(void)
     uint32_t start = 0;
     rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
 
-    rc3ds_metrics_frame(&metrics, 0);
+    rc3ds_metrics_frame(&metrics, 0, 0);
     rc3ds_metrics_wait_begin(&metrics, 6000);
-    rc3ds_metrics_frame(&metrics, 10000);
+    rc3ds_metrics_frame(&metrics, 10000, 0);
     rc3ds_metrics_wait_end(&metrics, 13000);
-    rc3ds_metrics_frame(&metrics, 20000);
+    rc3ds_metrics_frame(&metrics, 20000, 0);
 
     CHECK(read_all(0, &start) == 2);
     CHECK(out[0].frame_us == 10000 && out[0].cpu_us == 6000);
@@ -84,8 +84,8 @@ static void ticks_become_microseconds(void)
     uint32_t start = 0;
     rc3ds_metrics_init(&metrics, 268111856u);
 
-    rc3ds_metrics_frame(&metrics, 0);
-    rc3ds_metrics_frame(&metrics, 268111856u / 60u);
+    rc3ds_metrics_frame(&metrics, 0, 0);
+    rc3ds_metrics_frame(&metrics, 268111856u / 60u, 0);
 
     CHECK(read_all(0, &start) == 1);
     CHECK(out[0].frame_us == 16666 && out[0].cpu_us == 16666);
@@ -96,8 +96,8 @@ static void a_frame_too_long_to_count_is_kept_at_the_most(void)
     uint32_t start = 0;
     rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
 
-    rc3ds_metrics_frame(&metrics, 0);
-    rc3ds_metrics_frame(&metrics, 5000000000ull);
+    rc3ds_metrics_frame(&metrics, 0, 0);
+    rc3ds_metrics_frame(&metrics, 5000000000ull, 0);
 
     CHECK(read_all(0, &start) == 1 && out[0].frame_us == UINT32_MAX);
 }
@@ -137,6 +137,20 @@ static void a_cursor_beyond_the_last_frame_reads_from_the_oldest(void)
     CHECK(read_all(5000, &start) == 3 && start == 0);
 }
 
+static void gpu_time_is_the_change_in_its_total_across_a_wrap(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0, UINT32_MAX - 6999);
+    rc3ds_metrics_frame(&metrics, 16000, UINT32_MAX - 99);
+    rc3ds_metrics_frame(&metrics, 32000, 900);
+
+    CHECK(read_all(0, &start) == 2);
+    CHECK(out[0].gpu_us == 6900);
+    CHECK(out[1].gpu_us == 1000);
+}
+
 int main(void)
 {
     RUN(the_first_mark_only_starts_a_frame);
@@ -148,5 +162,6 @@ int main(void)
     RUN(reading_from_a_cursor_returns_the_frames_after_it);
     RUN(overwritten_frames_move_the_start_on);
     RUN(a_cursor_beyond_the_last_frame_reads_from_the_oldest);
+    RUN(gpu_time_is_the_change_in_its_total_across_a_wrap);
     return check_failures == 0 ? 0 : 1;
 }

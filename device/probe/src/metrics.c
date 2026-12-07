@@ -12,6 +12,7 @@ void rc3ds_metrics_init(rc3ds_metrics *metrics, uint64_t ticks_per_second)
     metrics->ticks_per_second = ticks_per_second;
     metrics->started = false;
     metrics->frame_start = 0;
+    metrics->gpu_start_us = 0;
     metrics->waited = 0;
     metrics->wait_start = 0;
     metrics->wait_depth = 0;
@@ -26,7 +27,7 @@ static uint32_t microseconds(const rc3ds_metrics *metrics, uint64_t ticks)
     return result > UINT32_MAX ? UINT32_MAX : (uint32_t)result;
 }
 
-void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now)
+void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_total_us)
 {
     if (metrics->wait_depth > 0) {
         metrics->waited += now - metrics->wait_start;
@@ -40,11 +41,13 @@ void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now)
         metrics->frames[number % RC3DS_METRICS_FRAMES] = (rc3ds_frame_sample){
             .frame_us = microseconds(metrics, frame),
             .cpu_us = microseconds(metrics, busy),
+            .gpu_us = gpu_total_us - metrics->gpu_start_us,
         };
         atomic_store(&metrics->recorded, number + 1);
     }
     metrics->started = true;
     metrics->frame_start = now;
+    metrics->gpu_start_us = gpu_total_us;
     metrics->waited = 0;
 }
 

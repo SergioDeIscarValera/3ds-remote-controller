@@ -76,6 +76,7 @@ fields = [
 fields = [
     { name = "frame_us", type = "u32" },
     { name = "cpu_us", type = "u32" },
+    { name = "gpu_us", type = "u32" },
 ]
 
 [operations.error]
@@ -357,7 +358,7 @@ response = [
 # The game's frames from cursor on, oldest first, as many as the probe keeps:
 # the last 1024. frame_us is the time between two calls to aptMainLoop; cpu_us
 # is that time less what the game's main thread spent waiting for the GPU, the
-# display or the system. A frame is numbered by how many came before it; start
+# display or the system; gpu_us is the time the GPU spent drawing. A frame is numbered by how many came before it; start
 # is later than cursor when older frames were overwritten, and is the oldest
 # kept frame when cursor lies beyond the last.
 [operations.metrics_read]
@@ -369,4 +370,18 @@ response = [
     { name = "start", type = "u32" },
     { name = "next", type = "u32" },
     { name = "frames", type = "rest", record = "frame_sample" },
+]
+
+# The game's memory now, in bytes. heap_used is what malloc holds of the heap.
+# Linear memory is what the GPU and the DSP read. vram_free is also 0 when the
+# game never allocated VRAM through libctru.
+[operations.memory_status]
+type = 136
+request = []
+response = [
+    { name = "heap_used", type = "u32" },
+    { name = "heap_size", type = "u32" },
+    { name = "linear_free", type = "u32" },
+    { name = "linear_size", type = "u32" },
+    { name = "vram_free", type = "u32" },
 ]

@@ -249,6 +249,7 @@ static void start(void)
         .input = ctr_input(),
         .crash = ctr_crash(),
         .metrics = ctr_metrics(),
+        .memory = {ctr_memory_status, NULL},
     };
     ctr_screens_init();
     rc3ds_probe_init(&probe.probe, &config);
