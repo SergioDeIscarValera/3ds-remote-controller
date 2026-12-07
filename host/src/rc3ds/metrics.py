@@ -198,20 +198,25 @@ def measure(name: str, summary: Summary, memory: MemoryStatusResponse) -> int:
     return measured
 
 
-def describe_budgets(
-    budgets: Sequence[Budget], summary: Summary, memory: MemoryStatusResponse
-) -> tuple[str, int]:
-    """One line per budget with what was measured, and how many budgets failed.
+def check(budget: Budget, summary: Summary, memory: MemoryStatusResponse) -> tuple[bool, str]:
+    """Whether the budget held, and what was measured, written for a person.
 
     Times show to the microsecond, so a value just over its limit does not read as equal.
     """
+    actual = measure(budget.name, summary, memory)
+    return budget.holds(actual), _shown(budget.name, actual)
+
+
+def describe_budgets(
+    budgets: Sequence[Budget], summary: Summary, memory: MemoryStatusResponse
+) -> tuple[str, int]:
+    """One line per budget with what was measured, and how many budgets failed."""
     lines = []
     failed = 0
     for budget in budgets:
-        actual = measure(budget.name, summary, memory)
-        held = budget.holds(actual)
+        held, measured = check(budget, summary, memory)
         failed += not held
-        lines.append(f"{'ok  ' if held else 'FAIL'}  {budget.text}: {_shown(budget.name, actual)}")
+        lines.append(f"{'ok  ' if held else 'FAIL'}  {budget.text}: {measured}")
     return "\n".join(lines), failed
 
 
