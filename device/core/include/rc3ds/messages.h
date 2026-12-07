@@ -212,6 +212,7 @@ typedef struct {
 
 typedef struct {
     uint32_t size;
+    uint64_t title_id;
 } rc3ds_install_begin_request;
 
 typedef struct {
@@ -225,6 +226,7 @@ typedef struct {
 typedef struct {
     uint32_t write_ms;
     uint32_t finish_ms;
+    uint8_t relaunching;
 } rc3ds_install_finish_response;
 
 typedef struct {

@@ -93,13 +93,16 @@ class Agent:
         )
 
     async def install(
-        self, cia: bytes, on_progress: ProgressCallback | None = None
+        self, cia: bytes, on_progress: ProgressCallback | None = None, *, title_id: int
     ) -> InstallReport:
+        """Installs the CIA whose title id is title_id."""
         if not cia:
             raise ValueError("the title to install is empty")
         started = time.monotonic()
         await self._connection.request(
-            InstallBeginRequest(len(cia)), InstallBeginResponse, timeout=TITLE_MANAGER_TIMEOUT
+            InstallBeginRequest(len(cia), title_id),
+            InstallBeginResponse,
+            timeout=TITLE_MANAGER_TIMEOUT,
         )
         try:
             await self._connection.pipeline(

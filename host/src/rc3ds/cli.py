@@ -190,7 +190,7 @@ async def _install(connection: Connection, arguments: argparse.Namespace) -> Non
     agent = Agent(connection)
     data = arguments.file.read_bytes()
     identifier = cia.title_id(data)
-    report = await agent.install(data)
+    report = await agent.install(data, title_id=identifier)
     print(
         f"installed {arguments.file.name} as {identifier:016X}: {report.size} bytes in "
         f"{report.elapsed_seconds:.1f} s (write {report.write_ms} ms, finish {report.finish_ms} ms)"

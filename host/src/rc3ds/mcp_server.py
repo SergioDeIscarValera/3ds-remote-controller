@@ -405,7 +405,7 @@ async def install_title(
         raise ToolError(f"{cia_path}: {error}") from error
 
     async with _progress(ctx) as report, _agent(host) as (address, agent):
-        installed = await agent.install(data, report)
+        installed = await agent.install(data, report, title_id=identifier)
         if launch:
             await agent.launch(identifier, paused=paused)
     if launch and wait_for_game:
