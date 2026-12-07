@@ -27,6 +27,7 @@ TOOLS = {
     "take_screenshot",
     "play_input",
     "crash_report",
+    "game_metrics",
 }
 
 

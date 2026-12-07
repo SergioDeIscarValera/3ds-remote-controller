@@ -212,7 +212,7 @@ Each phase is a series of small pull requests into `develop`.
 | 2 Protocol | Done 2026-12-06: `core`, schema and code generation, simulator, Python client, golden bytes, fuzzing | no |
 | 3 Agent | Done 2026-12-07: device info, install, launch, delete, self-update, discovery, SD card files and the QR first install, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 4 Probe | Done 2026-12-07: logs, screenshots, input, return to the agent, crash reports and symbolication, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
-| 5 Metrics | Frame, CPU, GPU and memory telemetry; budget assertions | yes |
+| 5 Metrics | Done 2026-12-07: frame, CPU and GPU time, memory and budget assertions, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 6 Tests | Scenario runner, golden images, frame stepping, state values, hardware suite | yes |
 | 7 Release | Pairing, self-update, soak results, skills, plugin and marketplace, v0.1.0 | yes |
 | Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
