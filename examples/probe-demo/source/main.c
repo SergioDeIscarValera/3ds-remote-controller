@@ -6,6 +6,22 @@
 
 #define FRAMES_PER_SECOND 60
 
+static void report_input(u32 frame)
+{
+    u32 pressed = hidKeysDown();
+    u32 released = hidKeysUp();
+    touchPosition touch;
+    circlePosition circle;
+
+    if (pressed == 0 && released == 0)
+        return;
+    hidTouchRead(&touch);
+    hidCircleRead(&circle);
+    printf("frame %lu pressed %08lx released %08lx touch %u,%u circle %d,%d\n",
+           (unsigned long)frame, (unsigned long)pressed, (unsigned long)released, touch.px,
+           touch.py, circle.dx, circle.dy);
+}
+
 int main(void)
 {
     u32 frame = 0;
@@ -16,6 +32,7 @@ int main(void)
 
     while (aptMainLoop()) {
         hidScanInput();
+        report_input(frame);
         if (hidKeysDown() & KEY_START)
             break;
         if (++frame % FRAMES_PER_SECOND == 0)
