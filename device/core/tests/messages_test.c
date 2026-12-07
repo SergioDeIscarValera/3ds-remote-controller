@@ -64,9 +64,34 @@ static void error_response_round_trips(void)
     CHECK(memcmp(received.detail.data, sent.detail.data, sent.detail.length) == 0);
 }
 
+static void directory_entries_encode_back_to_back(void)
+{
+    static const uint8_t golden[] = {
+        RC3DS_ENTRY_KIND_DIRECTORY, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, '3', 'd', 's',
+        RC3DS_ENTRY_KIND_FILE,      0xD2, 0x04, 0x00, 0x00, 0x01, 0x00, 'a',
+    };
+    const rc3ds_directory_entry entries[] = {
+        {RC3DS_ENTRY_KIND_DIRECTORY, 0, {(const uint8_t *)"3ds", 3}},
+        {RC3DS_ENTRY_KIND_FILE, 1234, {(const uint8_t *)"a", 1}},
+    };
+    uint8_t bytes[sizeof golden];
+    size_t used = 0;
+
+    for (size_t i = 0; i < sizeof entries / sizeof entries[0]; i++) {
+        size_t written = 0;
+        CHECK(rc3ds_message_encode(&RC3DS_DIRECTORY_ENTRY_LAYOUT, &entries[i], bytes + used,
+                                   sizeof bytes - used, &written) == RC3DS_MESSAGE_OK);
+        used += written;
+    }
+
+    CHECK(used == sizeof golden);
+    CHECK(memcmp(bytes, golden, sizeof golden) == 0);
+}
+
 int main(void)
 {
     RUN(hello_response_matches_the_golden_bytes);
     RUN(error_response_round_trips);
+    RUN(directory_entries_encode_back_to_back);
     return check_failures == 0 ? 0 : 1;
 }

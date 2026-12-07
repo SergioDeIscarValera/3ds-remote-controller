@@ -19,6 +19,14 @@ enum {
     RC3DS_TYPE_INSTALL_ABORT = 35,
     RC3DS_TYPE_TITLE_LAUNCH = 48,
     RC3DS_TYPE_TITLE_DELETE = 49,
+    RC3DS_TYPE_FILE_WRITE_BEGIN = 64,
+    RC3DS_TYPE_FILE_WRITE_CHUNK = 65,
+    RC3DS_TYPE_FILE_WRITE_FINISH = 66,
+    RC3DS_TYPE_FILE_WRITE_ABORT = 67,
+    RC3DS_TYPE_FILE_READ = 68,
+    RC3DS_TYPE_DIRECTORY_LIST = 69,
+    RC3DS_TYPE_PATH_DELETE = 70,
+    RC3DS_TYPE_DIRECTORY_CREATE = 71,
 };
 
 enum {
@@ -34,6 +42,17 @@ enum {
     RC3DS_ERROR_CODE_OPERATION_FAILED = 5,
     RC3DS_ERROR_CODE_INVALID_STATE = 6,
 };
+
+enum {
+    RC3DS_ENTRY_KIND_FILE = 0,
+    RC3DS_ENTRY_KIND_DIRECTORY = 1,
+};
+
+typedef struct {
+    uint8_t kind;
+    uint32_t size;
+    rc3ds_span name;
+} rc3ds_directory_entry;
 
 typedef struct {
     uint16_t code;
@@ -105,6 +124,49 @@ typedef struct {
     uint64_t title_id;
 } rc3ds_title_delete_request;
 
+typedef struct {
+    rc3ds_span path;
+    uint32_t size;
+} rc3ds_file_write_begin_request;
+
+typedef struct {
+    rc3ds_span data;
+} rc3ds_file_write_chunk_request;
+
+typedef struct {
+    uint32_t received;
+} rc3ds_file_write_chunk_response;
+
+typedef struct {
+    rc3ds_span path;
+    uint32_t offset;
+    uint32_t length;
+} rc3ds_file_read_request;
+
+typedef struct {
+    uint32_t file_size;
+    rc3ds_span data;
+} rc3ds_file_read_response;
+
+typedef struct {
+    rc3ds_span path;
+    uint32_t start;
+} rc3ds_directory_list_request;
+
+typedef struct {
+    uint8_t complete;
+    rc3ds_span entries;
+} rc3ds_directory_list_response;
+
+typedef struct {
+    rc3ds_span path;
+} rc3ds_path_delete_request;
+
+typedef struct {
+    rc3ds_span path;
+} rc3ds_directory_create_request;
+
+extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
@@ -126,8 +188,24 @@ extern const rc3ds_layout RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_TITLE_LAUNCH_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_TITLE_DELETE_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_TITLE_DELETE_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_BEGIN_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_BEGIN_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_CHUNK_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_CHUNK_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_FINISH_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_FINISH_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_ABORT_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_WRITE_ABORT_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_READ_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_FILE_READ_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_DIRECTORY_LIST_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_DIRECTORY_LIST_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_PATH_DELETE_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_PATH_DELETE_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_DIRECTORY_CREATE_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 21
+#define RC3DS_LAYOUT_COUNT 38
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

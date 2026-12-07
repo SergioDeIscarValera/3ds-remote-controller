@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import ClassVar
 
-from rc3ds.protocol.codec import Field, FieldType, Message
+from rc3ds.protocol.codec import Field, FieldType, Message, Record
 
 DEFAULT_PORT = 33300
 
@@ -21,6 +21,24 @@ class ErrorCode(IntEnum):
     NOT_A_REQUEST = 4
     OPERATION_FAILED = 5
     INVALID_STATE = 6
+
+
+class EntryKind(IntEnum):
+    FILE = 0
+    DIRECTORY = 1
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryEntry(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("kind", FieldType.U8, EntryKind),
+        Field("size", FieldType.U32),
+        Field("name", FieldType.TEXT),
+    )
+
+    kind: EntryKind
+    size: int
+    name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,4 +236,140 @@ class TitleDeleteRequest(Message):
 @dataclass(frozen=True, slots=True)
 class TitleDeleteResponse(Message):
     TYPE: ClassVar[int] = 49
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteBeginRequest(Message):
+    TYPE: ClassVar[int] = 64
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("path", FieldType.TEXT),
+        Field("size", FieldType.U32),
+    )
+
+    path: str
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteBeginResponse(Message):
+    TYPE: ClassVar[int] = 64
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteChunkRequest(Message):
+    TYPE: ClassVar[int] = 65
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("data", FieldType.REST),)
+
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteChunkResponse(Message):
+    TYPE: ClassVar[int] = 65
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("received", FieldType.U32),)
+
+    received: int
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteFinishRequest(Message):
+    TYPE: ClassVar[int] = 66
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteFinishResponse(Message):
+    TYPE: ClassVar[int] = 66
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteAbortRequest(Message):
+    TYPE: ClassVar[int] = 67
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileWriteAbortResponse(Message):
+    TYPE: ClassVar[int] = 67
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileReadRequest(Message):
+    TYPE: ClassVar[int] = 68
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("path", FieldType.TEXT),
+        Field("offset", FieldType.U32),
+        Field("length", FieldType.U32),
+    )
+
+    path: str
+    offset: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class FileReadResponse(Message):
+    TYPE: ClassVar[int] = 68
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("file_size", FieldType.U32),
+        Field("data", FieldType.REST),
+    )
+
+    file_size: int
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryListRequest(Message):
+    TYPE: ClassVar[int] = 69
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("path", FieldType.TEXT),
+        Field("start", FieldType.U32),
+    )
+
+    path: str
+    start: int
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryListResponse(Message):
+    TYPE: ClassVar[int] = 69
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("complete", FieldType.U8),
+        Field("entries", FieldType.REST, record=DirectoryEntry),
+    )
+
+    complete: int
+    entries: tuple[DirectoryEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PathDeleteRequest(Message):
+    TYPE: ClassVar[int] = 70
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("path", FieldType.TEXT),)
+
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
+class PathDeleteResponse(Message):
+    TYPE: ClassVar[int] = 70
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryCreateRequest(Message):
+    TYPE: ClassVar[int] = 71
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("path", FieldType.TEXT),)
+
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryCreateResponse(Message):
+    TYPE: ClassVar[int] = 71
     FIELDS: ClassVar[tuple[Field, ...]] = ()
