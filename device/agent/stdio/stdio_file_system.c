@@ -191,10 +191,14 @@ rc3ds_file_system rc3ds_stdio_file_system(rc3ds_stdio_files *state)
         .write_finish = write_finish,
         .write_abort = write_abort,
         .read = read_data,
-        .list_open = list_open,
-        .list_next = list_next,
-        .list_close = list_close,
         .remove = remove_path,
         .make_directory = make_directory,
+        .directories =
+            {
+                .context = state,
+                .open = list_open,
+                .next = list_next,
+                .close = list_close,
+            },
     };
 }
