@@ -747,3 +747,40 @@ async def test_the_held_frame_is_left_out_of_the_metrics(probe_port: int) -> Non
     assert summary is not None
     assert summary.held == 1
     assert summary.frame.max < 100_000
+
+
+def test_pause_step_and_resume_say_where_the_game_is(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "pause") == 0
+    held = int(capsys.readouterr().out.split()[-1])
+
+    assert run(probe_port, "step") == 0
+    assert capsys.readouterr().out == f"held at frame {held + 1}\n"
+    assert run(probe_port, "step", "5") == 0
+    assert capsys.readouterr().out == f"held at frame {held + 6}\n"
+    assert run(probe_port, "resume") == 0
+    assert capsys.readouterr().out == f"running from frame {held + 6}\n"
+
+
+def test_step_refuses_no_frames(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["step", "0"])
+
+    assert exit_.value.code == 2
+    assert "a step runs 1 to 4294967294 frames" in capsys.readouterr().err
+
+
+def test_input_to_a_paused_game_is_queued_for_its_steps(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "pause") == 0
+
+    assert run(probe_port, "input", "a", "wait", "a") == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "queued 3 steps, 3 frames: the game is paused, so they play on the frames it steps"
+    )
+    assert run(probe_port, "step", "3") == 0
+    assert run(probe_port, "state", "a_presses") == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "a_presses = 2"
