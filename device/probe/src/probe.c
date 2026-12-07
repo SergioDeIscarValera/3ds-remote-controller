@@ -97,6 +97,43 @@ static void handle_screenshot_read(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT, &response);
 }
 
+_Static_assert(RC3DS_INPUT_MAX_STEPS == 512u, "the refusal below names the limit");
+
+static void handle_input_play(void *context, const rc3ds_request *request)
+{
+    rc3ds_probe *probe = context;
+    rc3ds_input_play_request play;
+
+    if (!rc3ds_request_decode(request, &RC3DS_INPUT_PLAY_REQUEST_LAYOUT, &play))
+        return;
+    switch (rc3ds_input_play(probe->config.input, play.steps)) {
+    case RC3DS_INPUT_OK:
+        rc3ds_request_reply(request, &RC3DS_INPUT_PLAY_RESPONSE_LAYOUT, NULL);
+        return;
+    case RC3DS_INPUT_MALFORMED:
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_MALFORMED_PAYLOAD, "malformed input steps");
+        return;
+    case RC3DS_INPUT_TOO_MANY_STEPS:
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT, "at most 512 input steps");
+        return;
+    case RC3DS_INPUT_EMPTY_STEP:
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT,
+                           "every input step needs at least one frame");
+        return;
+    }
+}
+
+static void handle_input_status(void *context, const rc3ds_request *request)
+{
+    rc3ds_probe *probe = context;
+    rc3ds_input_status_response status;
+
+    if (!rc3ds_request_decode(request, &RC3DS_INPUT_STATUS_REQUEST_LAYOUT, NULL))
+        return;
+    rc3ds_input_progress(probe->config.input, &status.remaining_frames, &status.scans);
+    rc3ds_request_reply(request, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status);
+}
+
 void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
 {
     atomic_init(&probe->stop_requested, false);
@@ -107,6 +144,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
     probe->routes[2] = (rc3ds_route){RC3DS_TYPE_SCREENSHOT, handle_screenshot, probe};
     probe->routes[3] = (rc3ds_route){RC3DS_TYPE_SCREENSHOT_READ, handle_screenshot_read, probe};
+    probe->routes[4] = (rc3ds_route){RC3DS_TYPE_INPUT_PLAY, handle_input_play, probe};
+    probe->routes[5] = (rc3ds_route){RC3DS_TYPE_INPUT_STATUS, handle_input_status, probe};
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)

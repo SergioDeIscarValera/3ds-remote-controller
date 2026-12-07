@@ -12,10 +12,13 @@
 
 #define NAME "simulator"
 #define TICK_MS 100
+#define SCAN_MS 10
 
 /* A game that links the probe. Its output is "probe simulator ready" and then
-   "tick N" every 100 ms, its screens show the test pattern, and it records
-   "stop" in events.log and exits when stopped. */
+   "tick N" every 100 ms. It reads input every 10 ms, with no real input, and
+   writes "scan N keys K touch X,Y circle X,Y" whenever what it reads changes.
+   Its screens show the test pattern, and it records "stop" in events.log and
+   exits when stopped. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
     .build = 0,
@@ -45,9 +48,28 @@ static uint64_t now_ms(void)
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
 }
 
+static void scan_input(rc3ds_input *input, rc3ds_log *log)
+{
+    static const rc3ds_pad no_input = {0};
+    rc3ds_pad before = *rc3ds_input_pad(input);
+    uint32_t remaining = 0;
+    uint32_t scans = 0;
+
+    rc3ds_input_scan(input, &no_input);
+    const rc3ds_pad *now = rc3ds_input_pad(input);
+    if (memcmp(&before, now, sizeof before) == 0)
+        return;
+    rc3ds_input_progress(input, &remaining, &scans);
+    char line[96];
+    snprintf(line, sizeof line, "scan %u keys 0x%08X touch %u,%u circle %d,%d\n", (unsigned)scans,
+             (unsigned)now->held, now->touch_x, now->touch_y, now->circle_x, now->circle_y);
+    say(log, line);
+}
+
 int main(int argc, char **argv)
 {
     static rc3ds_log log;
+    static rc3ds_input input;
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     uint16_t port;
@@ -56,9 +78,11 @@ int main(int argc, char **argv)
         return 2;
 
     rc3ds_log_init(&log);
+    rc3ds_input_init(&input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_probe_config probe_config = {
         .log = &log,
         .screens = {test_screens_capture, NULL},
+        .input = &input,
     };
     rc3ds_probe_init(&probe, &probe_config);
     rc3ds_endpoint_config config = {
@@ -78,14 +102,19 @@ int main(int argc, char **argv)
 
     say(&log, "probe simulator ready\n");
     uint64_t next_tick = now_ms() + TICK_MS;
+    uint64_t next_scan = now_ms() + SCAN_MS;
     for (unsigned tick = 1; !rc3ds_probe_stop_requested(&probe);) {
-        rc3ds_endpoint_step(&endpoint, TICK_MS);
-        if (now_ms() < next_tick)
-            continue;
-        char line[32];
-        snprintf(line, sizeof line, "tick %u\n", tick++);
-        say(&log, line);
-        next_tick += TICK_MS;
+        rc3ds_endpoint_step(&endpoint, SCAN_MS);
+        if (now_ms() >= next_scan) {
+            scan_input(&input, &log);
+            next_scan += SCAN_MS;
+        }
+        if (now_ms() >= next_tick) {
+            char line[32];
+            snprintf(line, sizeof line, "tick %u\n", tick++);
+            say(&log, line);
+            next_tick += TICK_MS;
+        }
     }
     record(directory, "stop");
     rc3ds_endpoint_close(&endpoint);
