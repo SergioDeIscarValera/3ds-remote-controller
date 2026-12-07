@@ -64,6 +64,7 @@ Read at [LumaTeam/Luma3DS](https://github.com/LumaTeam/Luma3DS) master `78d2a27`
 | Leave a game's loop on request | `aptMainLoop` returns `!aptShouldClose()`; `aptExit` then chainloads when a target is set and no close was ordered | source (`apt.c`) |
 | Share the socket service | `socInit` returns -1 when `soc:` already exists; `socExit` tears it down with no reference count | source (`soc_init.c`) |
 | Inject input | `hidScanInput` keeps held, down and up keys in statics of `hid.c` and merges `irrst` keys; `hidKeysDownRepeat` clears its value when read | source (`hid.c`) |
+| Circle pad directions as keys | `hid.c` copies `KEY_CPAD_*` from shared memory, where the system sets them past a radius of 40, in sectors of 30 and 60 degrees around each axis; positions reach 156 | source (Azahar `hid.cpp`), not measured on hardware |
 | Crash handler scope | `threadOnException` writes the handler into the calling thread's TLS; the handler must not return | source (`thread.h`) |
 | Threads of an application | priority 0x18 to 0x3F, main thread usually 0x30; core 1 needs `APT_SetAppCpuTimeLimit` and allows one thread | source (`thread.h`, `svc.h`) |
 | Device state | `APT_CheckNew3DS`, `CFGU_GetSystemModel`, `PTMU_GetBatteryLevel`, `MCUHWC_GetBatteryVoltage`, `osGetWifiStrength` | local |
@@ -157,6 +158,21 @@ The probe uses the difference and LZ4: zstd's better ratio would take 565 KiB fr
 | 300 sprites | 941 ms | 483 ms | 190,314 bytes |
 
 Capturing and encoding take 44 to 108 ms of those; the rest is Wi-Fi.
+
+### Input
+
+The probe demo, build 172, printed every key it saw pressed or released, with the frame and the touch and circle pad positions.
+
+| Played | Seen by the game |
+|---|---|
+| `a:3 wait a+b:2` | A pressed at frame 15, released at 18; A and B pressed at 19, released at 21 |
+| `touch=160,120:2` | `KEY_TOUCH` at 160,120 for 2 frames, then the real position again |
+| `circle=0,156:5` | `KEY_CPAD_UP` and 0,156 for 5 frames |
+| `circle=30,-30` | `KEY_CPAD_RIGHT` and `KEY_CPAD_DOWN` |
+| `wait:60` | played in 1.01 s |
+| `start` | the demo left its loop; the agent answered 3.8 s after the command |
+
+When no step moved the circle pad, the game read its real resting position, -5,-8.
 
 ### The agent
 
