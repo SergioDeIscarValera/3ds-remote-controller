@@ -209,14 +209,18 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
         print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
     memory = await probe.memory_status()
     budgets: list[metrics.Budget] = arguments.budgets
-    if not timed.frames:
-        print("no frames timed yet: the game has not called aptMainLoop twice")
+    summary = metrics.summarize(timed.start, timed.frames)
+    if summary is None:
+        print(
+            f"every frame, {len(timed.frames)}, was held for stepping"
+            if timed.frames
+            else "no frames timed yet: the game has not called aptMainLoop twice"
+        )
         print()
         print(metrics.describe_memory(memory))
         if budgets:
             raise BudgetError("no frames were timed to check the budgets against")
         return
-    summary = metrics.summarize(timed.start, timed.frames)
     print(metrics.describe(summary))
     print()
     print(metrics.describe_memory(memory))

@@ -6,6 +6,7 @@ from rc3ds.metrics import (
     Budget,
     BudgetSyntaxError,
     Spread,
+    Summary,
     describe,
     describe_budgets,
     describe_memory,
@@ -15,6 +16,12 @@ from rc3ds.metrics import (
     summarize,
 )
 from rc3ds.protocol.messages import FrameSample, MemoryStatusResponse
+
+
+def summary_of(first: int, frames: list[FrameSample]) -> Summary:
+    summary = summarize(first, frames)
+    assert summary is not None
+    return summary
 
 
 def test_percentiles_take_the_nearest_rank() -> None:
@@ -35,7 +42,7 @@ def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
         FrameSample(LATE_US + 1, 9, 0, 0),
     ]
 
-    summary = summarize(40, frames)
+    summary = summary_of(40, frames)
 
     assert summary.late == 1
     assert summary.first == 40
@@ -46,7 +53,7 @@ def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
 def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
     frames = [FrameSample(length, 0, 0, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
 
-    summary = summarize(100, frames)
+    summary = summary_of(100, frames)
 
     assert [number for number, _ in summary.longest] == [101, 103, 102, 100, 104]
 
@@ -54,7 +61,7 @@ def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
 def test_the_description_names_counts_percentiles_and_the_longest_frames() -> None:
     frames = [FrameSample(16_713, 230, 0, 0), FrameSample(23_080, 6_550, 13_580, 0)]
 
-    lines = describe(summarize(7, frames)).splitlines()
+    lines = describe(summary_of(7, frames)).splitlines()
 
     assert lines == [
         "2 frames over 0.04 s, 1 late (longer than 17.55 ms, a missed refresh)",
@@ -71,7 +78,7 @@ def test_the_description_names_counts_percentiles_and_the_longest_frames() -> No
 
 
 def test_one_frame_is_said_in_the_singular() -> None:
-    assert describe(summarize(0, [FrameSample(1000, 10, 0, 0)])).startswith("1 frame over")
+    assert describe(summary_of(0, [FrameSample(1000, 10, 0, 0)])).startswith("1 frame over")
 
 
 def test_memory_reads_in_kibibytes_and_mebibytes() -> None:
@@ -101,7 +108,7 @@ def test_no_free_vram_says_what_it_can_mean() -> None:
 MEMORY = MemoryStatusResponse(
     heap_used=577_384, heap_size=24 << 20, linear_free=31 << 20, linear_size=32 << 20, vram_free=0
 )
-SUMMARY = summarize(
+SUMMARY = summary_of(
     0,
     [
         FrameSample(16_713, 300, 7_000, 0),
@@ -180,8 +187,30 @@ def test_each_budget_is_reported_with_what_was_measured() -> None:
 
 
 def test_a_time_just_over_its_budget_does_not_read_as_equal() -> None:
-    summary = summarize(0, [FrameSample(16_801, 0, 0, 0)])
+    summary = summary_of(0, [FrameSample(16_801, 0, 0, 0)])
 
     report, failed = describe_budgets([parse_budget("frame.max<=16.8ms")], summary, MEMORY)
 
     assert (report, failed) == ("FAIL  frame.max<=16.8ms: 16.801 ms", 1)
+
+
+def test_frames_held_for_stepping_are_left_out_and_counted() -> None:
+    frames = [
+        FrameSample(16_700, 300, 0, 0),
+        FrameSample(900_000, 200, 0, 1),
+        FrameSample(16_720, 400, 0, 0),
+    ]
+
+    summary = summary_of(10, frames)
+
+    assert summary.count == 2
+    assert summary.held == 1
+    assert summary.late == 0
+    assert summary.frame.max == 16_720
+    assert [number for number, _ in summary.longest] == [12, 10]
+    assert describe(summary).splitlines()[0].endswith("; 1 held for stepping left out")
+
+
+def test_only_held_frames_leave_nothing_to_summarise() -> None:
+    assert summarize(0, [FrameSample(900_000, 0, 0, 1)]) is None
+    assert summarize(0, []) is None
