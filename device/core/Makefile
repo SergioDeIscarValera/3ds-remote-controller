@@ -2,7 +2,11 @@ CC       ?= cc
 BUILD    := build/host
 WARNINGS := -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Werror
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
-CFLAGS   := -std=c17 -g -O1 $(WARNINGS) $(SANITIZE) -Iinclude
+MONOCYPHER := ../third_party/monocypher
+CFLAGS   := -std=c17 -g -O1 $(WARNINGS) $(SANITIZE) -Iinclude -I$(MONOCYPHER)
+# Vendored code is compiled unchanged, without -Wconversion, which it does not pass.
+VENDOR_CFLAGS := -std=c17 -g -O1 -Wall -Wextra -Wpedantic -Werror $(SANITIZE)
+VENDORED := $(BUILD)/monocypher.o
 
 SOURCES  := $(wildcard src/*.c)
 TESTS    := $(patsubst tests/%_test.c,$(BUILD)/%_test,$(wildcard tests/*_test.c))
@@ -19,9 +23,13 @@ FUZZERS      := $(patsubst fuzz/%_fuzz.c,$(FUZZ_BUILD)/%_fuzz,$(wildcard fuzz/*_
 test: $(TESTS)
 	@for test in $(TESTS); do echo "== $$test"; ./$$test || exit 1; done
 
-$(BUILD)/%_test: tests/%_test.c tests/check.h $(SOURCES) $(wildcard include/rc3ds/*.h)
+$(BUILD)/%_test: tests/%_test.c tests/check.h $(SOURCES) $(wildcard include/rc3ds/*.h) $(VENDORED)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $< $(SOURCES) -o $@
+	$(CC) $(CFLAGS) $< $(SOURCES) $(VENDORED) -o $@
+
+$(VENDORED): $(MONOCYPHER)/monocypher.c $(MONOCYPHER)/monocypher.h
+	@mkdir -p $(BUILD)
+	$(CC) $(VENDOR_CFLAGS) -c $< -o $@
 
 fuzz: $(FUZZERS)
 	@for fuzzer in $(FUZZERS); do \
