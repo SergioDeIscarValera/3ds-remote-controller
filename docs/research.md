@@ -132,6 +132,32 @@ A citro2d test pattern on the top screen, read back and compared pixel by pixel 
 | Top, citro2d | BGR8 | 288,000 | 420 to 436 ms | 0 of 96,000 pixels differ, with either API |
 | Bottom, text console | RGB565 | 153,600 | 229 ms | readable |
 
+### Screenshot compression
+
+Ten frames, both screens each, captured from devkitPro's citro3d and citro2d examples linked with the probe: textured, lit and fogged models, a gradient, sprites, particles and text. Compressed on the console from the SD card, best of 3 runs; memory is what the codec takes from the game's heap.
+
+| Codec | Ratio | Time per frame | Memory |
+|---|---|---|---|
+| LZ4 | 6.6 | 26 ms | 16 KiB |
+| zstd level 1 | 8.2 | 55 ms | 565 KiB |
+| zlib level 1 | 8.4 | 135 ms | about 256 KiB |
+| Difference from the pixel before, then LZ4 | 8.4 | 54 ms | 16 KiB |
+| Difference from the pixel before, then zstd level 1 | 11.6 | 81 ms | 565 KiB |
+
+The benchmark's difference pass, one branch per byte, took 31 ms of those 54. The difference turns gradients into runs (a gradient frame: 204 KB with LZ4, 44 KB after the difference) and costs little on busy textures (sprites: 181 KB, 198 KB after). A pure Python LZ4 decoder takes 2.7 ms per frame on the host and undoing the difference 19.5 ms.
+
+The probe uses the difference and LZ4: zstd's better ratio would take 565 KiB from the game. Both screens, request to image on the host, median of 8:
+
+| Scene | Raw | Difference and LZ4 | Compressed size |
+|---|---|---|---|
+| Text console | 799 ms | 80 ms | 3,944 bytes |
+| Textured cube in fog | 776 ms | 79 ms | 3,143 bytes |
+| Gradient | 771 ms | 198 ms | 45,929 bytes |
+| Normal-mapped cube | 829 ms | 309 ms | 126,496 bytes |
+| 300 sprites | 941 ms | 483 ms | 190,314 bytes |
+
+Capturing and encoding take 44 to 108 ms of those; the rest is Wi-Fi.
+
 ### The agent
 
 Builds 84 and 85 of `rc3ds-agent`, driven with the `rc3ds` command line from the host.

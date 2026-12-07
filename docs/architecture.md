@@ -115,7 +115,7 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Return to the agent | A launch from the agent leaves the agent's title id in the deliver argument. The probe makes it the chainload target at start, so every normal exit of the game returns to the agent. A stop request makes the wrapped `aptMainLoop` return false: the game leaves its loop, runs its own cleanup, and `aptExit` jumps. A close ordered from the HOME Menu skips the jump |
 | Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
 | Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
-| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers. The probe compresses them losslessly and streams them in frames; the host rotates and writes PNG. The codec is chosen by measurement |
+| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
 | Crashes | A `threadOnException` handler on the game's main thread records the fault, registers and stack words, wakes the network thread and never returns. The host symbolicates the addresses against the game's ELF. How the game then returns to the agent is measured in its pull request |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -170,7 +170,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 |---|---|---|
 | Probe cost per frame when idle | not measured yet | under 1% of a 16.7 ms frame, no allocation |
 | Probe memory, excluding the socket buffer | not measured yet | under 256 KiB |
-| Top screen screenshot, request to image on the host | 430 ms uncompressed | under 300 ms, which requires compressing on the console |
+| Top screen screenshot, request to image on the host | 430 ms uncompressed; both screens, compressed, 79 to 309 ms for most scenes and 483 ms for a screen full of sprites | under 300 ms |
 | Return from game to agent | 3.1 s | no regression |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
 
