@@ -276,6 +276,22 @@ Agent and probe demo, build 243. The launch argument gained a flags byte after t
 
 The agent that installed its own update kept running its old build until it was launched again. Build 147 could not read the new `title_launch`, so it was relaunched with the request in its old form.
 
+### Golden images
+
+The probe demo, build 243, launched paused with `a:3` queued and stepped 70 frames, then checked with `rc3ds screenshot --expect` over Wi-Fi.
+
+| Check | Result |
+|---|---|
+| `--update` with no golden | recorded both screens, 400x480 |
+| The same launch again, stepped 70 frames | 0 of 192,000 pixels differ |
+| One more frame, 71 | 0 differ: the demo draws nothing new until the next second |
+| Frame 130 | exit 1 in 0.34 s: 140 pixels differ, the largest channel difference 198; the difference image marks only the new line, `second 2`, in red |
+| Frame 130, `--ignore 0,80,400,8` around that line | 0 of 188,800 pixels differ |
+| Frame 130, `--max-different 0.5%` | matches, 140 of 960 allowed; the files the mismatch left were removed |
+| `--screen top` against the golden of both screens | refused: the golden image is 400x480, the screenshot 400x240 |
+
+On the host, comparing two full screenshots in which every pixel differs takes 0.15 s, the difference image 0.20 s, and reading a 400x480 PNG filtered with Paeth on every row 0.12 s.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
