@@ -45,6 +45,10 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
         run: make -C device/agent test
+      - name: Probe logic tests
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/probe test
       - name: Build the simulator
         env:
           CC: ${{ matrix.compiler }}
