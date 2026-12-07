@@ -1,6 +1,7 @@
 #ifndef RC3DS_PLATFORM_H
 #define RC3DS_PLATFORM_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -31,8 +32,9 @@ typedef struct {
     rc3ds_platform_result (*install_finish)(void *context);
     void (*install_abort)(void *context);
     rc3ds_platform_result (*title_delete)(void *context, uint64_t title_id);
-    /* Arranges the jump. It happens when the application leaves its main loop. */
-    rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id);
+    /* Arranges the jump. It happens when the application leaves its main loop. A
+       paused title that links the probe holds at the start of its first frame. */
+    rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id, bool paused);
 } rc3ds_platform;
 
 #endif

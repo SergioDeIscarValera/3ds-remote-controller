@@ -22,6 +22,7 @@ typedef struct {
     uint8_t written[WRITTEN_CAPACITY];
     size_t written_size;
     uint64_t launched;
+    bool launched_paused;
     uint64_t deleted;
     int file_writes_begun;
     int file_writes_abandoned;
@@ -104,10 +105,11 @@ static rc3ds_platform_result fake_title_delete(void *context, uint64_t title_id)
     return fake->title_result;
 }
 
-static rc3ds_platform_result fake_title_launch(void *context, uint64_t title_id)
+static rc3ds_platform_result fake_title_launch(void *context, uint64_t title_id, bool paused)
 {
     fake_platform *fake = context;
     fake->launched = title_id;
+    fake->launched_paused = paused;
     return fake->title_result;
 }
 
@@ -386,6 +388,10 @@ static void launches_and_deletes_titles(void)
     CHECK(is_empty_reply(&reply, RC3DS_TYPE_TITLE_DELETE));
 
     CHECK(test.fake.launched == TITLE_ID && test.fake.deleted == TITLE_ID + 1);
+
+    launch.paused = 1;
+    reply = call(&test, &RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT, &launch);
+    CHECK(is_empty_reply(&reply, RC3DS_TYPE_TITLE_LAUNCH) && test.fake.launched_paused);
 
     test.fake.title_result = PLATFORM_FAILURE;
     reply = call(&test, &RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT, &launch);
