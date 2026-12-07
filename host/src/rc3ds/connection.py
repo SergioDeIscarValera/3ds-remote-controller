@@ -14,6 +14,7 @@ from rc3ds.protocol.messages import ErrorCode, ErrorResponse, HelloRequest, Hell
 ResponseT = TypeVar("ResponseT", bound=Message)
 
 _REQUEST_ID_MODULUS = 2**32
+REPLY_TIMEOUT = 10.0
 _Reply = tuple[FrameHeader, bytes]
 
 
@@ -43,8 +44,11 @@ class Connection:
 
     @classmethod
     async def open(cls, host: str, port: int, *, timeout: float = 5.0) -> Self:
-        async with asyncio.timeout(timeout):
-            reader, writer = await asyncio.open_connection(host, port)
+        try:
+            async with asyncio.timeout(timeout):
+                reader, writer = await asyncio.open_connection(host, port)
+        except TimeoutError:
+            raise TimeoutError(f"{host} did not accept a connection within {timeout:g} s") from None
         return cls(reader, writer)
 
     @property
@@ -76,7 +80,7 @@ class Connection:
             await self._writer.wait_closed()
 
     def post(
-        self, message: Message, response_type: type[ResponseT], *, timeout: float = 10.0
+        self, message: Message, response_type: type[ResponseT], *, timeout: float | None = None
     ) -> asyncio.Task[ResponseT]:
         """Writes the request now and returns a task for its reply.
 
@@ -92,11 +96,17 @@ class Connection:
         header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload))
         self._writer.write(header.encode() + payload)
         return asyncio.create_task(
-            self._await_reply(message, response_type, request_id, reply, timeout)
+            self._await_reply(
+                message,
+                response_type,
+                request_id,
+                reply,
+                REPLY_TIMEOUT if timeout is None else timeout,
+            )
         )
 
     async def request(
-        self, message: Message, response_type: type[ResponseT], *, timeout: float = 10.0
+        self, message: Message, response_type: type[ResponseT], *, timeout: float | None = None
     ) -> ResponseT:
         return await self.post(message, response_type, timeout=timeout)
 
@@ -113,7 +123,10 @@ class Connection:
                 await self._writer.drain()
                 reply_header, reply_payload = await reply
         except TimeoutError:
-            raise
+            raise TimeoutError(
+                f"no reply to {type(message).__name__} within {timeout:g} s: "
+                "the device serves one client at a time and may be busy with another"
+            ) from None
         except OSError as error:
             raise ConnectionLostError("the connection broke while sending") from error
         finally:

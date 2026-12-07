@@ -348,7 +348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         TargetError,
         OSError,
     ) as error:
-        print(f"rc3ds: {error or type(error).__name__}", file=sys.stderr)
+        print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)
         return 1
     return 0
 

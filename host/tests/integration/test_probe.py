@@ -1,4 +1,5 @@
 import asyncio
+import socket
 import subprocess
 import threading
 import time
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, discovery
+from rc3ds import cli, connection, discovery
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.probe import Probe
@@ -147,3 +148,14 @@ def test_logs_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixtu
     assert run(simulator_port, "logs") == 1
 
     assert "not a game that links the probe" in capsys.readouterr().err
+
+
+def test_a_second_client_is_told_the_probe_is_busy(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(connection, "REPLY_TIMEOUT", 0.3)
+    with socket.create_connection(("127.0.0.1", probe_port), timeout=5):
+        time.sleep(0.2)
+        assert run(probe_port, "info") == 1
+
+    assert "may be busy with another" in capsys.readouterr().err
