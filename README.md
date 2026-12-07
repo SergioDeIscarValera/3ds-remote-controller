@@ -4,7 +4,7 @@ Build, deploy, run, observe and test Nintendo 3DS homebrew on a real console ove
 
 ## Status
 
-Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, and return to the agent. A scenario test runner comes next.
+Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, and return to the agent. A scenario test runner comes next.
 
 ## Usage
 
@@ -41,6 +41,7 @@ uv run rc3ds launch 000400000F3D5B00 --wait
 uv run rc3ds launch 000400000F3D5B00 --paused --wait
 uv run rc3ds logs --follow
 uv run rc3ds screenshot shot.png
+uv run rc3ds screenshot --screen top --expect goldens/title.png --ignore 0,80,400,8
 uv run rc3ds input a:3 wait touch=160,120 --screenshot after.png
 uv run rc3ds crash --elf game.elf
 uv run rc3ds metrics --seconds 5 --assert 'frame.p95<=16.8ms' --assert 'late==0'
@@ -51,7 +52,7 @@ uv run rc3ds resume
 uv run rc3ds stop
 ```
 
-`rc3ds metrics` shows frame, CPU and GPU times and memory, and exits with status 1 when a budget given with `--assert` does not hold. A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. `--elf` needs `arm-none-eabi-addr2line` from devkitARM. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
+`rc3ds screenshot --expect` exits with status 1 unless every pixel matches the golden PNG; `--tolerance`, `--max-different` and `--ignore` loosen the check. A mismatch leaves `title.actual.png` and `title.diff.png`, the differences in red, beside the golden, and `--update` records the screenshot as the golden instead. `rc3ds metrics` shows frame, CPU and GPU times and memory, and exits with status 1 when a budget given with `--assert` does not hold. A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. `--elf` needs `arm-none-eabi-addr2line` from devkitARM. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
 
 A game may also name values for tests to read. `probe.mk` puts [`rc3ds_game.h`](device/probe/game/rc3ds_game.h) on the include path; copy it into the game's tree so the game still builds without the probe, where its calls compile to nothing:
 

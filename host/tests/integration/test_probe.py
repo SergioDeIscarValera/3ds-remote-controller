@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery, metrics, state, symbols
+from rc3ds import cli, connection, crash, discovery, golden, metrics, state, symbols
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
@@ -23,6 +23,7 @@ from rc3ds.protocol.messages import (
     Role,
     ScreenshotEncoding,
 )
+from rc3ds.screens import Image, png
 from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
 
 GAME = 0x000400000F3D5B00
@@ -240,6 +241,131 @@ def test_screenshot_refuses_the_agent(
 
     assert "not a game that links the probe" in capsys.readouterr().err
     assert not (tmp_path / "shot.png").exists()
+
+
+def top_golden(path: Path, *, changed: int = 0) -> Path:
+    """The simulator's top screen as a golden image, with its first pixels changed."""
+    rgb = bytearray(expected_top())
+    for pixel in range(changed):
+        rgb[pixel * 3] ^= 0x40
+    path.write_bytes(png(Image(400, 240, bytes(rgb))))
+    return path
+
+
+def test_screenshot_matches_its_golden_image_without_saving_another_file(
+    probe_port: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    golden_file = top_golden(tmp_path / "top.png")
+
+    assert run(probe_port, "screenshot", "--screen", "top", "--expect", str(golden_file)) == 0
+
+    assert f"matches {golden_file}: 0 of 96000 pixels differ" in capsys.readouterr().out
+    assert sorted(tmp_path.iterdir()) == [golden_file]
+
+
+def test_screenshot_that_does_not_match_fails_and_shows_why(
+    probe_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    golden_file = top_golden(tmp_path / "top.png", changed=3)
+    actual_file, diff_file = golden.side_files(golden_file)
+
+    assert run(probe_port, "screenshot", "--screen", "top", "--expect", str(golden_file)) == 1
+
+    error = capsys.readouterr().err
+    assert f"does not match {golden_file}: 3 of 96000 pixels differ, 0 allowed" in error
+    assert "the largest channel difference is 64" in error
+    assert golden.read_png(actual_file.read_bytes()).rgb == expected_top()
+    assert golden.read_png(diff_file.read_bytes()).rgb[:9] == bytes((255, 0, 0)) * 3
+
+
+@pytest.mark.parametrize(
+    ("option", "enough", "too_little"),
+    [
+        ("--tolerance", "64", "63"),
+        ("--max-different", "3", "2"),
+        ("--ignore", "0,0,3,1", "1,0,2,1"),
+    ],
+)
+def test_screenshot_can_allow_some_differences(
+    probe_port: int, tmp_path: Path, option: str, enough: str, too_little: str
+) -> None:
+    golden_file = top_golden(tmp_path / "top.png", changed=3)
+
+    command = ["screenshot", "--screen", "top", "--expect", str(golden_file), option]
+
+    assert run(probe_port, *command, enough) == 0
+    assert run(probe_port, *command, too_little) == 1
+
+
+def test_screenshot_records_and_updates_its_golden_image(
+    probe_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    golden_file = tmp_path / "goldens" / "both.png"
+
+    assert run(probe_port, "screenshot", "--expect", str(golden_file)) == 1
+    assert f"{golden_file} does not exist" in capsys.readouterr().err
+    assert run(probe_port, "screenshot", "--expect", str(golden_file), "--update") == 0
+    assert f"recorded {golden_file} (400x480)" in capsys.readouterr().out
+    top_golden(golden_file, changed=1)
+    assert run(probe_port, "screenshot", "--expect", str(golden_file), "--update") == 0
+
+    assert f"updated {golden_file} (400x480)" in capsys.readouterr().out
+    assert run(probe_port, "screenshot", str(tmp_path / "shot.png")) == 0
+    assert golden_file.read_bytes() == (tmp_path / "shot.png").read_bytes()
+
+
+def test_screenshot_saves_the_file_named_beside_the_check(probe_port: int, tmp_path: Path) -> None:
+    golden_file = top_golden(tmp_path / "top.png")
+    saved = tmp_path / "shot.png"
+
+    assert (
+        run(probe_port, "screenshot", str(saved), "--screen", "top", "--expect", str(golden_file))
+        == 0
+    )
+
+    assert saved.read_bytes() == golden_file.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("arguments", "complaint"),
+    [
+        (["--tolerance", "4"], "need --expect GOLDEN"),
+        (["--update"], "need --expect GOLDEN"),
+        (["--expect", "{golden}", "--screen", "bottom"], "the golden image is 400x240"),
+        (["--expect", "{golden}.missing"], "top.png.missing does not exist"),
+    ],
+)
+def test_screenshot_refuses_a_check_it_cannot_make(
+    probe_port: int,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+    complaint: str,
+) -> None:
+    golden_file = top_golden(tmp_path / "top.png")
+    filled = [argument.format(golden=golden_file) for argument in arguments]
+
+    assert run(probe_port, "screenshot", str(tmp_path / "shot.png"), *filled) == 1
+
+    assert complaint in capsys.readouterr().err
+    assert not (tmp_path / "top.actual.png").exists()
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [("--tolerance", "256"), ("--max-different", "lots"), ("--ignore", "1,2,3")],
+)
+def test_screenshot_options_that_cannot_be_read_stop_the_command(
+    option: str, value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["screenshot", "--expect", "top.png", option, value])
+
+    assert option in capsys.readouterr().err
 
 
 async def test_screenshots_in_a_row_each_show_the_screens(probe_port: int) -> None:
