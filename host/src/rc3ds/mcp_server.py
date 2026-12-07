@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -15,12 +14,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from rc3ds import cia, discovery
+from rc3ds import cia, discovery, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.messages import DEFAULT_PORT
+from rc3ds.target import TargetError
 
 CLIENT_NAME = "rc3ds-mcp"
 INSTRUCTIONS = """\
@@ -33,7 +32,7 @@ Host = Annotated[
     str | None,
     Field(
         description="console address, optionally with :port; "
-        f"omit to use ${discovery.HOST_VARIABLE} or the first console discovered"
+        f"omit to use ${target.HOST_VARIABLE} or the first console discovered"
     ),
 ]
 TitleId = Annotated[
@@ -90,34 +89,17 @@ def _hex(title_id: int) -> str:
     return f"{title_id:016X}"
 
 
-def _split(host: str) -> tuple[str, int]:
-    address, separator, port = host.rpartition(":")
-    if separator and port.isdigit():
-        return address, int(port)
-    return host, DEFAULT_PORT
-
-
-async def _address(host: str | None) -> tuple[str, int]:
-    chosen = host or os.environ.get(discovery.HOST_VARIABLE)
-    if chosen:
-        return _split(chosen)
-    consoles = await discovery.discover(first_only=True)
-    if not consoles:
-        raise ToolError(
-            "no console found on the local network: the RC3DS Agent app must be open "
-            "and the console on the same network"
-        )
-    return consoles[0].address, consoles[0].port
-
-
 @asynccontextmanager
 async def _agent(host: str | None) -> AsyncIterator[tuple[str, Agent]]:
-    address, port = await _address(host)
     try:
-        async with await Connection.open(address, port) as connection:
-            yield address, Agent(connection, client_name=CLIENT_NAME)
+        console = await target.locate(host)
+    except TargetError as error:
+        raise ToolError(str(error)) from error
+    try:
+        async with await Connection.open(console.address, console.port) as connection:
+            yield console.address, Agent(connection, client_name=CLIENT_NAME)
     except (RemoteError, ConnectionLostError, ProtocolError, OSError) as error:
-        raise ToolError(f"{address}: {error or type(error).__name__}") from error
+        raise ToolError(f"{console.address}: {error or type(error).__name__}") from error
 
 
 @server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True))

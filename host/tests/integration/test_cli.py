@@ -9,7 +9,7 @@ from tests.test_cia import TITLE_ID, build_cia
 
 
 def run(port: int, *arguments: str) -> int:
-    return cli.main(["--host", "127.0.0.1", "--port", str(port), *arguments])
+    return cli.main(["--host", f"127.0.0.1:{port}", *arguments])
 
 
 def events(state: Path) -> list[str]:
@@ -88,9 +88,15 @@ def test_a_file_that_is_not_a_cia_is_refused_before_sending(
 
 
 def test_an_unreachable_console_fails_with_a_message(capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli.main(["--host", "127.0.0.1", "--port", "1", "info"]) == 1
+    assert cli.main(["--host", "127.0.0.1:1", "info"]) == 1
 
     assert capsys.readouterr().err.startswith("rc3ds: ")
+
+
+def test_a_malformed_address_fails_before_connecting(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--host", "127.0.0.1:port", "info"]) == 1
+
+    assert "does not end in a port" in capsys.readouterr().err
 
 
 def console(name: str, port: int, address: str = "127.0.0.1") -> Console:
@@ -124,7 +130,7 @@ def test_without_an_address_and_no_console_around_it_fails(
 
     assert cli.main(["info"]) == 1
 
-    assert "no console found on the network" in capsys.readouterr().err
+    assert "no console found on the local network" in capsys.readouterr().err
 
 
 def test_discover_lists_every_console(
