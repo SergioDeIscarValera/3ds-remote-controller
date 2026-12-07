@@ -228,6 +228,15 @@ GPU time and memory, build 210, frames of 2 s:
 
 The demo's idle CPU median was 0.28 ms with the performance log read on the main thread each frame, against 0.23 ms in build 200 without it.
 
+`rc3ds metrics --seconds 2` with four budgets, `frame.p95<=16.8ms`, `late==0`, `gpu.p95<10ms` and `heap_used<1MiB`, on `gpusprites`:
+
+| Sprites | Failed | Exit status |
+|---|---|---|
+| 384 | `frame.p95` at 16.80 ms, just over the limit: 1 of 4 | 1 |
+| 768 | `frame.p95` at 22.73 ms, 40 late frames, `gpu.p95` at 14.23 ms: 3 of 4 | 1 |
+
+At two decimals the first failure read as 16.80 ms against a limit of 16.8. Budget lines now show times to the microsecond.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.

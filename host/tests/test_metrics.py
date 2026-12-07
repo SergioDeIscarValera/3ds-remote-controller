@@ -3,9 +3,14 @@ import pytest
 from rc3ds.metrics import (
     LATE_US,
     REFRESH_US,
+    Budget,
+    BudgetSyntaxError,
     Spread,
     describe,
+    describe_budgets,
     describe_memory,
+    measure,
+    parse_budget,
     spread,
     summarize,
 )
@@ -91,3 +96,92 @@ def test_no_free_vram_says_what_it_can_mean() -> None:
     assert describe_memory(memory).splitlines()[-1] == (
         "VRAM  none allocated through libctru, or none free"
     )
+
+
+MEMORY = MemoryStatusResponse(
+    heap_used=577_384, heap_size=24 << 20, linear_free=31 << 20, linear_size=32 << 20, vram_free=0
+)
+SUMMARY = summarize(
+    0,
+    [
+        FrameSample(16_713, 300, 7_000),
+        FrameSample(23_000, 6_500, 13_600),
+        FrameSample(16_700, 200, 0),
+    ],
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "budget"),
+    [
+        ("frame.p95<=16.8ms", Budget("frame.p95<=16.8ms", "frame.p95", "<=", 16_800)),
+        (" cpu.max < 5 ms ", Budget("cpu.max < 5 ms", "cpu.max", "<", 5_000)),
+        ("gpu.p50>=1s", Budget("gpu.p50>=1s", "gpu.p50", ">=", 1_000_000)),
+        ("frame.p99>250us", Budget("frame.p99>250us", "frame.p99", ">", 250)),
+        ("late==0", Budget("late==0", "late", "==", 0)),
+        ("heap_used<20MiB", Budget("heap_used<20MiB", "heap_used", "<", 20 << 20)),
+        ("Linear_Free>=512KiB", Budget("Linear_Free>=512KiB", "linear_free", ">=", 512 << 10)),
+        ("vram_free>0", Budget("vram_free>0", "vram_free", ">", 0)),
+    ],
+)
+def test_a_budget_is_kept_in_microseconds_frames_or_bytes(text: str, budget: Budget) -> None:
+    assert parse_budget(text) == budget
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        ("frame.p95", "expected NAME OP VALUE"),
+        ("frame.p95<=fast", "expected NAME OP VALUE"),
+        ("fps>=60", "'fps' is not one of"),
+        ("frame.p90<=16ms", "'frame.p90' is not one of"),
+        ("frame.p95<=16.8", "frame.p95 takes 'us', 'ms', 's'"),
+        ("heap_used<5ms", "heap_used takes 'b', 'kib', 'mib'"),
+        ("late<3ms", "late counts frames and takes no unit"),
+    ],
+)
+def test_a_budget_that_cannot_be_read_says_why(text: str, complaint: str) -> None:
+    with pytest.raises(BudgetSyntaxError, match=complaint):
+        parse_budget(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "holds"),
+    [
+        ("frame.max<=23ms", True),
+        ("frame.max<23ms", False),
+        ("cpu.p50>=0.3ms", True),
+        ("cpu.p50>0.3ms", False),
+        ("gpu.max==13.6ms", True),
+        ("late==1", True),
+        ("late==0", False),
+        ("heap_used<563KiB", False),
+        ("heap_used<=577384b", True),
+        ("vram_free>0", False),
+    ],
+)
+def test_a_budget_compares_the_measure_with_its_limit(text: str, holds: bool) -> None:
+    budget = parse_budget(text)
+
+    assert budget.holds(measure(budget.name, SUMMARY, MEMORY)) is holds
+
+
+def test_each_budget_is_reported_with_what_was_measured() -> None:
+    budgets = [parse_budget(text) for text in ("frame.p95<=16.8ms", "late==1", "heap_used<1MiB")]
+
+    report, failed = describe_budgets(budgets, SUMMARY, MEMORY)
+
+    assert failed == 1
+    assert report.splitlines() == [
+        "FAIL  frame.p95<=16.8ms: 23.000 ms",
+        "ok    late==1: 1 frame",
+        "ok    heap_used<1MiB: 564 KiB (577384 B)",
+    ]
+
+
+def test_a_time_just_over_its_budget_does_not_read_as_equal() -> None:
+    summary = summarize(0, [FrameSample(16_801, 0, 0)])
+
+    report, failed = describe_budgets([parse_budget("frame.max<=16.8ms")], summary, MEMORY)
+
+    assert (report, failed) == ("FAIL  frame.max<=16.8ms: 16.801 ms", 1)

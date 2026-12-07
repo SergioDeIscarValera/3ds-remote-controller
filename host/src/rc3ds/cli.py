@@ -208,12 +208,25 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
     if arguments.seconds is not None and timed.start > cursor:
         print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
     memory = await probe.memory_status()
-    if timed.frames:
-        print(metrics.describe(metrics.summarize(timed.start, timed.frames)))
-    else:
+    budgets: list[metrics.Budget] = arguments.budgets
+    if not timed.frames:
         print("no frames timed yet: the game has not called aptMainLoop twice")
+        print()
+        print(metrics.describe_memory(memory))
+        if budgets:
+            raise BudgetError("no frames were timed to check the budgets against")
+        return
+    summary = metrics.summarize(timed.start, timed.frames)
+    print(metrics.describe(summary))
     print()
     print(metrics.describe_memory(memory))
+    if not budgets:
+        return
+    report, failed = metrics.describe_budgets(budgets, summary, memory)
+    print()
+    print(report)
+    if failed:
+        raise BudgetError(f"{failed} of {len(budgets)} budgets failed")
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -228,6 +241,17 @@ async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
         path = elf.path
         found = crash.symbolicate(report, elf, lambda addresses: symbols.locate(path, addresses))
     print(crash.describe(report, found))
+
+
+class BudgetError(Exception):
+    """A budget given to rc3ds metrics did not hold."""
+
+
+def _budget(text: str) -> metrics.Budget:
+    try:
+        return metrics.parse_budget(text)
+    except metrics.BudgetSyntaxError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def _seconds(text: str) -> float:
@@ -433,6 +457,19 @@ def _parser() -> argparse.ArgumentParser:
         metavar="N",
         help=f"time the next N seconds, up to {METRICS_MAX_SECONDS:g}, instead of the frames kept",
     )
+    timed.add_argument(
+        "--assert",
+        dest="budgets",
+        action="append",
+        default=[],
+        type=_budget,
+        metavar="BUDGET",
+        help=(
+            "fail unless NAME OP VALUE holds, such as 'frame.p95<=16.8ms', 'late==0' or "
+            "'heap_used<20MiB'; NAME is frame, cpu or gpu with .p50, .p95, .p99 or .max, "
+            "late, heap_used, linear_free or vram_free; repeat for several"
+        ),
+    )
     timed.set_defaults(run=_metrics)
 
     crashed = commands.add_parser(
@@ -514,6 +551,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         InputSyntaxError,
         InputStalledError,
         symbols.SymbolsError,
+        BudgetError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

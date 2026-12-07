@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+import operator
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from rc3ds.protocol.messages import FrameSample, MemoryStatusResponse
@@ -122,3 +124,100 @@ def _row(name: str, values: Spread) -> str:
 
 def _ms(microseconds: int) -> str:
     return f"{microseconds / _US_PER_MS:.2f}"
+
+
+class BudgetSyntaxError(ValueError):
+    """A budget that cannot be read."""
+
+
+_COMPARISONS: dict[str, Callable[[float, float], bool]] = {
+    "<=": operator.le,
+    ">=": operator.ge,
+    "==": operator.eq,
+    "<": operator.lt,
+    ">": operator.gt,
+}
+_TIME_UNITS = {"us": 1, "ms": _US_PER_MS, "s": _US_PER_SECOND}
+_SIZE_UNITS = {"": 1, "b": 1, "kib": _KIB, "mib": _MIB}
+_SPREADS = ("frame", "cpu", "gpu")
+_PERCENTILES = ("p50", "p95", "p99", "max")
+_MEMORY = ("heap_used", "linear_free", "vram_free")
+BUDGET_NAMES = (
+    *(f"{name}.{point}" for name in _SPREADS for point in _PERCENTILES),
+    "late",
+    *_MEMORY,
+)
+_BUDGET = re.compile(r"\s*([a-z0-9_.]+)\s*(<=|>=|==|<|>)\s*([0-9]+(?:\.[0-9]+)?)\s*([a-z]*)\s*")
+
+
+@dataclass(frozen=True, slots=True)
+class Budget:
+    """A limit on one measure, such as frame.p95 <= 16.8 ms, kept in its base unit."""
+
+    text: str
+    name: str
+    comparison: str
+    limit: float
+
+    def holds(self, actual: float) -> bool:
+        return _COMPARISONS[self.comparison](actual, self.limit)
+
+
+def parse_budget(text: str) -> Budget:
+    """NAME OP VALUE[UNIT]: times take us, ms or s, memory B, KiB or MiB, late a count."""
+    match = _BUDGET.fullmatch(text.lower())
+    if match is None:
+        raise BudgetSyntaxError(f"{text!r}: expected NAME OP VALUE, such as frame.p95<=16.8ms")
+    name, comparison, number, unit = match.groups()
+    if name not in BUDGET_NAMES:
+        raise BudgetSyntaxError(f"{text!r}: {name!r} is not one of {', '.join(BUDGET_NAMES)}")
+    return Budget(text.strip(), name, comparison, float(number) * _scale(text, name, unit))
+
+
+def _scale(text: str, name: str, unit: str) -> int:
+    if name == "late":
+        if unit:
+            raise BudgetSyntaxError(f"{text!r}: late counts frames and takes no unit")
+        return 1
+    units = _SIZE_UNITS if name in _MEMORY else _TIME_UNITS
+    if unit not in units:
+        known = ", ".join(repr(known) for known in units if known)
+        raise BudgetSyntaxError(f"{text!r}: {name} takes {known}")
+    return units[unit]
+
+
+def measure(name: str, summary: Summary, memory: MemoryStatusResponse) -> int:
+    """The value a budget named name limits: microseconds, frames or bytes."""
+    if name == "late":
+        return summary.late
+    if name in _MEMORY:
+        value: int = getattr(memory, name)
+        return value
+    spread_name, point = name.split(".")
+    measured: int = getattr(getattr(summary, spread_name), point)
+    return measured
+
+
+def describe_budgets(
+    budgets: Sequence[Budget], summary: Summary, memory: MemoryStatusResponse
+) -> tuple[str, int]:
+    """One line per budget with what was measured, and how many budgets failed.
+
+    Times show to the microsecond, so a value just over its limit does not read as equal.
+    """
+    lines = []
+    failed = 0
+    for budget in budgets:
+        actual = measure(budget.name, summary, memory)
+        held = budget.holds(actual)
+        failed += not held
+        lines.append(f"{'ok  ' if held else 'FAIL'}  {budget.text}: {_shown(budget.name, actual)}")
+    return "\n".join(lines), failed
+
+
+def _shown(name: str, value: int) -> str:
+    if name == "late":
+        return "1 frame" if value == 1 else f"{value} frames"
+    if name in _MEMORY:
+        return f"{_size(value)} ({value} B)"
+    return f"{value / _US_PER_MS:.3f} ms"
