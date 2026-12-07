@@ -1,6 +1,7 @@
 #ifndef RC3DS_PROBE_H
 #define RC3DS_PROBE_H
 
+#include "rc3ds/crash.h"
 #include "rc3ds/input.h"
 #include "rc3ds/log.h"
 #include "rc3ds/screen_encoder.h"
@@ -10,12 +11,13 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 
-#define RC3DS_PROBE_ROUTE_COUNT 6
+#define RC3DS_PROBE_ROUTE_COUNT 7
 
 typedef struct {
     rc3ds_log *log;
     rc3ds_screen_source screens;
     rc3ds_input *input;
+    const rc3ds_crash *crash;
 } rc3ds_probe_config;
 
 /* What a game that links the probe serves, apart from hello and ping. Requests
@@ -31,7 +33,7 @@ typedef struct {
     rc3ds_route routes[RC3DS_PROBE_ROUTE_COUNT];
 } rc3ds_probe;
 
-/* The log, the screen source and the input must outlive the probe. */
+/* The log, the screen source, the input and the crash must outlive the probe. */
 void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config);
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe);

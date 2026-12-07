@@ -23,6 +23,7 @@ typedef struct {
     rc3ds_log log;
     fake_screens screens;
     rc3ds_input input;
+    rc3ds_crash crash;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -74,10 +75,12 @@ static void start(fixture *test)
     memset(test, 0, sizeof *test);
     rc3ds_log_init(&test->log);
     rc3ds_input_init(&test->input, (rc3ds_lock){NULL, NULL, NULL});
+    rc3ds_crash_init(&test->crash);
     rc3ds_probe_config probe = {
         .log = &test->log,
         .screens = {capture_fake_screens, &test->screens},
         .input = &test->input,
+        .crash = &test->crash,
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -323,6 +326,27 @@ static void input_that_cannot_play_is_refused_with_the_reason(void)
     CHECK(error_code_of(&test, &reply) == RC3DS_ERROR_CODE_MALFORMED_PAYLOAD);
 }
 
+static void the_crash_report_says_none_then_the_crash(void)
+{
+    static fixture test;
+    rc3ds_crash_report_response report = {0};
+    rc3ds_registers registers = {.pc = 0x00100200};
+    const uint8_t stack[] = {0xAA, 0xBB};
+    start(&test);
+
+    rc3ds_frame_header reply = exchange(&test, RC3DS_TYPE_CRASH_REPORT, NULL, NULL);
+    CHECK(decode_reply(&test, &reply, &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT, &report));
+    CHECK(report.kind == RC3DS_CRASH_KIND_NONE);
+
+    rc3ds_crash_record(&test.crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, "main.c:3",
+                       stack, sizeof stack);
+    reply = exchange(&test, RC3DS_TYPE_CRASH_REPORT, NULL, NULL);
+    CHECK(decode_reply(&test, &reply, &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT, &report));
+    CHECK(report.kind == RC3DS_CRASH_KIND_ASSERTION && report.pc == 0x00100200);
+    CHECK(report.message.length == 8 && memcmp(report.message.data, "main.c:3", 8) == 0);
+    CHECK(report.stack.length == 2 && report.stack.data[1] == 0xBB);
+}
+
 int main(void)
 {
     RUN(a_stop_request_is_answered_and_raises_the_flag);
@@ -335,5 +359,6 @@ int main(void)
     RUN(an_unknown_encoding_is_refused_before_reading_the_screens);
     RUN(played_input_shows_in_the_status_until_the_game_scans_it);
     RUN(input_that_cannot_play_is_refused_with_the_reason);
+    RUN(the_crash_report_says_none_then_the_crash);
     return check_failures == 0 ? 0 : 1;
 }

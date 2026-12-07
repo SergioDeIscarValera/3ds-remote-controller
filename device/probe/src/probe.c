@@ -134,6 +134,16 @@ static void handle_input_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status);
 }
 
+static void handle_crash_report(void *context, const rc3ds_request *request)
+{
+    const rc3ds_probe *probe = context;
+
+    if (!rc3ds_request_decode(request, &RC3DS_CRASH_REPORT_REQUEST_LAYOUT, NULL))
+        return;
+    rc3ds_crash_report_response report = rc3ds_crash_report(probe->config.crash);
+    rc3ds_request_reply(request, &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT, &report);
+}
+
 void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
 {
     atomic_init(&probe->stop_requested, false);
@@ -146,6 +156,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[3] = (rc3ds_route){RC3DS_TYPE_SCREENSHOT_READ, handle_screenshot_read, probe};
     probe->routes[4] = (rc3ds_route){RC3DS_TYPE_INPUT_PLAY, handle_input_play, probe};
     probe->routes[5] = (rc3ds_route){RC3DS_TYPE_INPUT_STATUS, handle_input_status, probe};
+    probe->routes[6] = (rc3ds_route){RC3DS_TYPE_CRASH_REPORT, handle_crash_report, probe};
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
