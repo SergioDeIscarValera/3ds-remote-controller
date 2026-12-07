@@ -13,13 +13,15 @@ from rc3ds import bootstrap, cia, discovery, screens, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
-from rc3ds.probe import Probe
+from rc3ds.input import MAX_STEPS, InputSyntaxError, parse_step
+from rc3ds.probe import InputStalledError, Probe
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
     DeviceInfoResponse,
     DirectoryEntry,
     EntryKind,
     HelloResponse,
+    InputStep,
     Role,
 )
 from rc3ds.target import TargetError
@@ -171,26 +173,59 @@ async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
         print("rc3ds: the game ended", file=sys.stderr)
 
 
-async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> None:
-    await _require_probe(connection)
+async def _save_screenshot(probe: Probe, file: Path, screen: str) -> None:
     started = time.monotonic()
-    shot = await Probe(connection).screenshot()
-    if arguments.screen == "top":
+    shot = await probe.screenshot()
+    if screen == "top":
         image = shot.top
-    elif arguments.screen == "bottom":
+    elif screen == "bottom":
         image = shot.bottom
     else:
         image = screens.stack(shot.top, shot.bottom)
-    arguments.file.write_bytes(screens.png(image))
+    file.write_bytes(screens.png(image))
     elapsed = time.monotonic() - started
-    shown = "both screens" if arguments.screen == "both" else f"the {arguments.screen} screen"
-    print(f"saved {shown} to {arguments.file} ({image.width}x{image.height}) in {elapsed:.2f} s")
+    shown = "both screens" if screen == "both" else f"the {screen} screen"
+    print(f"saved {shown} to {file} ({image.width}x{image.height}) in {elapsed:.2f} s")
     if not shot.between_frames:
         print(
             "rc3ds: the game did not reach its main loop in time; the image may show a frame "
             "half drawn",
             file=sys.stderr,
         )
+
+
+async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    await _save_screenshot(Probe(connection), arguments.file, arguments.screen)
+
+
+def _count(number: int, thing: str) -> str:
+    return f"{number} {thing}" if number == 1 else f"{number} {thing}s"
+
+
+def _input_step(text: str) -> InputStep:
+    try:
+        return parse_step(text)
+    except InputSyntaxError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
+    steps: list[InputStep] = arguments.steps
+    if len(steps) > MAX_STEPS:
+        raise InputSyntaxError(f"at most {MAX_STEPS} steps, not {len(steps)}")
+    await _require_probe(connection)
+    probe = Probe(connection)
+    started = time.monotonic()
+    await probe.play_input(steps)
+    played = f"{_count(len(steps), 'step')}, {_count(sum(step.frames for step in steps), 'frame')}"
+    if not arguments.wait and arguments.screenshot is None:
+        print(f"playing {played}")
+        return
+    await probe.wait_for_input()
+    print(f"played {played}, in {time.monotonic() - started:.2f} s")
+    if arguments.screenshot is not None:
+        await _save_screenshot(probe, arguments.screenshot, "both")
 
 
 async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
@@ -320,6 +355,28 @@ def _parser() -> argparse.ArgumentParser:
     )
     screenshot.set_defaults(run=_screenshot)
 
+    play = commands.add_parser(
+        "input",
+        help="play buttons, touches and circle pad moves to the running game",
+        description=(
+            "Each step is PART+PART...[:FRAMES]: a button (a b x y l r zl zr start select up "
+            "down left right), wait, touch=X,Y or circle=X,Y, held for FRAMES calls to "
+            "hidScanInput, 1 by default. Buttons missing from the next step are released, "
+            "so pressing one twice needs a wait between: a wait a."
+        ),
+    )
+    play.add_argument("steps", nargs="+", type=_input_step, metavar="step")
+    play.add_argument(
+        "--no-wait",
+        dest="wait",
+        action="store_false",
+        help="return once the game has the steps, before they play",
+    )
+    play.add_argument(
+        "--screenshot", type=Path, metavar="FILE", help="save both screens once the steps played"
+    )
+    play.set_defaults(run=_input)
+
     stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
     stop.add_argument(
         "--no-wait",
@@ -381,6 +438,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ProtocolError,
         cia.CiaError,
         TargetError,
+        InputSyntaxError,
+        InputStalledError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

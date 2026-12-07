@@ -1,9 +1,11 @@
 import asyncio
+import re
 import socket
 import struct
 import subprocess
 import threading
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -11,8 +13,9 @@ import pytest
 from rc3ds import cli, connection, discovery
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
-from rc3ds.probe import Probe
-from rc3ds.protocol.messages import Role, ScreenshotEncoding
+from rc3ds.input import KEY_TOUCH, parse_steps
+from rc3ds.probe import InputStalledError, Probe
+from rc3ds.protocol.messages import InputStatusResponse, Role, ScreenshotEncoding
 
 GAME = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
@@ -237,3 +240,89 @@ async def test_screenshots_in_a_row_each_show_the_screens(probe_port: int) -> No
         shots = [await probe.screenshot() for _ in range(3)]
 
     assert all(shot.top.rgb == expected_top() for shot in shots)
+
+
+SCAN_LINE = re.compile(r"scan (\d+) keys 0x([0-9A-F]{8}) touch (\d+),(\d+) circle (-?\d+),(-?\d+)")
+
+
+async def scans_reported(probe: Probe) -> list[tuple[int, int, int, int, int, int]]:
+    text, cursor = b"", 0
+    while chunk := await probe.read_log(cursor):
+        if not chunk.text:
+            break
+        text, cursor = text + chunk.text, chunk.next
+    return [
+        (int(scan), int(keys, 16), int(tx), int(ty), int(cx), int(cy))
+        for scan, keys, tx, ty, cx, cy in SCAN_LINE.findall(text.decode())
+    ]
+
+
+async def test_played_steps_reach_the_game_for_their_frames(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["a:3", "wait", "a+b:2"]))
+        await probe.wait_for_input()
+        await asyncio.sleep(0.05)
+        reported = await scans_reported(probe)
+
+    keys = [entry[1] for entry in reported]
+    assert keys == [0x1, 0x0, 0x3, 0x0]
+    scans = [entry[0] for entry in reported]
+    assert [later - earlier for earlier, later in pairwise(scans)] == [3, 1, 2]
+
+
+async def test_touch_and_circle_steps_move_them(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["touch=160,120", "circle=0,156"]))
+        await probe.wait_for_input()
+        await asyncio.sleep(0.05)
+        reported = await scans_reported(probe)
+
+    assert [entry[1:] for entry in reported] == [
+        (KEY_TOUCH, 160, 120, 0, 0),
+        (0x40000000, 0, 0, 0, 156),
+        (0, 0, 0, 0, 0),
+    ]
+
+
+async def test_a_game_that_reads_no_input_is_reported(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def frozen_status(self: Probe) -> InputStatusResponse:
+        return InputStatusResponse(remaining_frames=5, scans=40)
+
+    monkeypatch.setattr(Probe, "input_status", frozen_status)
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
+            await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+def test_input_plays_the_steps_and_says_how_many(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "input", "a:3", "wait", "b") == 0
+
+    assert "played 3 steps, 5 frames, in " in capsys.readouterr().out
+
+
+def test_input_counts_one_step_and_one_frame_in_the_singular(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "input", "a", "--no-wait") == 0
+
+    assert capsys.readouterr().out == "playing 1 step, 1 frame\n"
+
+
+def test_input_can_end_with_a_screenshot(probe_port: int, tmp_path: Path) -> None:
+    saved = tmp_path / "after.png"
+
+    assert run(probe_port, "input", "start", "--screenshot", str(saved)) == 0
+
+    assert png_size(saved) == (400, 480)
+
+
+def test_input_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(simulator_port, "input", "a") == 1
+
+    assert "not a game that links the probe" in capsys.readouterr().err
