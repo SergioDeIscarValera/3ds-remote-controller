@@ -20,6 +20,7 @@ class FieldType(Enum):
     U64 = "<Q"
     I32 = "<i"
     TEXT = "text"
+    BYTES = "bytes"
     REST = "rest"
 
 
@@ -57,19 +58,22 @@ class _Reader:
             raise MalformedPayloadError(f"{trailing} unexpected bytes after the last field")
 
 
-def _encode_text(name: str, value: str) -> bytes:
-    data = value.encode()
+def _encode_bytes(name: str, data: bytes) -> bytes:
     if len(data) > TEXT_MAX_LENGTH:
-        raise ValueError(f"{name}: text is {len(data)} bytes, limit {TEXT_MAX_LENGTH}")
+        raise ValueError(f"{name}: {len(data)} bytes, limit {TEXT_MAX_LENGTH}")
     return _TEXT_LENGTH.pack(len(data)) + data
 
 
-def _decode_text(name: str, reader: _Reader) -> str:
+def _decode_bytes(name: str, reader: _Reader) -> bytes:
     (length,) = _TEXT_LENGTH.unpack(reader.take(_TEXT_LENGTH.size))
     if length > TEXT_MAX_LENGTH:
-        raise MalformedPayloadError(f"{name}: text is {length} bytes, limit {TEXT_MAX_LENGTH}")
+        raise MalformedPayloadError(f"{name}: {length} bytes, limit {TEXT_MAX_LENGTH}")
+    return reader.take(length)
+
+
+def _decode_text(name: str, reader: _Reader) -> str:
     try:
-        return reader.take(length).decode()
+        return _decode_bytes(name, reader).decode()
     except UnicodeDecodeError as error:
         raise MalformedPayloadError(f"{name}: text is not UTF-8") from error
 
@@ -95,7 +99,9 @@ def _decode_scalar(field: Field, reader: _Reader) -> int:
 
 def _encode_field(field: Field, value: Any) -> bytes:
     if field.wire_type is FieldType.TEXT:
-        return _encode_text(field.name, value)
+        return _encode_bytes(field.name, value.encode())
+    if field.wire_type is FieldType.BYTES:
+        return _encode_bytes(field.name, bytes(value))
     if field.record is not None:
         return b"".join(record.encode() for record in value)
     if field.wire_type is FieldType.REST:
@@ -106,6 +112,8 @@ def _encode_field(field: Field, value: Any) -> bytes:
 def _decode_field(field: Field, reader: _Reader) -> Any:
     if field.wire_type is FieldType.TEXT:
         return _decode_text(field.name, reader)
+    if field.wire_type is FieldType.BYTES:
+        return _decode_bytes(field.name, reader)
     if field.record is not None:
         return field.record.decode_sequence(reader.take_rest())
     if field.wire_type is FieldType.REST:

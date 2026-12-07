@@ -46,6 +46,14 @@ class Stream(Message):
 
 
 @dataclass(frozen=True, slots=True)
+class Keyed(Message):
+    TYPE: ClassVar[int] = 4
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("key", FieldType.BYTES),)
+
+    key: bytes
+
+
+@dataclass(frozen=True, slots=True)
 class Painted(Message):
     TYPE: ClassVar[int] = 3
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("colour", FieldType.U8, Colour),)
@@ -111,6 +119,23 @@ def test_rejects_a_declared_text_length_over_the_limit() -> None:
 def test_rejects_text_that_is_not_utf8() -> None:
     with pytest.raises(MalformedPayloadError, match="UTF-8"):
         Fixed.decode(GOLDEN_FIXED[:-3] + b"\xff\xfe\xfd")
+
+
+def test_bytes_carry_any_value_with_a_length() -> None:
+    golden = bytes.fromhex("0300 ff00fe")
+
+    assert Keyed(b"\xff\x00\xfe").encode() == golden
+    assert Keyed.decode(golden) == Keyed(b"\xff\x00\xfe")
+    with pytest.raises(MalformedPayloadError, match="early"):
+        Keyed.decode(golden[:-1])
+
+
+def test_limits_bytes_length_in_both_directions() -> None:
+    with pytest.raises(ValueError, match="limit"):
+        Keyed(bytes(TEXT_MAX_LENGTH + 1)).encode()
+    with pytest.raises(MalformedPayloadError, match="limit"):
+        Keyed.decode((TEXT_MAX_LENGTH + 1).to_bytes(2, "little") + bytes(TEXT_MAX_LENGTH + 1))
+    assert Keyed.decode(Keyed(bytes(TEXT_MAX_LENGTH)).encode()).key == bytes(TEXT_MAX_LENGTH)
 
 
 @pytest.mark.parametrize(

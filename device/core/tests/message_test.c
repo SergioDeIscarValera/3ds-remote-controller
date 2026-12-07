@@ -19,6 +19,10 @@ typedef struct {
     rc3ds_span rest;
 } stream_sample;
 
+typedef struct {
+    rc3ds_span key;
+} keyed_sample;
+
 static const rc3ds_field FIXED_FIELDS[] = {
     {RC3DS_FIELD_U8, offsetof(fixed_sample, tiny)},
     {RC3DS_FIELD_U16, offsetof(fixed_sample, small)},
@@ -34,6 +38,9 @@ static const rc3ds_field STREAM_FIELDS[] = {
     {RC3DS_FIELD_REST, offsetof(stream_sample, rest)},
 };
 static const rc3ds_layout STREAM_LAYOUT = {2, 2, STREAM_FIELDS};
+
+static const rc3ds_field KEYED_FIELDS[] = {{RC3DS_FIELD_BYTES, offsetof(keyed_sample, key)}};
+static const rc3ds_layout KEYED_LAYOUT = {3, 1, KEYED_FIELDS};
 
 static const uint8_t GOLDEN_FIXED[] = {
     0xAB,                                           /* tiny */
@@ -179,6 +186,41 @@ static void rest_may_be_empty(void)
     CHECK(sample.rest.length == 0);
 }
 
+static void bytes_carry_any_value_with_a_length(void)
+{
+    const uint8_t payload[] = {0x03, 0x00, 0xFF, 0x00, 0xFE};
+    keyed_sample sample = {0};
+    uint8_t bytes[sizeof payload];
+    size_t written = 0;
+
+    CHECK(rc3ds_message_decode(&KEYED_LAYOUT, payload, sizeof payload, &sample) ==
+          RC3DS_MESSAGE_OK);
+    CHECK(sample.key.length == 3);
+    CHECK(sample.key.data == payload + 2);
+    CHECK(rc3ds_message_encode(&KEYED_LAYOUT, &sample, bytes, sizeof bytes, &written) ==
+          RC3DS_MESSAGE_OK);
+    CHECK(written == sizeof payload);
+    CHECK(memcmp(bytes, payload, sizeof payload) == 0);
+
+    CHECK(rc3ds_message_decode(&KEYED_LAYOUT, payload, sizeof payload - 1, &sample) ==
+          RC3DS_MESSAGE_TRUNCATED);
+}
+
+static void limits_bytes_length_in_both_directions(void)
+{
+    static uint8_t long_key[2 + RC3DS_TEXT_MAX_LENGTH + 1];
+    keyed_sample sample = {{long_key, RC3DS_TEXT_MAX_LENGTH + 1}};
+    size_t written = 0;
+
+    CHECK(rc3ds_message_encode(&KEYED_LAYOUT, &sample, long_key, sizeof long_key, &written) ==
+          RC3DS_MESSAGE_TEXT_TOO_LONG);
+
+    long_key[0] = 0x01;
+    long_key[1] = 0x04;
+    CHECK(rc3ds_message_decode(&KEYED_LAYOUT, long_key, sizeof long_key, &sample) ==
+          RC3DS_MESSAGE_TEXT_TOO_LONG);
+}
+
 int main(void)
 {
     RUN(encodes_the_golden_bytes);
@@ -188,6 +230,8 @@ int main(void)
     RUN(reports_trailing_bytes);
     RUN(limits_text_length_in_both_directions);
     RUN(rest_takes_whatever_follows);
+    RUN(bytes_carry_any_value_with_a_length);
+    RUN(limits_bytes_length_in_both_directions);
     RUN(rest_may_be_empty);
     return check_failures == 0 ? 0 : 1;
 }

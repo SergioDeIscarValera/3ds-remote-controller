@@ -1,7 +1,8 @@
 # Wire messages of the rc3ds protocol. Field order is wire order.
 #
 # Field types: u8, u16, u32, u64, i32, text (u16 length prefix, UTF-8),
-# rest (every remaining byte; only as the last field).
+# bytes (u16 length prefix, any bytes), rest (every remaining byte; only as
+# the last field).
 # An unsigned field may name an enum; the wire format does not change.
 #
 # After editing run: python3 protocol/generate.py
