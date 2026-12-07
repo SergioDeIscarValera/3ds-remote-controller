@@ -17,18 +17,20 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from rc3ds import cia, crash, discovery, screens, symbols, target
+from rc3ds import cia, crash, discovery, metrics, screens, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
 from rc3ds.probe import InputStalledError, Probe, Screen
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.messages import EntryKind, HelloResponse, Role
+from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.target import TargetError
 
 CLIENT_NAME = "rc3ds-mcp"
 LOG_LIMIT = 256 * 1024
+METRICS_MAX_SECONDS = 15.0
+_BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
 INSTRUCTIONS = """\
 Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
 Consoles are found automatically; pass host only to choose among several.
@@ -39,7 +41,8 @@ A console that cannot be found usually has the agent app closed or is asleep.
 A game built with the rc3ds probe answers in the agent's place while it runs:
 launch it with wait_for_game=true, then read_game_log, take_screenshot,
 play_input and crash_report work on it, and stop_game returns to the agent.
-A game that crashes waits 30 s for crash_report, then returns on its own."""
+A game that crashes waits 30 s for crash_report, then returns on its own.
+game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets."""
 
 Host = Annotated[
     str | None,
@@ -144,6 +147,51 @@ class CrashSummary(BaseModel):
     kind: str | None
     message: str
     report: str
+
+
+class TimeSpread(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    p50_ms: float
+    p95_ms: float
+    p99_ms: float
+    max_ms: float
+
+
+class LongFrame(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    frame_ms: float
+    cpu_ms: float
+    gpu_ms: float
+
+
+class BudgetResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    budget: str
+    held: bool
+    measured: str
+
+
+class GameMetrics(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    frames: int
+    seconds: float
+    late_frames: int
+    frame: TimeSpread | None
+    cpu: TimeSpread | None
+    gpu: TimeSpread | None
+    longest: list[LongFrame]
+    heap_used_bytes: int
+    heap_size_bytes: int
+    linear_free_bytes: int
+    linear_size_bytes: int
+    vram_free_bytes: int
+    budgets: list[BudgetResult]
+    all_budgets_held: bool
 
 
 class DirectoryItem(BaseModel):
@@ -563,6 +611,103 @@ async def crash_report(
         message=report.message,
         report=crash.describe(report, found),
     )
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
+async def game_metrics(
+    seconds: Annotated[
+        float | None,
+        Field(
+            gt=0,
+            le=METRICS_MAX_SECONDS,
+            description="time the next N seconds; omit for the frames the game kept, "
+            "its last 1024, about 17 s at 60 fps",
+        ),
+    ] = None,
+    budgets: Annotated[
+        list[str] | None,
+        Field(
+            description="limits to check, NAME OP VALUE such as frame.p95<=16.8ms, late==0 or "
+            "heap_used<20MiB; NAME is frame, cpu or gpu with .p50 .p95 .p99 .max, late, "
+            "heap_used, linear_free or vram_free; times take us, ms or s, memory B, KiB or MiB"
+        ),
+    ] = None,
+    host: Host = None,
+) -> GameMetrics:
+    """How long the running game's frames take, on the CPU and the GPU, and its memory.
+
+    A frame is the time between two calls to aptMainLoop; a late frame missed a
+    refresh of the screens. CPU time is the part the main thread did not spend
+    waiting for the GPU, the display or the system.
+    """
+    try:
+        parsed = [metrics.parse_budget(budget) for budget in budgets or ()]
+    except metrics.BudgetSyntaxError as error:
+        raise ToolError(str(error)) from error
+    async with _probe(host) as (_, probe, _):
+        cursor = 0
+        if seconds is not None:
+            cursor = (await probe.read_metrics(_BEYOND_THE_LAST_FRAME)).next
+            await asyncio.sleep(seconds)
+        timed = await probe.read_metrics(cursor)
+        memory = await probe.memory_status()
+    if not timed.frames:
+        if parsed:
+            raise ToolError("no frames were timed to check the budgets against")
+        return _game_metrics(None, memory, [])
+    summary = metrics.summarize(timed.start, timed.frames)
+    return _game_metrics(summary, memory, parsed)
+
+
+def _game_metrics(
+    summary: metrics.Summary | None,
+    memory: MemoryStatusResponse,
+    budgets: list[metrics.Budget],
+) -> GameMetrics:
+    results = []
+    if summary is not None:
+        for budget in budgets:
+            held, measured = metrics.check(budget, summary, memory)
+            results.append(BudgetResult(budget=budget.text, held=held, measured=measured))
+    return GameMetrics(
+        frames=0 if summary is None else summary.count,
+        seconds=0.0 if summary is None else round(summary.seconds, 3),
+        late_frames=0 if summary is None else summary.late,
+        frame=None if summary is None else _spread(summary.frame),
+        cpu=None if summary is None else _spread(summary.cpu),
+        gpu=None if summary is None else _spread(summary.gpu),
+        longest=[]
+        if summary is None
+        else [
+            LongFrame(
+                number=number,
+                frame_ms=_ms(sample.frame_us),
+                cpu_ms=_ms(sample.cpu_us),
+                gpu_ms=_ms(sample.gpu_us),
+            )
+            for number, sample in summary.longest
+        ],
+        heap_used_bytes=memory.heap_used,
+        heap_size_bytes=memory.heap_size,
+        linear_free_bytes=memory.linear_free,
+        linear_size_bytes=memory.linear_size,
+        vram_free_bytes=memory.vram_free,
+        budgets=results,
+        all_budgets_held=all(result.held for result in results),
+    )
+
+
+def _spread(values: metrics.Spread) -> TimeSpread:
+    return TimeSpread(
+        p50_ms=_ms(values.p50),
+        p95_ms=_ms(values.p95),
+        p99_ms=_ms(values.p99),
+        max_ms=_ms(values.max),
+    )
+
+
+def _ms(microseconds: int) -> float:
+    return microseconds / 1000
 
 
 def main() -> None:

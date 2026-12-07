@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import struct
 import subprocess
@@ -9,7 +10,7 @@ from mcp.types import CallToolResult, ImageContent
 from rc3ds import symbols
 from rc3ds.discovery import Console
 from rc3ds.probe import Probe
-from rc3ds.protocol.messages import LogReadResponse, Role
+from rc3ds.protocol.messages import LogReadResponse, MetricsReadResponse, Role
 from tests.integration.test_mcp_server import call, text
 from tests.integration.test_probe import (
     GAME,
@@ -52,6 +53,7 @@ def a_console(role: Role, build: int = 147) -> Console:
         ("take_screenshot", {}),
         ("play_input", {"steps": ["a"]}),
         ("crash_report", {}),
+        ("game_metrics", {}),
     ],
 )
 async def test_the_game_tools_refuse_the_agent(
@@ -272,3 +274,77 @@ async def test_an_elf_that_cannot_be_read_is_refused(game: str, tmp_path: Path) 
 
     assert result.is_error
     assert "cannot read" in text(result)
+
+
+async def test_game_metrics_times_the_frames_kept_and_reads_memory(game: str) -> None:
+    await asyncio.sleep(0.2)
+
+    result = await call("game_metrics", {"host": game})
+
+    assert not result.is_error, text(result)
+    data = result.structured_content
+    assert data is not None
+    assert data["frames"] >= 5
+    assert data["gpu"] == {"p50_ms": 1.0, "p95_ms": 1.0, "p99_ms": 1.0, "max_ms": 1.0}
+    assert data["frame"]["p50_ms"] >= data["cpu"]["p50_ms"]
+    assert len(data["longest"]) == 5
+    assert data["heap_used_bytes"] == 577_384
+    assert data["vram_free_bytes"] == 5_715_456
+    assert data["budgets"] == []
+    assert data["all_budgets_held"] is True
+
+
+async def test_game_metrics_can_time_the_seconds_to_come(game: str) -> None:
+    result = await call("game_metrics", {"seconds": 0.3, "host": game})
+
+    assert result.structured_content is not None
+    assert 10 <= result.structured_content["frames"] <= 60
+
+
+async def test_game_metrics_reports_each_budget_without_failing(game: str) -> None:
+    await asyncio.sleep(0.2)
+
+    result = await call("game_metrics", {"budgets": ["gpu.p50==1ms", "gpu.max<1ms"], "host": game})
+
+    assert not result.is_error, text(result)
+    assert result.structured_content is not None
+    assert result.structured_content["budgets"] == [
+        {"budget": "gpu.p50==1ms", "held": True, "measured": "1.000 ms"},
+        {"budget": "gpu.max<1ms", "held": False, "measured": "1.000 ms"},
+    ]
+    assert result.structured_content["all_budgets_held"] is False
+
+
+@pytest.mark.parametrize(
+    ("arguments", "complaint"),
+    [
+        ({"budgets": ["fps>=60"]}, "'fps' is not one of"),
+        ({"seconds": 20}, "less than or equal to 15"),
+        ({"seconds": 0}, "greater than 0"),
+    ],
+)
+async def test_game_metrics_refuses_what_it_cannot_measure(
+    game: str, arguments: dict[str, object], complaint: str
+) -> None:
+    result = await call("game_metrics", {**arguments, "host": game})
+
+    assert result.is_error
+    assert complaint in text(result)
+
+
+async def test_game_metrics_without_frames_has_no_times(
+    game: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
+        return MetricsReadResponse(start=0, next=0, frames=())
+
+    monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
+
+    plain = await call("game_metrics", {"host": game})
+    with_budget = await call("game_metrics", {"budgets": ["late==0"], "host": game})
+
+    assert plain.structured_content is not None
+    assert plain.structured_content["frames"] == 0
+    assert plain.structured_content["frame"] is None
+    assert with_budget.is_error
+    assert "no frames were timed" in text(with_budget)
