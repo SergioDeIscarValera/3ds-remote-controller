@@ -218,6 +218,16 @@ The `spike/metrics` branch measured each frame from the wrapped `aptMainLoop`. C
 
 At 768 sprites the longest frames came every 19 frames: #865, #884, #903 and #922.
 
+GPU time and memory, build 210, frames of 2 s:
+
+| Scene | GPU p50 / p99 | Heap in use of its size | Linear free of its size | VRAM free |
+|---|---|---|---|---|
+| Probe demo | 0 / 0 ms | 564 KiB of 31.3 MiB | 30.5 of 32.0 MiB | 0: none allocated |
+| `gpusprites`, 384 sprites | 7.02 / 7.58 ms | 568 KiB of 31.2 MiB | 29.2 of 32.0 MiB | 5.5 MiB |
+| `gpusprites`, 768 sprites | 13.62 / 14.83 ms | 568 KiB of 31.2 MiB | 29.2 of 32.0 MiB | 5.5 MiB |
+
+The demo's idle CPU median was 0.28 ms with the performance log read on the main thread each frame, against 0.23 ms in build 200 without it.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
