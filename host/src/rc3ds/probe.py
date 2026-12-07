@@ -175,7 +175,8 @@ class Probe:
         return await self._connection.request(InputStatusRequest(), InputStatusResponse)
 
     async def wait_for_input(self, stall_seconds: float = INPUT_STALL_SECONDS) -> None:
-        """Returns once every step has played.
+        """Returns once every step has played and the game has started the frame after the
+        last, where it copies the values it watches, so a read of its state shows the input.
 
         Raises InputStalledError when the game reads no input for stall_seconds,
         which is what a game stuck in a loading screen or hung looks like.
@@ -192,6 +193,17 @@ class Probe:
             status = await self.input_status()
             if status.scans != scans:
                 scans, progressed = status.scans, time.monotonic()
+        await self._frame_after((await self.frame_control()).frame, stall_seconds)
+
+    async def _frame_after(self, frame: int, stall_seconds: float) -> None:
+        """Returns once a frame after frame starts, or at once when the input crashed the game."""
+        deadline = time.monotonic() + stall_seconds
+        while (await self.frame_control()).frame <= frame:
+            if await self.crash_report() is not None:
+                return
+            if time.monotonic() > deadline:
+                raise FrameStalledError(f"the game started no frame for {stall_seconds:g} s")
+            await asyncio.sleep(FRAME_POLL_SECONDS)
 
     async def crash_report(self) -> CrashReportResponse | None:
         """The game's first crash, or None while it has not crashed.

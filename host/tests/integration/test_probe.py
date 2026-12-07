@@ -405,6 +405,18 @@ async def test_played_steps_reach_the_game_for_their_frames(probe_port: int) -> 
     assert [later - earlier for earlier, later in pairwise(scans)] == [3, 1, 2]
 
 
+async def test_the_state_read_after_input_has_played_shows_it(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        seen = []
+        for _ in range(20):
+            await probe.play_input(parse_steps(["wait", "a"]))
+            await probe.wait_for_input()
+            seen.append(state.read(await probe.read_state()).values["a_presses"])
+
+    assert seen == list(range(1, 21))
+
+
 async def test_touch_and_circle_steps_move_them(probe_port: int) -> None:
     async with await Connection.open("127.0.0.1", probe_port) as connection:
         probe = Probe(connection)
