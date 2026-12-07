@@ -29,6 +29,8 @@ enum {
     RC3DS_TYPE_DIRECTORY_CREATE = 71,
     RC3DS_TYPE_PROBE_STOP = 128,
     RC3DS_TYPE_LOG_READ = 129,
+    RC3DS_TYPE_SCREENSHOT = 130,
+    RC3DS_TYPE_SCREENSHOT_READ = 131,
 };
 
 enum {
@@ -49,6 +51,14 @@ enum {
 enum {
     RC3DS_ENTRY_KIND_FILE = 0,
     RC3DS_ENTRY_KIND_DIRECTORY = 1,
+};
+
+enum {
+    RC3DS_PIXEL_FORMAT_RGBA8 = 0,
+    RC3DS_PIXEL_FORMAT_BGR8 = 1,
+    RC3DS_PIXEL_FORMAT_RGB565 = 2,
+    RC3DS_PIXEL_FORMAT_RGB5A1 = 3,
+    RC3DS_PIXEL_FORMAT_RGBA4 = 4,
 };
 
 typedef struct {
@@ -179,6 +189,25 @@ typedef struct {
     rc3ds_span text;
 } rc3ds_log_read_response;
 
+typedef struct {
+    uint8_t top_format;
+    uint16_t top_width;
+    uint8_t bottom_format;
+    uint16_t bottom_width;
+    uint16_t height;
+    uint32_t size;
+    uint8_t between_frames;
+} rc3ds_screenshot_response;
+
+typedef struct {
+    uint32_t offset;
+    uint32_t length;
+} rc3ds_screenshot_read_request;
+
+typedef struct {
+    rc3ds_span data;
+} rc3ds_screenshot_read_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
@@ -221,8 +250,12 @@ extern const rc3ds_layout RC3DS_PROBE_STOP_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PROBE_STOP_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_LOG_READ_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_LOG_READ_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_SCREENSHOT_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_SCREENSHOT_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 42
+#define RC3DS_LAYOUT_COUNT 46
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

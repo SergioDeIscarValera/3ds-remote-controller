@@ -29,6 +29,14 @@ class EntryKind(IntEnum):
     DIRECTORY = 1
 
 
+class PixelFormat(IntEnum):
+    RGBA8 = 0
+    BGR8 = 1
+    RGB565 = 2
+    RGB5A1 = 3
+    RGBA4 = 4
+
+
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -408,3 +416,51 @@ class LogReadResponse(Message):
     start: int
     next: int
     text: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenshotRequest(Message):
+    TYPE: ClassVar[int] = 130
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenshotResponse(Message):
+    TYPE: ClassVar[int] = 130
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("top_format", FieldType.U8, PixelFormat),
+        Field("top_width", FieldType.U16),
+        Field("bottom_format", FieldType.U8, PixelFormat),
+        Field("bottom_width", FieldType.U16),
+        Field("height", FieldType.U16),
+        Field("size", FieldType.U32),
+        Field("between_frames", FieldType.U8),
+    )
+
+    top_format: PixelFormat
+    top_width: int
+    bottom_format: PixelFormat
+    bottom_width: int
+    height: int
+    size: int
+    between_frames: int
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenshotReadRequest(Message):
+    TYPE: ClassVar[int] = 131
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("offset", FieldType.U32),
+        Field("length", FieldType.U32),
+    )
+
+    offset: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenshotReadResponse(Message):
+    TYPE: ClassVar[int] = 131
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("data", FieldType.REST),)
+
+    data: bytes

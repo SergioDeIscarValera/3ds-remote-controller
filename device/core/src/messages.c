@@ -191,6 +191,30 @@ static const rc3ds_field LOG_READ_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_LOG_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_LOG_READ, 3, LOG_READ_RESPONSE_FIELDS};
 
+const rc3ds_layout RC3DS_SCREENSHOT_REQUEST_LAYOUT = {RC3DS_TYPE_SCREENSHOT, 0, NULL};
+
+static const rc3ds_field SCREENSHOT_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, top_format)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_screenshot_response, top_width)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, bottom_format)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_screenshot_response, bottom_width)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_screenshot_response, height)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_screenshot_response, size)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, between_frames)},
+};
+const rc3ds_layout RC3DS_SCREENSHOT_RESPONSE_LAYOUT = {RC3DS_TYPE_SCREENSHOT, 7, SCREENSHOT_RESPONSE_FIELDS};
+
+static const rc3ds_field SCREENSHOT_READ_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_screenshot_read_request, offset)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_screenshot_read_request, length)},
+};
+const rc3ds_layout RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT = {RC3DS_TYPE_SCREENSHOT_READ, 2, SCREENSHOT_READ_REQUEST_FIELDS};
+
+static const rc3ds_field SCREENSHOT_READ_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_REST, offsetof(rc3ds_screenshot_read_response, data)},
+};
+const rc3ds_layout RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_SCREENSHOT_READ, 1, SCREENSHOT_READ_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_ERROR_RESPONSE_LAYOUT,
@@ -234,4 +258,8 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_PROBE_STOP_RESPONSE_LAYOUT,
     &RC3DS_LOG_READ_REQUEST_LAYOUT,
     &RC3DS_LOG_READ_RESPONSE_LAYOUT,
+    &RC3DS_SCREENSHOT_REQUEST_LAYOUT,
+    &RC3DS_SCREENSHOT_RESPONSE_LAYOUT,
+    &RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT,
+    &RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT,
 };
