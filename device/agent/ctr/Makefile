@@ -41,9 +41,9 @@ APP_UNIQUE_ID	:=	0xF3D5A
 RC3DS_BUILD		:=	$(shell git rev-list --count HEAD 2>/dev/null || echo 0)
 ICON			:=	icon.png
 BUILD		:=	build
-SOURCES		:=	source ../src ../../core/src ../stdio ../../net/src
+SOURCES		:=	source ../src ../../core/src ../stdio ../../net/src ../../ctr/src
 DATA		:=	data
-INCLUDES	:=	../include ../../core/include ../stdio ../../net/include
+INCLUDES	:=	../include ../../core/include ../stdio ../../net/include ../../ctr/include
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 #GFXBUILD	:=	$(ROMFS)/gfx
@@ -195,7 +195,7 @@ $(GFXBUILD)/%.t3x	$(BUILD)/%.h	:	%.t3s
 	@echo $(notdir $<)
 	@tex3ds -i $< -H $(BUILD)/$*.h -d $(DEPSDIR)/$*.d -o $(GFXBUILD)/$*.t3x
 
-include $(TOPDIR)/package.mk
+include $(TOPDIR)/../../ctr/package/package.mk
 
 #---------------------------------------------------------------------------------
 else

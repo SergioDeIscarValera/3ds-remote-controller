@@ -129,7 +129,7 @@ jobs:
         run: tools/check-static.sh
 
   agent-build:
-    name: Agent for the 3DS
+    name: Builds for the 3DS
     runs-on: ubuntu-24.04
     container: devkitpro/devkitarm:20260610@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
     steps:
@@ -138,3 +138,5 @@ jobs:
           persist-credentials: false
       - name: Compile and link with devkitARM
         run: make -C device/agent/ctr
+      - name: Link the probe into the demo game
+        run: make -C examples/probe-demo

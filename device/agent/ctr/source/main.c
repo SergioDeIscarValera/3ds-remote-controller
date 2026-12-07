@@ -1,6 +1,7 @@
 #include "ctr_directory.h"
 #include "ctr_platform.h"
 #include "rc3ds/agent.h"
+#include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
 #include "stdio_file_system.h"
 
@@ -57,11 +58,11 @@ static bool open_endpoint(application *app)
             {
                 .role = RC3DS_ROLE_AGENT,
                 .build = RC3DS_BUILD,
-                .title_id = ctr_own_title_id(),
+                .title_id = rc3ds_own_title_id(),
             },
         .routes = app->agent.routes,
         .route_count = RC3DS_AGENT_ROUTE_COUNT,
-        .name = {console_name, (uint32_t)ctr_console_name(console_name, sizeof console_name)},
+        .name = {console_name, (uint32_t)rc3ds_console_name(console_name, sizeof console_name)},
         .context = app,
         .now_ms = now_ms,
         .connection_closed = connection_closed,
