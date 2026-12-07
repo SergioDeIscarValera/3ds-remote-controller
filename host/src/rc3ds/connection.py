@@ -69,6 +69,20 @@ class Connection:
         return address
 
     @property
+    def peer_port(self) -> int:
+        port: int = self._writer.get_extra_info("peername")[1]
+        return port
+
+    async def wait_closed(self, timeout: float) -> None:
+        """Waits until the device ends the connection, as the agent does before it restarts."""
+        address = self.peer_address
+        try:
+            async with asyncio.timeout(timeout):
+                await asyncio.shield(self._receiving)
+        except TimeoutError:
+            raise TimeoutError(f"{address} kept the connection open for {timeout:g} s") from None
+
+    @property
     def sealed(self) -> bool:
         return self._sealer is not None
 

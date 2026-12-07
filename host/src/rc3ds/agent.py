@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from rc3ds import discovery
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
@@ -37,6 +39,7 @@ from rc3ds.protocol.messages import (
     InstallFinishResponse,
     PathDeleteRequest,
     PathDeleteResponse,
+    Role,
     TitleDeleteRequest,
     TitleDeleteResponse,
     TitleLaunchRequest,
@@ -47,6 +50,8 @@ INSTALL_CHUNK_SIZE = MAX_PAYLOAD
 FILE_WRITE_CHUNK_SIZE = MAX_PAYLOAD
 FILE_READ_CHUNK_SIZE = MAX_PAYLOAD - 4
 TITLE_MANAGER_TIMEOUT = 120.0
+RESTART_CLOSE_TIMEOUT = 15.0
+"""How long the agent may take to let the connection go once it has updated itself."""
 FILE_TIMEOUT = 60.0
 
 ProgressCallback = Callable[[int, int], None]
@@ -66,6 +71,9 @@ class InstallReport:
     elapsed_seconds: float
     write_ms: int
     finish_ms: int
+    restarted_build: int | None = None
+    """The build the agent answered with after updating itself; None for any other title."""
+    restart_seconds: float = 0.0
 
 
 class Agent:
@@ -95,7 +103,8 @@ class Agent:
     async def install(
         self, cia: bytes, on_progress: ProgressCallback | None = None, *, title_id: int
     ) -> InstallReport:
-        """Installs the CIA whose title id is title_id."""
+        """Installs the CIA whose title id is title_id. When that is the agent itself, the
+        agent starts its new build, and this returns once that build answers."""
         if not cia:
             raise ValueError("the title to install is empty")
         started = time.monotonic()
@@ -117,8 +126,25 @@ class Agent:
         except BaseException:
             await self._abandon(InstallAbortRequest(), InstallAbortResponse)
             raise
-        return InstallReport(
+        report = InstallReport(
             len(cia), time.monotonic() - started, finish.write_ms, finish.finish_ms
+        )
+        if finish.relaunching:
+            return await self._wait_for_new_build(report)
+        return report
+
+    async def _wait_for_new_build(self, report: InstallReport) -> InstallReport:
+        address, port = self._connection.peer_address, self._connection.peer_port
+        started = time.monotonic()
+        await self._connection.wait_closed(RESTART_CLOSE_TIMEOUT)
+        console = await discovery.wait_for(address, Role.AGENT, port=port)
+        if console is None:
+            raise TimeoutError(
+                f"the agent at {address} updated itself but did not answer again in "
+                f"{discovery.RETURN_TIMEOUT:g} s"
+            )
+        return dataclasses.replace(
+            report, restarted_build=console.build, restart_seconds=time.monotonic() - started
         )
 
     async def write_file(

@@ -152,6 +152,11 @@ class InstallResult(BaseModel):
     write_ms: int
     finish_ms: int
     launched: bool
+    agent_restarted_as_build: int | None = Field(
+        default=None,
+        description="set when the CIA was the agent itself: the build that answered after it "
+        "started again",
+    )
 
 
 class FileTransfer(BaseModel):
@@ -406,6 +411,7 @@ async def install_title(
 
     async with _progress(ctx) as report, _agent(host) as (address, agent):
         installed = await agent.install(data, report, title_id=identifier)
+        launch = launch and installed.restarted_build is None
         if launch:
             await agent.launch(identifier, paused=paused)
     if launch and wait_for_game:
@@ -417,6 +423,7 @@ async def install_title(
         write_ms=installed.write_ms,
         finish_ms=installed.finish_ms,
         launched=launch,
+        agent_restarted_as_build=installed.restarted_build,
     )
 
 

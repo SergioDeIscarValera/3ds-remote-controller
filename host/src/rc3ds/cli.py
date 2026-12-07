@@ -195,6 +195,12 @@ async def _install(connection: Connection, arguments: argparse.Namespace) -> Non
         f"installed {arguments.file.name} as {identifier:016X}: {report.size} bytes in "
         f"{report.elapsed_seconds:.1f} s (write {report.write_ms} ms, finish {report.finish_ms} ms)"
     )
+    if report.restarted_build is not None:
+        print(
+            f"the agent updated itself: build {report.restarted_build} answered after "
+            f"{report.restart_seconds:.1f} s"
+        )
+        return
     if arguments.launch:
         await agent.launch(identifier, paused=arguments.paused)
         print(f"launched {identifier:016X}{_PAUSED if arguments.paused else ''}")
