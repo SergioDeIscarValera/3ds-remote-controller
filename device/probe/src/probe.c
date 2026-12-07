@@ -162,6 +162,17 @@ static void handle_metrics_read(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_METRICS_READ_RESPONSE_LAYOUT, &response);
 }
 
+static void handle_memory_status(void *context, const rc3ds_request *request)
+{
+    const rc3ds_probe *probe = context;
+    rc3ds_memory_status_response memory = {0};
+
+    if (!rc3ds_request_decode(request, &RC3DS_MEMORY_STATUS_REQUEST_LAYOUT, NULL))
+        return;
+    probe->config.memory.read(probe->config.memory.context, &memory);
+    rc3ds_request_reply(request, &RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT, &memory);
+}
+
 static void handle_crash_report(void *context, const rc3ds_request *request)
 {
     const rc3ds_probe *probe = context;
@@ -186,6 +197,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[5] = (rc3ds_route){RC3DS_TYPE_INPUT_STATUS, handle_input_status, probe};
     probe->routes[6] = (rc3ds_route){RC3DS_TYPE_CRASH_REPORT, handle_crash_report, probe};
     probe->routes[7] = (rc3ds_route){RC3DS_TYPE_METRICS_READ, handle_metrics_read, probe};
+    probe->routes[8] = (rc3ds_route){RC3DS_TYPE_MEMORY_STATUS, handle_memory_status, probe};
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)

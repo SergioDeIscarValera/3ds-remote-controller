@@ -71,6 +71,18 @@ static uint32_t capture_fake_screens(void *context, rc3ds_screenshot *out)
     return 0;
 }
 
+static void read_fake_memory(void *context, rc3ds_memory_status_response *out)
+{
+    (void)context;
+    *out = (rc3ds_memory_status_response){
+        .heap_used = 1,
+        .heap_size = 2,
+        .linear_free = 3,
+        .linear_size = 4,
+        .vram_free = 5,
+    };
+}
+
 static void start(fixture *test)
 {
     memset(test, 0, sizeof *test);
@@ -84,6 +96,7 @@ static void start(fixture *test)
         .input = &test->input,
         .crash = &test->crash,
         .metrics = &test->metrics,
+        .memory = {read_fake_memory, NULL},
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -373,7 +386,7 @@ static void serves_the_frames_from_a_cursor(void)
     static fixture test;
     start(&test);
     for (uint64_t now = 0; now <= 3000; now += 1000) {
-        rc3ds_metrics_frame(&test.metrics, now);
+        rc3ds_metrics_frame(&test.metrics, now, (uint32_t)now / 4u);
         rc3ds_metrics_wait_begin(&test.metrics, now + 100);
         rc3ds_metrics_wait_end(&test.metrics, now + 400);
     }
@@ -383,7 +396,7 @@ static void serves_the_frames_from_a_cursor(void)
     CHECK(response.start == 1 && response.next == 3);
     CHECK(response.frames.length == 2 * SAMPLE_SIZE);
     rc3ds_frame_sample second = sample_at(response.frames, 0);
-    CHECK(second.frame_us == 1000 && second.cpu_us == 700);
+    CHECK(second.frame_us == 1000 && second.cpu_us == 700 && second.gpu_us == 250);
 }
 
 static void every_kept_frame_fits_in_one_reply(void)
@@ -391,13 +404,26 @@ static void every_kept_frame_fits_in_one_reply(void)
     static fixture test;
     start(&test);
     for (uint64_t frame = 0; frame <= RC3DS_METRICS_FRAMES + 5; frame++)
-        rc3ds_metrics_frame(&test.metrics, frame * 16713);
+        rc3ds_metrics_frame(&test.metrics, frame * 16713, 0);
 
     rc3ds_metrics_read_response response = read_metrics(&test, 0);
 
     CHECK(response.start == 5 && response.next == RC3DS_METRICS_FRAMES + 5);
     CHECK(response.frames.length == RC3DS_METRICS_FRAMES * SAMPLE_SIZE);
     CHECK(sample_at(response.frames, RC3DS_METRICS_FRAMES - 1).frame_us == 16713);
+}
+
+static void the_memory_comes_from_its_source(void)
+{
+    static fixture test;
+    rc3ds_memory_status_response memory = {0};
+    start(&test);
+
+    rc3ds_frame_header reply = exchange(&test, RC3DS_TYPE_MEMORY_STATUS, NULL, NULL);
+
+    CHECK(decode_reply(&test, &reply, &RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT, &memory));
+    CHECK(memory.heap_used == 1 && memory.heap_size == 2 && memory.linear_free == 3);
+    CHECK(memory.linear_size == 4 && memory.vram_free == 5);
 }
 
 int main(void)
@@ -415,5 +441,6 @@ int main(void)
     RUN(the_crash_report_says_none_then_the_crash);
     RUN(serves_the_frames_from_a_cursor);
     RUN(every_kept_frame_fits_in_one_reply);
+    RUN(the_memory_comes_from_its_source);
     return check_failures == 0 ? 0 : 1;
 }

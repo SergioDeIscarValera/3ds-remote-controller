@@ -17,6 +17,7 @@
 #define KEY_X (1u << 10)
 #define KEY_Y (1u << 11)
 #define BUSY_US 3000u
+#define GPU_US_PER_FRAME 1000u
 #define MICROSECONDS_PER_SECOND 1000000u
 #define CODE_ADDRESS 0x00100000u
 #define STACK_ADDRESS 0x0FFFFF00u
@@ -28,7 +29,8 @@
    SELECT makes it crash as a data abort at address 0 and Y as a failed
    assertion; a crashed simulator stops ticking and reading input but keeps
    serving. Each read of input is a frame; X adds 3 ms of busy work to each,
-   and the wait for requests counts as waiting for the display. Its screens show the test pattern, and it records "stop" in
+   and the wait for requests counts as waiting for the display. Its GPU draws
+   for 1 ms each frame, and its memory reads as fixed figures. Its screens show the test pattern, and it records "stop" in
    events.log and exits when stopped. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
@@ -62,6 +64,18 @@ static uint64_t now_us(void)
 static uint64_t now_ms(void)
 {
     return now_us() / 1000u;
+}
+
+static void read_memory(void *context, rc3ds_memory_status_response *out)
+{
+    (void)context;
+    *out = (rc3ds_memory_status_response){
+        .heap_used = 577384,
+        .heap_size = 24u << 20,
+        .linear_free = 31941632,
+        .linear_size = 32u << 20,
+        .vram_free = 5715456,
+    };
 }
 
 static void spend_cpu(const rc3ds_input *input, bool *busy)
@@ -132,6 +146,7 @@ int main(int argc, char **argv)
     static rc3ds_crash crashes;
     static rc3ds_metrics metrics;
     bool busy = false;
+    uint32_t frames_drawn = 0;
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     uint16_t port;
@@ -149,6 +164,7 @@ int main(int argc, char **argv)
         .input = &input,
         .crash = &crashes,
         .metrics = &metrics,
+        .memory = {read_memory, NULL},
     };
     rc3ds_probe_init(&probe, &probe_config);
     rc3ds_endpoint_config config = {
@@ -176,7 +192,7 @@ int main(int argc, char **argv)
         if (rc3ds_crash_happened(&crashes))
             continue;
         if (now_ms() >= next_scan) {
-            rc3ds_metrics_frame(&metrics, now_us());
+            rc3ds_metrics_frame(&metrics, now_us(), frames_drawn++ * GPU_US_PER_FRAME);
             scan_input(&input, &log);
             crash_on_request(&input, &crashes);
             spend_cpu(&input, &busy);
