@@ -540,3 +540,51 @@ async def test_the_game_reports_its_memory(probe_port: int) -> None:
     assert memory.heap_used == 577_384
     assert memory.linear_size == 32 << 20
     assert memory.vram_free == 5_715_456
+
+
+def test_metrics_checks_budgets_that_hold(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    budgets = ["gpu.p50==1ms", "heap_used<1MiB", "vram_free>5MiB"]
+    time.sleep(0.2)
+
+    assert run(probe_port, "metrics", *(f"--assert={budget}" for budget in budgets)) == 0
+
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "ok    gpu.p50==1ms: 1.000 ms",
+        "ok    heap_used<1MiB: 564 KiB (577384 B)",
+        "ok    vram_free>5MiB: 5.5 MiB (5715456 B)",
+    ]
+
+
+def test_metrics_fails_when_a_budget_does_not_hold(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    time.sleep(0.2)
+
+    assert run(probe_port, "metrics", "--assert", "gpu.max<1ms", "--assert", "late>=0") == 1
+
+    captured = capsys.readouterr()
+    assert "FAIL  gpu.max<1ms: 1.000 ms" in captured.out.splitlines()
+    assert captured.err == "rc3ds: 1 of 2 budgets failed\n"
+
+
+def test_metrics_refuses_a_budget_it_cannot_read(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["metrics", "--assert", "fps>=60"])
+
+    assert exit_.value.code == 2
+    assert "'fps' is not one of" in capsys.readouterr().err
+
+
+def test_metrics_fails_budgets_without_frames(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
+        return MetricsReadResponse(start=0, next=0, frames=())
+
+    monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
+
+    assert run(probe_port, "metrics", "--assert", "late==0") == 1
+
+    assert "no frames were timed to check the budgets against" in capsys.readouterr().err
