@@ -41,9 +41,11 @@ APP_UNIQUE_ID	:=	0xF3D5A
 RC3DS_BUILD		:=	$(shell git rev-list --count HEAD 2>/dev/null || echo 0)
 ICON			:=	icon.png
 BUILD		:=	build
-SOURCES		:=	source ../src ../../core/src ../stdio ../../net/src ../../ctr/src
+SOURCES		:=	source ../src ../../core/src ../stdio ../../net/src ../../ctr/src \
+				../../third_party/monocypher
 DATA		:=	data
-INCLUDES	:=	../include ../../core/include ../stdio ../../net/include ../../ctr/include
+INCLUDES	:=	../include ../../core/include ../stdio ../../net/include ../../ctr/include \
+				../../third_party/monocypher
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 #GFXBUILD	:=	$(ROMFS)/gfx

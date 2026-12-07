@@ -4,6 +4,7 @@
 
 #include <inttypes.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -37,6 +38,15 @@ static uint32_t now_ms(void *context)
     (void)context;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint32_t)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
+}
+
+static void random_bytes(void *context, uint8_t *out, size_t size)
+{
+    (void)context;
+    FILE *source = fopen("/dev/urandom", "rb");
+    if (source == NULL || fread(out, 1, size, source) != size)
+        abort();
+    fclose(source);
 }
 
 static rc3ds_platform_result device_info(void *context, rc3ds_device_info *info)
@@ -125,6 +135,7 @@ rc3ds_platform posix_platform(posix_platform_state *state)
     return (rc3ds_platform){
         .context = state,
         .now_ms = now_ms,
+        .random = random_bytes,
         .device_info = device_info,
         .install_begin = install_begin,
         .install_write = install_write,

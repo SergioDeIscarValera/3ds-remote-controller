@@ -26,6 +26,8 @@ typedef struct {
 typedef struct {
     void *context;
     uint32_t (*now_ms)(void *context);
+    /* Fills out with bytes good enough for keys. */
+    void (*random)(void *context, uint8_t *out, size_t size);
     rc3ds_platform_result (*device_info)(void *context, rc3ds_device_info *info);
     rc3ds_platform_result (*install_begin)(void *context);
     rc3ds_platform_result (*install_write)(void *context, const uint8_t *data, size_t size);

@@ -5,10 +5,14 @@ NET      := ../net
 AGENT    := ../agent
 PROBE    := ../probe
 LZ4      := ../third_party/lz4
+MONOCYPHER := ../third_party/monocypher
 WARNINGS := -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Werror
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
 CFLAGS   := -std=c17 -g -O1 $(WARNINGS) $(SANITIZE) -DRC3DS_PROBE -I$(CORE)/include -I$(NET)/include \
-            -I$(AGENT)/include -I$(AGENT)/stdio -I$(PROBE)/include -I$(PROBE)/game -I$(LZ4)
+            -I$(AGENT)/include -I$(AGENT)/stdio -I$(PROBE)/include -I$(PROBE)/game -I$(LZ4) -I$(MONOCYPHER)
+# Vendored code is compiled unchanged, without -Wconversion, which it does not pass.
+VENDOR_CFLAGS := -std=c17 -g -O1 -Wall -Wextra -Wpedantic -Werror $(SANITIZE)
+VENDORED := $(BUILD)/monocypher.o
 
 SHARED   := src/arguments.c $(wildcard $(CORE)/src/*.c) $(wildcard $(NET)/src/*.c)
 AGENT_SOURCES := src/main.c src/posix_platform.c $(wildcard $(AGENT)/src/*.c) \
@@ -23,9 +27,13 @@ HEADERS  := $(wildcard src/*.h) $(wildcard $(CORE)/include/rc3ds/*.h) \
 
 all: $(BUILD)/rc3ds-simulator $(BUILD)/rc3ds-probe-simulator
 
-$(BUILD)/rc3ds-simulator: $(SHARED) $(AGENT_SOURCES) $(HEADERS)
+$(BUILD)/rc3ds-simulator: $(SHARED) $(AGENT_SOURCES) $(HEADERS) $(VENDORED)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $(SHARED) $(AGENT_SOURCES) -o $@
+	$(CC) $(CFLAGS) $(SHARED) $(AGENT_SOURCES) $(VENDORED) -o $@
+
+$(VENDORED): $(MONOCYPHER)/monocypher.c $(MONOCYPHER)/monocypher.h
+	@mkdir -p $(BUILD)
+	$(CC) $(VENDOR_CFLAGS) -c $< -o $@
 
 $(BUILD)/rc3ds-probe-simulator: $(SHARED) $(PROBE_SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
