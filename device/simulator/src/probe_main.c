@@ -2,7 +2,9 @@
 
 #include "arguments.h"
 #include "rc3ds/endpoint.h"
+#include "rc3ds/game_state.h"
 #include "rc3ds/probe.h"
+#include "rc3ds_game.h"
 #include "test_screens.h"
 
 #include <netinet/in.h>
@@ -13,6 +15,7 @@
 #define NAME "simulator"
 #define TICK_MS 100
 #define SCAN_MS 10
+#define KEY_A (1u << 0)
 #define KEY_SELECT (1u << 2)
 #define KEY_X (1u << 10)
 #define KEY_Y (1u << 11)
@@ -30,8 +33,11 @@
    assertion; a crashed simulator stops ticking and reading input but keeps
    serving. Each read of input is a frame; X adds 3 ms of busy work to each,
    and the wait for requests counts as waiting for the display. Its GPU draws
-   for 1 ms each frame, and its memory reads as fixed figures. Its screens show the test pattern, and it records "stop" in
-   events.log and exits when stopped. */
+   for 1 ms each frame, and its memory reads as fixed figures. Its screens show
+   the test pattern, and it records "stop" in events.log and exits when stopped.
+   It watches the frames it drew as "frames", the times A was pressed as
+   "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as
+   "scene" until A is first pressed, then "playing". */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
     .build = 0,
@@ -76,6 +82,31 @@ static void read_memory(void *context, rc3ds_memory_status_response *out)
         .linear_size = 32u << 20,
         .vram_free = 5715456,
     };
+}
+
+typedef struct {
+    uint32_t frames;
+    int32_t a_presses;
+    bool busy;
+    float speed;
+    char scene[8];
+} game;
+
+static void watch(game *values)
+{
+    rc3ds_watch_u32("frames", &values->frames);
+    rc3ds_watch_i32("a_presses", &values->a_presses);
+    rc3ds_watch_bool("busy", &values->busy);
+    rc3ds_watch_float("speed", &values->speed);
+    rc3ds_watch_text("scene", values->scene, sizeof values->scene);
+}
+
+static void play(const rc3ds_input *input, game *values)
+{
+    if (!(rc3ds_input_down(input) & KEY_A))
+        return;
+    values->a_presses++;
+    snprintf(values->scene, sizeof values->scene, "playing");
 }
 
 static void spend_cpu(const rc3ds_input *input, bool *busy)
@@ -145,8 +176,7 @@ int main(int argc, char **argv)
     static rc3ds_input input;
     static rc3ds_crash crashes;
     static rc3ds_metrics metrics;
-    bool busy = false;
-    uint32_t frames_drawn = 0;
+    static game values = {.speed = 1.5f, .scene = "title"};
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     uint16_t port;
@@ -165,7 +195,9 @@ int main(int argc, char **argv)
         .crash = &crashes,
         .metrics = &metrics,
         .memory = {read_memory, NULL},
+        .state = rc3ds_game_state(),
     };
+    watch(&values);
     rc3ds_probe_init(&probe, &probe_config);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
@@ -192,10 +224,13 @@ int main(int argc, char **argv)
         if (rc3ds_crash_happened(&crashes))
             continue;
         if (now_ms() >= next_scan) {
-            rc3ds_metrics_frame(&metrics, now_us(), frames_drawn++ * GPU_US_PER_FRAME);
+            rc3ds_metrics_frame(&metrics, now_us(), values.frames * GPU_US_PER_FRAME);
+            rc3ds_state_frame(rc3ds_game_state());
+            values.frames++;
             scan_input(&input, &log);
             crash_on_request(&input, &crashes);
-            spend_cpu(&input, &busy);
+            spend_cpu(&input, &values.busy);
+            play(&input, &values);
             next_scan += SCAN_MS;
         }
         if (now_ms() >= next_tick) {

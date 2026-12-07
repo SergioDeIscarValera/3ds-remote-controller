@@ -43,10 +43,22 @@ uv run rc3ds screenshot shot.png
 uv run rc3ds input a:3 wait touch=160,120 --screenshot after.png
 uv run rc3ds crash --elf game.elf
 uv run rc3ds metrics --seconds 5 --assert 'frame.p95<=16.8ms' --assert 'late==0'
+uv run rc3ds state score scene
 uv run rc3ds stop
 ```
 
 `rc3ds metrics` shows frame, CPU and GPU times and memory, and exits with status 1 when a budget given with `--assert` does not hold. A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. `--elf` needs `arm-none-eabi-addr2line` from devkitARM. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
+
+A game may also name values for tests to read. `probe.mk` puts [`rc3ds_game.h`](device/probe/game/rc3ds_game.h) on the include path; copy it into the game's tree so the game still builds without the probe, where its calls compile to nothing:
+
+```c
+#include <rc3ds_game.h>
+
+rc3ds_watch_i32("score", &score);
+rc3ds_watch_text("scene", scene, sizeof scene);
+```
+
+`rc3ds state` shows each value as it was at the start of the last frame.
 
 To give Claude Code the same operations as MCP tools:
 

@@ -13,7 +13,7 @@ OBJECTS     := $(addprefix build/,$(notdir $(SOURCES:.c=.o)))
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu17 -mword-relocations -ffunction-sections \
                -fdata-sections $(ARCH) -D__3DS__ -DRC3DS_BUILD=$(RC3DS_BUILD) \
-               -I../include -I$(DEVICE)/core/include -I$(DEVICE)/net/include \
+               -I../include -I../game -I$(DEVICE)/core/include -I$(DEVICE)/net/include \
                -I$(DEVICE)/ctr/include -I$(DEVICE)/third_party/lz4 -I$(CTRULIB)/include
 LIBRARY     := lib/librc3ds-probe.a
 

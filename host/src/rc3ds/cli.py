@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import get_args
 
-from rc3ds import bootstrap, cia, crash, discovery, metrics, screens, symbols, target
+from rc3ds import bootstrap, cia, crash, discovery, metrics, screens, state, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -227,6 +227,12 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
     print(report)
     if failed:
         raise BudgetError(f"{failed} of {len(budgets)} budgets failed")
+
+
+async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    watched = state.read(await Probe(connection).read_state())
+    print(state.describe(watched, arguments.names))
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -472,6 +478,18 @@ def _parser() -> argparse.ArgumentParser:
     )
     timed.set_defaults(run=_metrics)
 
+    watched = commands.add_parser(
+        "state",
+        help="show the values the running game watches",
+        description=(
+            "A game watches values through rc3ds_game.h, from device/probe/game. Each is "
+            "shown as it was at the start of the frame named, the number of frames that "
+            "ended before it."
+        ),
+    )
+    watched.add_argument("names", nargs="*", metavar="NAME", help="show only these values")
+    watched.set_defaults(run=_state)
+
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
@@ -552,6 +570,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         InputStalledError,
         symbols.SymbolsError,
         BudgetError,
+        state.StateError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

@@ -3,6 +3,8 @@
 #include "rc3ds/frame.h"
 #include "rc3ds/messages.h"
 
+#include <string.h>
+
 static void handle_stop(void *context, const rc3ds_request *request)
 {
     rc3ds_probe *probe = context;
@@ -173,6 +175,43 @@ static void handle_memory_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT, &memory);
 }
 
+_Static_assert(RC3DS_STATE_VALUES * (2u + RC3DS_STATE_NAME_MAX + 1u + 4u + 2u + RC3DS_STATE_TEXT_MAX) <=
+                   RC3DS_LOG_CAPACITY,
+               "every watched value fits in one reply");
+
+static void handle_state_read(void *context, const rc3ds_request *request)
+{
+    rc3ds_probe *probe = context;
+    const rc3ds_state_copy *copy = &probe->state;
+    size_t used = 0;
+
+    if (!rc3ds_request_decode(request, &RC3DS_STATE_READ_REQUEST_LAYOUT, NULL))
+        return;
+    if (!rc3ds_state_read(probe->config.state, &probe->state)) {
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_OPERATION_FAILED,
+                           "the game kept its values busy; ask again");
+        return;
+    }
+    for (uint32_t index = 0; index < copy->count; index++) {
+        const char *name = rc3ds_state_name(probe->config.state, index);
+        rc3ds_state_value value = {
+            .name = {(const uint8_t *)name, (uint32_t)strlen(name)},
+            .kind = copy->kinds[index],
+            .number = copy->numbers[index],
+            .text = {copy->texts[index], copy->text_lengths[index]},
+        };
+        size_t written = 0;
+        rc3ds_message_encode(&RC3DS_STATE_VALUE_LAYOUT, &value, probe->text + used,
+                             sizeof probe->text - used, &written);
+        used += written;
+    }
+    rc3ds_state_read_response response = {
+        .frame = copy->frame,
+        .values = {probe->text, (uint32_t)used},
+    };
+    rc3ds_request_reply(request, &RC3DS_STATE_READ_RESPONSE_LAYOUT, &response);
+}
+
 static void handle_crash_report(void *context, const rc3ds_request *request)
 {
     const rc3ds_probe *probe = context;
@@ -198,6 +237,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[6] = (rc3ds_route){RC3DS_TYPE_CRASH_REPORT, handle_crash_report, probe};
     probe->routes[7] = (rc3ds_route){RC3DS_TYPE_METRICS_READ, handle_metrics_read, probe};
     probe->routes[8] = (rc3ds_route){RC3DS_TYPE_MEMORY_STATUS, handle_memory_status, probe};
+    probe->routes[9] = (rc3ds_route){RC3DS_TYPE_STATE_READ, handle_state_read, probe};
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)

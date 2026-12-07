@@ -4,11 +4,14 @@
 #   include path/to/device/probe/probe.mk
 #
 # The library is built with the game, and the game relinks when it changes.
-# The game's source does not change.
+# The game's source does not change, unless it tells the probe more through
+# rc3ds_game.h, which this puts on the include path with RC3DS_PROBE defined.
 RC3DS_PROBE         := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 RC3DS_PROBE_LIBRARY := $(RC3DS_PROBE)/ctr/lib/librc3ds-probe.a
 
 LIBS    := $(RC3DS_PROBE_LIBRARY) $(LIBS)
+CFLAGS  += -DRC3DS_PROBE -I$(RC3DS_PROBE)/game
+CXXFLAGS += -DRC3DS_PROBE -I$(RC3DS_PROBE)/game
 LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleInit \
            -Wl,--wrap=hidScanInput,--wrap=hidKeysHeld,--wrap=hidKeysDown,--wrap=hidKeysUp \
            -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \

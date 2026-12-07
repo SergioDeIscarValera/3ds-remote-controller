@@ -1,6 +1,7 @@
-/* A game that links the probe and knows nothing about it: the probe arrives through
-   probe.mk in the Makefile. */
+/* A game that links the probe: the probe arrives through probe.mk in the Makefile,
+   and the game tells it a few values through rc3ds_game.h. */
 #include <3ds.h>
+#include <rc3ds_game.h>
 
 #include <assert.h>
 #include <stdio.h>
@@ -46,10 +47,26 @@ static void report_input(u32 frame)
            touch.py, circle.dx, circle.dy);
 }
 
+/* "title" until A is first pressed, then "playing". */
+static void play(s32 *a_presses, char *scene, size_t capacity)
+{
+    if (!(hidKeysDown() & KEY_A))
+        return;
+    (*a_presses)++;
+    snprintf(scene, capacity, "playing");
+}
+
 int main(void)
 {
     u32 frame = 0;
     bool busy = false;
+    s32 a_presses = 0;
+    char scene[8] = "title";
+
+    rc3ds_watch_u32("frames", &frame);
+    rc3ds_watch_i32("a_presses", &a_presses);
+    rc3ds_watch_bool("busy", &busy);
+    rc3ds_watch_text("scene", scene, sizeof scene);
 
     gfxInitDefault();
     consoleInit(GFX_TOP, NULL);
@@ -60,6 +77,7 @@ int main(void)
         report_input(frame);
         crash_on_request(frame);
         spend_cpu(&busy);
+        play(&a_presses, scene, sizeof scene);
         if (hidKeysDown() & KEY_START)
             break;
         if (++frame % FRAMES_PER_SECOND == 0)
