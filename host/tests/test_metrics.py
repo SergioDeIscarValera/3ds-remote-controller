@@ -16,7 +16,11 @@ def test_nothing_has_no_spread() -> None:
 
 
 def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
-    frames = [FrameSample(REFRESH_US, 100), FrameSample(LATE_US, 100), FrameSample(LATE_US + 1, 9)]
+    frames = [
+        FrameSample(REFRESH_US, 100, 0),
+        FrameSample(LATE_US, 100, 0),
+        FrameSample(LATE_US + 1, 9, 0),
+    ]
 
     summary = summarize(40, frames)
 
@@ -27,7 +31,7 @@ def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
 
 
 def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
-    frames = [FrameSample(length, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
+    frames = [FrameSample(length, 0, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
 
     summary = summarize(100, frames)
 
@@ -35,7 +39,7 @@ def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
 
 
 def test_the_description_names_counts_percentiles_and_the_longest_frames() -> None:
-    frames = [FrameSample(16_713, 230), FrameSample(23_080, 6_550)]
+    frames = [FrameSample(16_713, 230, 0), FrameSample(23_080, 6_550, 0)]
 
     lines = describe(summarize(7, frames)).splitlines()
 
@@ -53,4 +57,4 @@ def test_the_description_names_counts_percentiles_and_the_longest_frames() -> No
 
 
 def test_one_frame_is_said_in_the_singular() -> None:
-    assert describe(summarize(0, [FrameSample(1000, 10)])).startswith("1 frame over")
+    assert describe(summarize(0, [FrameSample(1000, 10, 0)])).startswith("1 frame over")
