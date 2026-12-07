@@ -12,6 +12,8 @@ import zlib
 from array import array
 from dataclasses import dataclass
 from functools import cache
+from itertools import accumulate
+from operator import add
 
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import PixelFormat
@@ -44,6 +46,17 @@ class Image:
 
 def pixel_size(pixel_format: PixelFormat) -> int:
     return _PIXEL_SIZES[pixel_format]
+
+
+def undo_difference(data: bytes, pixel_size: int) -> bytes:
+    """Undoes the lz4_delta filter: each byte had the same byte of the pixel before taken away."""
+    restored = bytearray(len(data))
+    low_byte = (0xFF).__and__
+    for channel in range(pixel_size):
+        restored[channel::pixel_size] = bytes(
+            map(low_byte, accumulate(data[channel::pixel_size], add))
+        )
+    return bytes(restored)
 
 
 def screen_image(data: bytes, pixel_format: PixelFormat, width: int, height: int) -> Image:
