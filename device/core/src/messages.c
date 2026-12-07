@@ -244,6 +244,34 @@ static const rc3ds_field INPUT_STATUS_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_INPUT_STATUS_RESPONSE_LAYOUT = {RC3DS_TYPE_INPUT_STATUS, 2, INPUT_STATUS_RESPONSE_FIELDS};
 
+const rc3ds_layout RC3DS_CRASH_REPORT_REQUEST_LAYOUT = {RC3DS_TYPE_CRASH_REPORT, 0, NULL};
+
+static const rc3ds_field CRASH_REPORT_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_crash_report_response, kind)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, fault_address)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, status)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r0)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r1)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r2)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r3)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r4)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r5)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r6)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r7)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r8)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r9)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r10)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r11)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, r12)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, sp)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, lr)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, pc)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_crash_report_response, cpsr)},
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_crash_report_response, message)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_crash_report_response, stack)},
+};
+const rc3ds_layout RC3DS_CRASH_REPORT_RESPONSE_LAYOUT = {RC3DS_TYPE_CRASH_REPORT, 22, CRASH_REPORT_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -296,4 +324,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_INPUT_PLAY_RESPONSE_LAYOUT,
     &RC3DS_INPUT_STATUS_REQUEST_LAYOUT,
     &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT,
+    &RC3DS_CRASH_REPORT_REQUEST_LAYOUT,
+    &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT,
 };
