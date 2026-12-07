@@ -12,7 +12,7 @@ from rc3ds import cli, connection, discovery
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.probe import Probe
-from rc3ds.protocol.messages import Role
+from rc3ds.protocol.messages import Role, ScreenshotEncoding
 
 GAME = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
@@ -189,9 +189,12 @@ def png_size(path: Path) -> tuple[int, int]:
     return width, height
 
 
-async def test_a_screenshot_shows_both_screens_upright(probe_port: int) -> None:
+@pytest.mark.parametrize("encoding", list(ScreenshotEncoding))
+async def test_a_screenshot_shows_both_screens_upright(
+    probe_port: int, encoding: ScreenshotEncoding
+) -> None:
     async with await Connection.open("127.0.0.1", probe_port) as connection:
-        shot = await Probe(connection).screenshot()
+        shot = await Probe(connection).screenshot(encoding)
 
     assert (shot.top.width, shot.top.height) == (400, 240)
     assert (shot.bottom.width, shot.bottom.height) == (320, 240)
@@ -226,3 +229,11 @@ def test_screenshot_refuses_the_agent(
 
     assert "not a game that links the probe" in capsys.readouterr().err
     assert not (tmp_path / "shot.png").exists()
+
+
+async def test_screenshots_in_a_row_each_show_the_screens(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        shots = [await probe.screenshot() for _ in range(3)]
+
+    assert all(shot.top.rgb == expected_top() for shot in shots)

@@ -191,7 +191,10 @@ static const rc3ds_field LOG_READ_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_LOG_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_LOG_READ, 3, LOG_READ_RESPONSE_FIELDS};
 
-const rc3ds_layout RC3DS_SCREENSHOT_REQUEST_LAYOUT = {RC3DS_TYPE_SCREENSHOT, 0, NULL};
+static const rc3ds_field SCREENSHOT_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_request, encoding)},
+};
+const rc3ds_layout RC3DS_SCREENSHOT_REQUEST_LAYOUT = {RC3DS_TYPE_SCREENSHOT, 1, SCREENSHOT_REQUEST_FIELDS};
 
 static const rc3ds_field SCREENSHOT_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, top_format)},
@@ -199,10 +202,11 @@ static const rc3ds_field SCREENSHOT_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, bottom_format)},
     {RC3DS_FIELD_U16, offsetof(rc3ds_screenshot_response, bottom_width)},
     {RC3DS_FIELD_U16, offsetof(rc3ds_screenshot_response, height)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, encoding)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_screenshot_response, size)},
     {RC3DS_FIELD_U8, offsetof(rc3ds_screenshot_response, between_frames)},
 };
-const rc3ds_layout RC3DS_SCREENSHOT_RESPONSE_LAYOUT = {RC3DS_TYPE_SCREENSHOT, 7, SCREENSHOT_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_SCREENSHOT_RESPONSE_LAYOUT = {RC3DS_TYPE_SCREENSHOT, 8, SCREENSHOT_RESPONSE_FIELDS};
 
 static const rc3ds_field SCREENSHOT_READ_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_screenshot_read_request, offset)},

@@ -2,26 +2,14 @@
 #define RC3DS_PROBE_H
 
 #include "rc3ds/log.h"
-#include "rc3ds/messages.h"
+#include "rc3ds/screen_encoder.h"
+#include "rc3ds/screens.h"
 #include "rc3ds/server.h"
 
 #include <stdatomic.h>
 #include <stdbool.h>
 
 #define RC3DS_PROBE_ROUTE_COUNT 4
-
-/* Both screens as the screenshot operation describes them. */
-typedef struct {
-    rc3ds_screenshot_response layout;
-    const uint8_t *pixels;
-} rc3ds_screenshot;
-
-typedef struct {
-    /* Returns zero, or the platform's own code when the screens could not be read.
-       The pixels stay unchanged until the next call. */
-    uint32_t (*capture)(void *context, rc3ds_screenshot *out);
-    void *context;
-} rc3ds_screen_source;
 
 typedef struct {
     rc3ds_log *log;
@@ -34,7 +22,9 @@ typedef struct {
     atomic_bool stop_requested;
     rc3ds_probe_config config;
     rc3ds_screenshot screenshot;
+    rc3ds_span served;
     bool has_screenshot;
+    rc3ds_screen_encoder encoder;
     uint8_t text[RC3DS_LOG_CAPACITY];
     rc3ds_route routes[RC3DS_PROBE_ROUTE_COUNT];
 } rc3ds_probe;
