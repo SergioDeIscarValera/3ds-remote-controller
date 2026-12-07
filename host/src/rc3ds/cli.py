@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import codecs
 import posixpath
 import sys
 import time
@@ -14,11 +15,18 @@ from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.probe import Probe
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.messages import DeviceInfoResponse, DirectoryEntry, EntryKind, Role
+from rc3ds.protocol.messages import (
+    DeviceInfoResponse,
+    DirectoryEntry,
+    EntryKind,
+    HelloResponse,
+    Role,
+)
 from rc3ds.target import TargetError
 
 HOST_VARIABLE = target.HOST_VARIABLE
 CLIENT_NAME = "rc3ds"
+LOG_POLL_SECONDS = 0.25
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
@@ -124,16 +132,42 @@ async def _launch(connection: Connection, arguments: argparse.Namespace) -> None
         await _wait_for(connection.peer_address, Role.PROBE, started, arguments.title)
 
 
-async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
+async def _require_probe(connection: Connection) -> HelloResponse:
     hello = await connection.hello(CLIENT_NAME)
     if hello.role is not Role.PROBE:
         raise TargetError("the console runs the agent, not a game that links the probe")
+    return hello
+
+
+async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
     started = time.monotonic()
     await Probe(connection).stop()
     print(f"stopped {hello.title_id:016X}", flush=True)
     if arguments.wait:
         await connection.close()
         await _wait_for(connection.peer_address, Role.AGENT, started)
+
+
+async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    probe = Probe(connection)
+    text = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    cursor = 0
+    try:
+        while True:
+            chunk = await probe.read_log(cursor)
+            if chunk.start > cursor:
+                print(f"rc3ds: {chunk.start - cursor} bytes of output were lost", file=sys.stderr)
+            sys.stdout.write(text.decode(chunk.text))
+            sys.stdout.flush()
+            cursor = chunk.next
+            if not chunk.text and not arguments.follow:
+                return
+            if not chunk.text:
+                await asyncio.sleep(LOG_POLL_SECONDS)
+    except ConnectionLostError:
+        print("rc3ds: the game ended", file=sys.stderr)
 
 
 async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
@@ -245,6 +279,12 @@ def _parser() -> argparse.ArgumentParser:
     delete.add_argument("title", type=_title_id, help="title id in hexadecimal")
     delete.set_defaults(run=_delete)
 
+    logs = commands.add_parser("logs", help="print the running game's stdout and stderr")
+    logs.add_argument(
+        "--follow", "-f", action="store_true", help="keep printing until the game ends"
+    )
+    logs.set_defaults(run=_logs)
+
     stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
     stop.add_argument(
         "--no-wait",
@@ -308,7 +348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         TargetError,
         OSError,
     ) as error:
-        print(f"rc3ds: {error or type(error).__name__}", file=sys.stderr)
+        print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)
         return 1
     return 0
 

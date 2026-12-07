@@ -130,7 +130,7 @@ async def test_a_silent_device_times_out_and_later_requests_still_work(
 
     port = await stub_device(answer_only_the_second_request)
     async with await Connection.open("127.0.0.1", port) as opened:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(TimeoutError, match=r"no reply to PingRequest within 0\.05 s"):
             await opened.request(PingRequest(token=1), PingResponse, timeout=0.05)
 
         assert (await opened.request(PingRequest(token=2), PingResponse)).token == 2

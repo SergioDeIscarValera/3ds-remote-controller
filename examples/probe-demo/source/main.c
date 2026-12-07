@@ -19,7 +19,7 @@ int main(void)
         if (hidKeysDown() & KEY_START)
             break;
         if (++frame % FRAMES_PER_SECOND == 0)
-            printf("\rsecond %lu", (unsigned long)(frame / FRAMES_PER_SECOND));
+            printf("second %lu\n", (unsigned long)(frame / FRAMES_PER_SECOND));
         gfxFlushBuffers();
         gfxSwapBuffers();
         gspWaitForVBlank();

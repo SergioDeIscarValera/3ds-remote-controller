@@ -386,3 +386,25 @@ class ProbeStopRequest(Message):
 class ProbeStopResponse(Message):
     TYPE: ClassVar[int] = 128
     FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LogReadRequest(Message):
+    TYPE: ClassVar[int] = 129
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("cursor", FieldType.U32),)
+
+    cursor: int
+
+
+@dataclass(frozen=True, slots=True)
+class LogReadResponse(Message):
+    TYPE: ClassVar[int] = 129
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("start", FieldType.U32),
+        Field("next", FieldType.U32),
+        Field("text", FieldType.REST),
+    )
+
+    start: int
+    next: int
+    text: bytes

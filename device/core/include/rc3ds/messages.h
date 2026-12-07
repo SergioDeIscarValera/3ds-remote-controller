@@ -28,6 +28,7 @@ enum {
     RC3DS_TYPE_PATH_DELETE = 70,
     RC3DS_TYPE_DIRECTORY_CREATE = 71,
     RC3DS_TYPE_PROBE_STOP = 128,
+    RC3DS_TYPE_LOG_READ = 129,
 };
 
 enum {
@@ -168,6 +169,16 @@ typedef struct {
     rc3ds_span path;
 } rc3ds_directory_create_request;
 
+typedef struct {
+    uint32_t cursor;
+} rc3ds_log_read_request;
+
+typedef struct {
+    uint32_t start;
+    uint32_t next;
+    rc3ds_span text;
+} rc3ds_log_read_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
@@ -208,8 +219,10 @@ extern const rc3ds_layout RC3DS_DIRECTORY_CREATE_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_PROBE_STOP_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PROBE_STOP_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_LOG_READ_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_LOG_READ_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 40
+#define RC3DS_LAYOUT_COUNT 42
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif
