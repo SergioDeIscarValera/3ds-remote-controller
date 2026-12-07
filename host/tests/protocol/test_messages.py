@@ -5,7 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from rc3ds.protocol import messages
-from rc3ds.protocol.codec import TEXT_MAX_LENGTH, Field, FieldType, Message
+from rc3ds.protocol.codec import TEXT_MAX_LENGTH, Field, FieldType, Message, Record
 from rc3ds.protocol.messages import DiscoverResponse, HelloResponse, Role
 
 MAX_BYTES_PER_CHARACTER = 4
@@ -23,9 +23,15 @@ MESSAGE_CLASSES = [
 ]
 
 
+def records_of(record: type[Record]) -> st.SearchStrategy[Record]:
+    return st.builds(record, **{field.name: values_for(field) for field in record.FIELDS})
+
+
 def values_for(field: Field) -> st.SearchStrategy[Any]:
     if field.enum is not None:
         return st.sampled_from(field.enum)
+    if field.record is not None:
+        return st.lists(records_of(field.record), max_size=4).map(tuple)
     if field.wire_type is FieldType.TEXT:
         return st.text(max_size=TEXT_MAX_LENGTH // MAX_BYTES_PER_CHARACTER)
     if field.wire_type is FieldType.REST:

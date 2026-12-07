@@ -4,7 +4,7 @@ from typing import ClassVar
 
 import pytest
 
-from rc3ds.protocol.codec import TEXT_MAX_LENGTH, Field, FieldType, Message
+from rc3ds.protocol.codec import TEXT_MAX_LENGTH, Field, FieldType, Message, Record
 from rc3ds.protocol.errors import MalformedPayloadError
 
 
@@ -145,3 +145,49 @@ def test_enum_fields_decode_to_the_enum() -> None:
 def test_rejects_a_value_outside_the_enum() -> None:
     with pytest.raises(MalformedPayloadError, match="not a Colour"):
         Painted.decode(b"\x09")
+
+
+@dataclass(frozen=True, slots=True)
+class Entry(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("size", FieldType.U32),
+        Field("name", FieldType.TEXT),
+    )
+
+    size: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Listing(Message):
+    TYPE: ClassVar[int] = 4
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("complete", FieldType.U8),
+        Field("entries", FieldType.REST, record=Entry),
+    )
+
+    complete: int
+    entries: tuple[Entry, ...]
+
+
+def test_records_follow_one_another_without_separators() -> None:
+    listing = Listing(complete=1, entries=(Entry(5, "a"), Entry(0x10203, "bc")))
+
+    assert listing.encode() == bytes.fromhex("01 05000000 0100 61 03020100 0200 6263")
+
+
+def test_a_record_sequence_round_trips() -> None:
+    listing = Listing(complete=0, entries=(Entry(1, "x.cia"), Entry(2, "é")))
+
+    assert Listing.decode(listing.encode()) == listing
+
+
+def test_an_empty_sequence_is_no_bytes() -> None:
+    assert Listing.decode(b"\x01") == Listing(complete=1, entries=())
+
+
+def test_a_record_cut_short_is_malformed() -> None:
+    cut = Listing(complete=1, entries=(Entry(1, "name"),)).encode()[:-1]
+
+    with pytest.raises(MalformedPayloadError):
+        Listing.decode(cut)

@@ -28,6 +28,7 @@ class Field:
     name: str
     wire_type: FieldType
     enum: type[IntEnum] | None = None
+    record: type[Record] | None = None
 
 
 class _Reader:
@@ -45,6 +46,10 @@ class _Reader:
 
     def take_rest(self) -> bytes:
         return self.take(len(self._payload) - self._position)
+
+    @property
+    def at_end(self) -> bool:
+        return self._position == len(self._payload)
 
     def expect_end(self) -> None:
         trailing = len(self._payload) - self._position
@@ -91,6 +96,8 @@ def _decode_scalar(field: Field, reader: _Reader) -> int:
 def _encode_field(field: Field, value: Any) -> bytes:
     if field.wire_type is FieldType.TEXT:
         return _encode_text(field.name, value)
+    if field.record is not None:
+        return b"".join(record.encode() for record in value)
     if field.wire_type is FieldType.REST:
         return bytes(value)
     return _encode_scalar(field, value)
@@ -99,23 +106,45 @@ def _encode_field(field: Field, value: Any) -> bytes:
 def _decode_field(field: Field, reader: _Reader) -> Any:
     if field.wire_type is FieldType.TEXT:
         return _decode_text(field.name, reader)
+    if field.record is not None:
+        return field.record.decode_sequence(reader.take_rest())
     if field.wire_type is FieldType.REST:
         return reader.take_rest()
     return _decode_scalar(field, reader)
 
 
-class Message:
+class Record:
+    """A fixed group of fields; messages are records, and so are the items of a sequence."""
+
     __slots__ = ()
 
-    TYPE: ClassVar[int]
     FIELDS: ClassVar[tuple[Field, ...]]
 
     def encode(self) -> bytes:
         return b"".join(_encode_field(field, getattr(self, field.name)) for field in self.FIELDS)
 
     @classmethod
+    def _read(cls, reader: _Reader) -> Self:
+        values = {field.name: _decode_field(field, reader) for field in cls.FIELDS}
+        return cast(Callable[..., Self], cls)(**values)
+
+    @classmethod
     def decode(cls, payload: bytes) -> Self:
         reader = _Reader(payload)
-        values = {field.name: _decode_field(field, reader) for field in cls.FIELDS}
+        record = cls._read(reader)
         reader.expect_end()
-        return cast(Callable[..., Self], cls)(**values)
+        return record
+
+    @classmethod
+    def decode_sequence(cls, data: bytes) -> tuple[Self, ...]:
+        reader = _Reader(data)
+        records: list[Self] = []
+        while not reader.at_end:
+            records.append(cls._read(reader))
+        return tuple(records)
+
+
+class Message(Record):
+    __slots__ = ()
+
+    TYPE: ClassVar[int]
