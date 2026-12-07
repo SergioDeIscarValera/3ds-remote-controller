@@ -5,6 +5,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Where the agent keeps the console's id and the pairings, and the probe reads them. */
+#define RC3DS_PAIRING_DIRECTORY "/3ds/rc3ds"
+#define RC3DS_PAIRINGS_PATH RC3DS_PAIRING_DIRECTORY "/pairings"
+#define RC3DS_CONSOLE_ID_PATH RC3DS_PAIRING_DIRECTORY "/console.id"
+#define RC3DS_CONSOLE_ID_SIZE 16
+
 #define RC3DS_PAIRING_ID_SIZE 16
 #define RC3DS_PAIRING_KEY_SIZE 32
 #define RC3DS_PAIRING_HOST_CAPACITY 32

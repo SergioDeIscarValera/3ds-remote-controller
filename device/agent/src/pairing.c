@@ -216,14 +216,28 @@ static size_t read_file(const rc3ds_file_system *files, const char *path, uint8_
     return read;
 }
 
-static rc3ds_platform_result console_id(const rc3ds_pairing_service *service,
-                                        uint8_t id[RC3DS_CONSOLE_ID_SIZE])
+static rc3ds_platform_result load_console_id(rc3ds_pairing_service *service)
 {
-    if (read_file(service->files, RC3DS_CONSOLE_ID_PATH, id, RC3DS_CONSOLE_ID_SIZE) ==
-        RC3DS_CONSOLE_ID_SIZE)
+    if (service->has_console_id)
         return RC3DS_PLATFORM_OK;
-    service->platform->random(service->platform->context, id, RC3DS_CONSOLE_ID_SIZE);
-    return write_file(service->files, RC3DS_CONSOLE_ID_PATH, id, RC3DS_CONSOLE_ID_SIZE);
+    if (read_file(service->files, RC3DS_CONSOLE_ID_PATH, service->console_id,
+                  RC3DS_CONSOLE_ID_SIZE) != RC3DS_CONSOLE_ID_SIZE) {
+        service->platform->random(service->platform->context, service->console_id,
+                                  RC3DS_CONSOLE_ID_SIZE);
+        rc3ds_platform_result result = write_file(service->files, RC3DS_CONSOLE_ID_PATH,
+                                                  service->console_id, RC3DS_CONSOLE_ID_SIZE);
+        if (result != RC3DS_PLATFORM_OK)
+            return result;
+    }
+    service->has_console_id = true;
+    return RC3DS_PLATFORM_OK;
+}
+
+rc3ds_span rc3ds_pairing_console_id(rc3ds_pairing_service *service)
+{
+    if (load_console_id(service) != RC3DS_PLATFORM_OK)
+        return (rc3ds_span){NULL, 0};
+    return (rc3ds_span){service->console_id, RC3DS_CONSOLE_ID_SIZE};
 }
 
 static rc3ds_platform_result keep_pairing(const rc3ds_pairing_service *service)
@@ -240,9 +254,8 @@ static rc3ds_platform_result keep_pairing(const rc3ds_pairing_service *service)
     return result;
 }
 
-static void reply_to_finish(const rc3ds_pairing_service *service, bool accepted)
+static void reply_to_finish(rc3ds_pairing_service *service, bool accepted)
 {
-    uint8_t id[RC3DS_CONSOLE_ID_SIZE];
     rc3ds_request request = {
         .server = service->server,
         .type = RC3DS_TYPE_PAIR_FINISH,
@@ -253,14 +266,16 @@ static void reply_to_finish(const rc3ds_pairing_service *service, bool accepted)
                            "the person at the console declined");
         return;
     }
-    rc3ds_platform_result result = console_id(service, id);
+    rc3ds_platform_result result = load_console_id(service);
     if (result == RC3DS_PLATFORM_OK)
         result = keep_pairing(service);
     if (result != RC3DS_PLATFORM_OK) {
         rc3ds_request_fail_platform(&request, result, "could not keep the pairing");
         return;
     }
-    rc3ds_pair_finish_response response = {.console_id = {id, RC3DS_CONSOLE_ID_SIZE}};
+    rc3ds_pair_finish_response response = {
+        .console_id = {service->console_id, RC3DS_CONSOLE_ID_SIZE},
+    };
     rc3ds_request_reply(&request, &RC3DS_PAIR_FINISH_RESPONSE_LAYOUT, &response);
 }
 
@@ -284,6 +299,33 @@ void rc3ds_pairing_tick(rc3ds_pairing_service *service)
 void rc3ds_pairing_connection_closed(rc3ds_pairing_service *service)
 {
     forget_exchange(service);
+}
+
+static bool find_key(void *context, const uint8_t id[RC3DS_PAIRING_ID_SIZE],
+                     uint8_t key[RC3DS_PAIRING_KEY_SIZE])
+{
+    const rc3ds_pairing_service *service = context;
+    static uint8_t file[RC3DS_PAIRINGS_FILE_CAPACITY];
+    static rc3ds_pairings pairings;
+    size_t size = read_file(service->files, RC3DS_PAIRINGS_PATH, file, sizeof file);
+    rc3ds_pairings_decode(file, size, &pairings);
+    const rc3ds_pairing *found = rc3ds_pairings_find(&pairings, id);
+    if (found != NULL)
+        memcpy(key, found->key, RC3DS_PAIRING_KEY_SIZE);
+    crypto_wipe(file, sizeof file);
+    crypto_wipe(&pairings, sizeof pairings);
+    return found != NULL;
+}
+
+static void random_bytes(void *context, uint8_t *out, size_t size)
+{
+    const rc3ds_platform *platform = ((const rc3ds_pairing_service *)context)->platform;
+    platform->random(platform->context, out, size);
+}
+
+rc3ds_security rc3ds_pairing_security(rc3ds_pairing_service *service)
+{
+    return (rc3ds_security){service, find_key, random_bytes};
 }
 
 rc3ds_platform_result rc3ds_pairing_forget_all(const rc3ds_pairing_service *service)

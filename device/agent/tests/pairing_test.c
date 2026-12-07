@@ -362,12 +362,14 @@ static void a_second_pairing_keeps_the_console_id_and_the_first_host(void)
     rc3ds_pairings kept;
     rc3ds_pair_finish_response answer = {0};
     start(&test);
+    fake_file *id_file = &test.fake.files[0];
+    snprintf(id_file->path, sizeof id_file->path, "%s", RC3DS_CONSOLE_ID_PATH);
+    memset(id_file->data, 0xAB, RC3DS_CONSOLE_ID_SIZE);
+    id_file->size = RC3DS_CONSOLE_ID_SIZE;
     begin(&test);
     finish(&test);
     rc3ds_pairing_answer(&test.service, true);
     next_reply(&test);
-    fake_file *id_file = find_file(&test.fake, RC3DS_CONSOLE_ID_PATH);
-    memset(id_file->data, 0xAB, RC3DS_CONSOLE_ID_SIZE);
     fake_file *file = find_file(&test.fake, RC3DS_PAIRINGS_PATH);
     rc3ds_pairings_decode(file->data, file->size, &kept);
     kept.entries[0].id[0] ^= 1;
@@ -384,6 +386,49 @@ static void a_second_pairing_keeps_the_console_id_and_the_first_host(void)
     CHECK(rc3ds_pairings_decode(file->data, file->size, &kept));
     CHECK(kept.count == 2);
     CHECK(equals_hex(kept.entries[1].id, ID));
+}
+
+static void the_console_id_is_made_once_and_kept(void)
+{
+    fixture test;
+    start(&test);
+
+    rc3ds_span first = rc3ds_pairing_console_id(&test.service);
+    const fake_file *id_file = find_file(&test.fake, RC3DS_CONSOLE_ID_PATH);
+    CHECK(first.length == RC3DS_CONSOLE_ID_SIZE);
+    CHECK(id_file != NULL && memcmp(id_file->data, first.data, RC3DS_CONSOLE_ID_SIZE) == 0);
+    CHECK(rc3ds_pairing_console_id(&test.service).data == first.data);
+    uint8_t announced[RC3DS_CONSOLE_ID_SIZE];
+    memcpy(announced, first.data, sizeof announced);
+    memset(find_file(&test.fake, RC3DS_CONSOLE_ID_PATH)->data, 0xEE, RC3DS_CONSOLE_ID_SIZE);
+    CHECK(memcmp(rc3ds_pairing_console_id(&test.service).data, announced, sizeof announced) == 0);
+
+    test.fake.finish_result = STORAGE_FAILURE;
+    rc3ds_pairing_init(&test.service, &test.platform, &test.files);
+    memset(&test.fake.files, 0, sizeof test.fake.files);
+    CHECK(rc3ds_pairing_console_id(&test.service).length == 0);
+}
+
+static void the_security_finds_the_keys_of_kept_pairings(void)
+{
+    fixture test;
+    uint8_t id[RC3DS_PAIRING_ID_SIZE], key[RC3DS_PAIRING_KEY_SIZE];
+    start(&test);
+    rc3ds_security security = rc3ds_pairing_security(&test.service);
+    from_hex(ID, id, sizeof id);
+    CHECK(!security.find_key(security.context, id, key));
+
+    begin(&test);
+    finish(&test);
+    rc3ds_pairing_answer(&test.service, true);
+
+    CHECK(security.find_key(security.context, id, key));
+    CHECK(equals_hex(key, KEY));
+    id[0] ^= 1;
+    CHECK(!security.find_key(security.context, id, key));
+    uint8_t nonce[4] = {0};
+    security.random(security.context, nonce, sizeof nonce);
+    CHECK(memcmp(nonce, "\1\2\3\4", 4) == 0);
 }
 
 static void declining_keeps_nothing(void)
@@ -571,6 +616,8 @@ int main(void)
     RUN(finish_waits_for_the_person_and_shows_the_code);
     RUN(accepting_keeps_the_pairing_and_replies_with_the_console_id);
     RUN(a_second_pairing_keeps_the_console_id_and_the_first_host);
+    RUN(the_console_id_is_made_once_and_kept);
+    RUN(the_security_finds_the_keys_of_kept_pairings);
     RUN(declining_keeps_nothing);
     RUN(nobody_answering_for_a_minute_declines);
     RUN(a_key_that_does_not_match_the_commitment_is_refused);
