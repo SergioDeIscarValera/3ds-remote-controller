@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import get_args
 
-from rc3ds import bootstrap, cia, crash, discovery, screens, symbols, target
+from rc3ds import bootstrap, cia, crash, discovery, metrics, screens, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -30,6 +30,8 @@ from rc3ds.target import TargetError
 HOST_VARIABLE = target.HOST_VARIABLE
 CLIENT_NAME = "rc3ds"
 LOG_POLL_SECONDS = 0.25
+METRICS_MAX_SECONDS = 15.0
+_BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
@@ -195,6 +197,22 @@ async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> 
     await _save_screenshot(Probe(connection), arguments.file, arguments.screen)
 
 
+async def _metrics(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    probe = Probe(connection)
+    cursor = 0
+    if arguments.seconds is not None:
+        cursor = (await probe.read_metrics(cursor=_BEYOND_THE_LAST)).next
+        await asyncio.sleep(arguments.seconds)
+    timed = await probe.read_metrics(cursor)
+    if arguments.seconds is not None and timed.start > cursor:
+        print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
+    if not timed.frames:
+        print("no frames timed yet: the game has not called aptMainLoop twice")
+        return
+    print(metrics.describe(metrics.summarize(timed.start, timed.frames)))
+
+
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
     elf = None if arguments.elf is None else symbols.Elf.read(arguments.elf)
     await _require_probe(connection)
@@ -207,6 +225,19 @@ async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
         path = elf.path
         found = crash.symbolicate(report, elf, lambda addresses: symbols.locate(path, addresses))
     print(crash.describe(report, found))
+
+
+def _seconds(text: str) -> float:
+    try:
+        seconds = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds") from None
+    if not 0 < seconds <= METRICS_MAX_SECONDS:
+        raise argparse.ArgumentTypeError(
+            f"seconds must be over 0 and at most {METRICS_MAX_SECONDS:g}, "
+            "what the game keeps at 60 fps"
+        )
+    return seconds
 
 
 def _input_step(text: str) -> InputStep:
@@ -382,6 +413,23 @@ def _parser() -> argparse.ArgumentParser:
         "--screenshot", type=Path, metavar="FILE", help="save both screens once the steps played"
     )
     play.set_defaults(run=_input)
+
+    timed = commands.add_parser(
+        "metrics",
+        help="summarise how long the running game's frames take",
+        description=(
+            "Frame time is the time between two calls to aptMainLoop; CPU time is the part "
+            "the main thread did not spend waiting for the GPU, the display or the system. "
+            "The game keeps its last 1024 frames, about 17 s at 60 fps."
+        ),
+    )
+    timed.add_argument(
+        "--seconds",
+        type=_seconds,
+        metavar="N",
+        help=f"time the next N seconds, up to {METRICS_MAX_SECONDS:g}, instead of the frames kept",
+    )
+    timed.set_defaults(run=_metrics)
 
     crashed = commands.add_parser(
         "crash",
