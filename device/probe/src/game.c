@@ -21,8 +21,9 @@ static void watch(const char *name, uint8_t kind, const void *source, size_t tex
     case RC3DS_STATE_WATCHED:
         return;
     case RC3DS_STATE_INVALID:
-        fprintf(stderr, "rc3ds: cannot watch \"%s\": a name is 1 to %u letters, digits, '_', '.' "
-                        "or '-', and the value must exist\n",
+        fprintf(stderr,
+                "rc3ds: cannot watch \"%s\": a name is 1 to %u letters, digits, '_', '.' "
+                "or '-', and the value must exist\n",
                 name == NULL ? "" : name, RC3DS_STATE_NAME_MAX);
         return;
     case RC3DS_STATE_FULL:

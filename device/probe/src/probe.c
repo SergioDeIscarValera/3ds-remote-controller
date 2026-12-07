@@ -175,7 +175,8 @@ static void handle_memory_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT, &memory);
 }
 
-_Static_assert(RC3DS_STATE_VALUES * (2u + RC3DS_STATE_NAME_MAX + 1u + 4u + 2u + RC3DS_STATE_TEXT_MAX) <=
+_Static_assert(RC3DS_STATE_VALUES *
+                       (2u + RC3DS_STATE_NAME_MAX + 1u + 4u + 2u + RC3DS_STATE_TEXT_MAX) <=
                    RC3DS_LOG_CAPACITY,
                "every watched value fits in one reply");
 

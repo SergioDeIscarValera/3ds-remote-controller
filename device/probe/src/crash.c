@@ -25,9 +25,9 @@ static uint32_t copy_printable(uint8_t *out, const char *message)
     return length;
 }
 
-bool rc3ds_crash_record(rc3ds_crash *crash, uint8_t kind, uint32_t fault_address,
-                        uint32_t status, const rc3ds_registers *registers, const char *message,
-                        const uint8_t *stack, size_t stack_size)
+bool rc3ds_crash_record(rc3ds_crash *crash, uint8_t kind, uint32_t fault_address, uint32_t status,
+                        const rc3ds_registers *registers, const char *message, const uint8_t *stack,
+                        size_t stack_size)
 {
     if (atomic_flag_test_and_set(&crash->claimed))
         return false;

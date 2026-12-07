@@ -159,7 +159,9 @@ static void text_is_kept_as_valid_utf8(void)
 
     copy_text_of("caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x8E\xAE", 32);
     CHECK(text_is(0, "caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x8E\xAE"));
-    copy_text_of("a\xFF" "b", 32);
+    copy_text_of("a\xFF"
+                 "b",
+                 32);
     CHECK(text_is(0, "a?b"));
     copy_text_of("\xC0\xAF \xED\xA0\x80 \xF4\x90\x80\x80", 32);
     CHECK(text_is(0, "?? ??? ????"));

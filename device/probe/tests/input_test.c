@@ -163,8 +163,8 @@ static void a_touch_step_moves_the_touch_and_others_keep_the_real_one(void)
     lock_count locks;
     start(&input, &locks);
     memset(&steps, 0, sizeof steps);
-    add(&steps, (rc3ds_input_step){.keys = RC3DS_KEY_TOUCH, .touch_x = 160, .touch_y = 120,
-                                   .frames = 1});
+    add(&steps,
+        (rc3ds_input_step){.keys = RC3DS_KEY_TOUCH, .touch_x = 160, .touch_y = 120, .frames = 1});
     add(&steps, (rc3ds_input_step){.keys = KEY_A, .touch_x = 99, .touch_y = 99, .frames = 1});
     play(&input, &steps);
 

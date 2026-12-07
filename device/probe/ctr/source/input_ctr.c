@@ -6,7 +6,8 @@ _Static_assert(RC3DS_KEY_TOUCH == KEY_TOUCH, "the merge reads libctru's touch bi
 _Static_assert(RC3DS_KEY_CPAD_RIGHT == KEY_CPAD_RIGHT, "the merge sets libctru's circle pad bits");
 _Static_assert(RC3DS_KEY_CPAD_LEFT == KEY_CPAD_LEFT, "the merge sets libctru's circle pad bits");
 _Static_assert(RC3DS_KEY_CPAD_UP == KEY_CPAD_UP, "the merge sets libctru's circle pad bits");
-_Static_assert(RC3DS_KEY_CPAD_DOWN == (u32)KEY_CPAD_DOWN, "the merge sets libctru's circle pad bits");
+_Static_assert(RC3DS_KEY_CPAD_DOWN == (u32)KEY_CPAD_DOWN,
+               "the merge sets libctru's circle pad bits");
 
 void __real_hidScanInput(void);
 u32 __real_hidKeysHeld(void);
