@@ -622,3 +622,34 @@ async def test_the_values_follow_the_game(probe_port: int) -> None:
     assert after.values["a_presses"] == 2
     assert after.values["busy"] is True
     assert after.values["scene"] == "playing"
+
+
+def test_state_prints_the_values_asked_for(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    time.sleep(0.1)
+
+    assert run(probe_port, "state", "scene", "speed") == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"frame \d+", lines[0])
+    assert lines[1:] == ['scene = "title"', "speed = 1.5"]
+
+
+def test_state_refuses_a_value_the_game_does_not_watch(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    time.sleep(0.1)
+
+    assert run(probe_port, "state", "level") == 1
+
+    assert capsys.readouterr().err == (
+        "rc3ds: the game does not watch a value named level; "
+        "it watches frames, a_presses, busy, speed, scene\n"
+    )
+
+
+def test_state_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(simulator_port, "state") == 1
+
+    assert "not a game that links the probe" in capsys.readouterr().err
