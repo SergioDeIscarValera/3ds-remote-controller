@@ -10,12 +10,18 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, discovery
+from rc3ds import cli, connection, crash, discovery
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
 from rc3ds.probe import InputStalledError, Probe
-from rc3ds.protocol.messages import InputStatusResponse, Role, ScreenshotEncoding
+from rc3ds.protocol.messages import (
+    CrashKind,
+    CrashReportResponse,
+    InputStatusResponse,
+    Role,
+    ScreenshotEncoding,
+)
 
 GAME = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
@@ -324,5 +330,75 @@ def test_input_can_end_with_a_screenshot(probe_port: int, tmp_path: Path) -> Non
 
 def test_input_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(simulator_port, "input", "a") == 1
+
+    assert "not a game that links the probe" in capsys.readouterr().err
+
+
+async def crash_the_game(port: int, button: str) -> CrashReportResponse | None:
+    async with await Connection.open("127.0.0.1", port) as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps([button]))
+        await probe.wait_for_input()
+        return await probe.crash_report()
+
+
+async def test_a_game_that_has_not_crashed_reports_nothing(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        assert await Probe(connection).crash_report() is None
+
+
+async def test_a_crash_reports_where_it_happened_and_the_stack(probe_port: int) -> None:
+    report = await crash_the_game(probe_port, "select")
+
+    assert report is not None
+    assert report.kind is CrashKind.DATA_ABORT
+    assert (report.fault_address, report.status) == (0, 0x805)
+    assert (report.pc, report.lr, report.sp) == (0x001002C8, 0x001001A4, 0x0FFFFF00)
+    assert crash.general_registers(report)[:3] == (0, 0x11111111, 0x22222222)
+    assert crash.stack_words(report)[:4] == (0, 1, 2, 0x00100300)
+    assert report.message == ""
+
+
+async def test_a_failed_assertion_reports_its_message(probe_port: int) -> None:
+    report = await crash_the_game(probe_port, "y")
+
+    assert report is not None
+    assert report.kind is CrashKind.ASSERTION
+    assert report.message == 'assertion "tick < 3" failed: file "probe_main.c", line 1'
+
+
+async def test_a_crashed_game_can_still_be_stopped(
+    probe_port: int, probe_process: subprocess.Popen[str], simulator_state: Path
+) -> None:
+    await crash_the_game(probe_port, "select")
+
+    assert await asyncio.to_thread(run, probe_port, "stop", "--no-wait") == 0
+    assert await asyncio.to_thread(probe_process.wait, 5) == 0
+    assert (simulator_state / "events.log").read_text() == "stop\n"
+
+
+def test_crash_says_when_the_game_has_not_crashed(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "crash") == 0
+
+    assert capsys.readouterr().out == "the game has not crashed\n"
+
+
+async def test_crash_prints_the_report(probe_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    await crash_the_game(probe_port, "select")
+
+    assert await asyncio.to_thread(run, probe_port, "crash") == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == [
+        "data abort: the CPU read or wrote an address it cannot reach",
+        "fault address 0x00000000, status 0x805",
+    ]
+    assert "0x0fffff00  00000000 00000001 00000002 00100300" in lines
+
+
+def test_crash_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(simulator_port, "crash") == 1
 
     assert "not a game that links the probe" in capsys.readouterr().err
