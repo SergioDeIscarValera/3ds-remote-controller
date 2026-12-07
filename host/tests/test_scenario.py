@@ -22,6 +22,7 @@ from rc3ds.scenario import (
     Until,
     Wait,
     load,
+    load_all,
     parse,
 )
 
@@ -233,3 +234,30 @@ def test_a_golden_image_is_found_beside_the_scenario() -> None:
     assert isinstance(step, Screenshot)
     assert step.expectation.golden == Path("/x/scenarios/../goldens/a.png")
     assert golden.side_files(step.expectation.golden)[0].name == "a.actual.png"
+
+
+def test_a_directory_gives_every_scenario_under_it_in_name_order(tmp_path: Path) -> None:
+    for name in ("b.toml", "a.toml", "deeper/c.toml", "notes.txt"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(one_step("pause = true"))
+    single = tmp_path / "deeper" / "c.toml"
+
+    scenarios = load_all([tmp_path, single])
+
+    assert [scenario.path.relative_to(tmp_path) for scenario in scenarios] == [
+        Path("a.toml"),
+        Path("b.toml"),
+        Path("deeper/c.toml"),
+        Path("deeper/c.toml"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "complaint"),
+    [("nowhere.toml", "no such file or directory"), ("empty", "holds no .toml scenario")],
+)
+def test_paths_without_scenarios_are_refused(tmp_path: Path, name: str, complaint: str) -> None:
+    (tmp_path / "empty").mkdir()
+
+    with pytest.raises(ScenarioError, match=f"{name}: {complaint}"):
+        load_all([tmp_path / name])
