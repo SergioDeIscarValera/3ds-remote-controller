@@ -22,6 +22,10 @@ rc3ds does the console's part. A small app on the 3DS takes orders over Wi-Fi: i
 
 You get all of it as a command line, `rc3ds`, and as an MCP server, `rc3ds-mcp`. Claude Code, or any other agent, builds, deploys and tests a 3DS game the way you would, on the real hardware.
 
+https://github.com/user-attachments/assets/b38d7201-8f5d-47eb-bd4f-d3b7d72ae726
+
+<p align="center"><sub>Music: <a href="https://commons.wikimedia.org/w/index.php?curid=153668876">"Outlaws (Vintage Surf Rock, Tarantino Style)"</a> by MokkaMusic, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</sub></p>
+
 ## What you get
 
 - **Deploys with nobody at the console.** An install overwrites the old build in place: 4.5 to 7.2 s for a small game. FBI and a QR code are needed once, for the agent itself; after that the agent updates itself.
