@@ -22,7 +22,7 @@ from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
-from rc3ds.probe import InputStalledError, Probe, Screen
+from rc3ds.probe import HELD_INPUT, InputStalledError, Probe, Screen
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.target import TargetError
@@ -568,6 +568,9 @@ async def play_input(
         await probe.play_input(parsed)
         if not wait and not screenshot:
             return [TextContent(type="text", text=f"playing {describe_steps(parsed)}")]
+        if not await probe.runs_freely():
+            queued = f"queued {describe_steps(parsed)}: {HELD_INPUT}"
+            return [TextContent(type="text", text=queued)]
         await probe.wait_for_input()
         played = f"played {describe_steps(parsed)}, in {time.monotonic() - started:.2f} s"
         result: list[TextContent | Image] = [TextContent(type="text", text=played)]

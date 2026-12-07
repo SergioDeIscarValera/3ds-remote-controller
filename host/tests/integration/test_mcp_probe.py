@@ -8,6 +8,7 @@ import pytest
 from mcp.types import CallToolResult, ImageContent
 
 from rc3ds import symbols
+from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import LogReadResponse, MetricsReadResponse, Role
@@ -348,3 +349,17 @@ async def test_game_metrics_without_frames_has_no_times(
     assert plain.structured_content["frame"] is None
     assert with_budget.is_error
     assert "no frames were timed" in text(with_budget)
+
+
+async def test_play_input_to_a_paused_game_is_queued(game: str, probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        await Probe(connection).pause()
+
+    result = await call("play_input", {"steps": ["a"], "screenshot": True, "host": game})
+
+    assert not result.is_error, text(result)
+    assert (
+        text(result)
+        == "queued 1 step, 1 frame: the game is paused, so they play on the frames it steps"
+    )
+    assert images(result) == []
