@@ -16,6 +16,7 @@ from rc3ds import (
     crash,
     discovery,
     golden,
+    junit,
     metrics,
     runner,
     scenario,
@@ -351,6 +352,8 @@ async def _test(arguments: argparse.Namespace) -> None:
         results.append(result)
     seconds = time.monotonic() - started
     print(runner.summarize(results, seconds), flush=True)
+    if arguments.junit is not None:
+        junit.write(arguments.junit, results, seconds)
     failed = sum(not result.passed for result in results)
     if failed:
         raise ScenariosFailedError(f"{failed} of {len(results)} scenarios failed")
@@ -688,6 +691,9 @@ def _parser() -> argparse.ArgumentParser:
         default=Path("rc3ds-results"),
         metavar="DIR",
         help="where a failed scenario leaves its screenshot; rc3ds-results by default",
+    )
+    test.add_argument(
+        "--junit", type=Path, metavar="FILE", help="also write the results as JUnit XML, for CI"
     )
     test.set_defaults(run=None)
 

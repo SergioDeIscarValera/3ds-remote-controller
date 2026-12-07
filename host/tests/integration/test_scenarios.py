@@ -1,5 +1,6 @@
 import socket
 import subprocess
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import pytest
@@ -302,6 +303,8 @@ def test_rc3ds_test_runs_a_directory_and_fails_when_one_scenario_does(
     scenario(folder, 'name = "too fast"\n[[steps]]\nexpect = "speed > 2"\n', "b-fails")
     results = tmp_path / "out"
 
+    report = results / "junit.xml"
+
     code = cli.main(
         [
             "--host",
@@ -310,6 +313,8 @@ def test_rc3ds_test_runs_a_directory_and_fails_when_one_scenario_does(
             str(folder),
             "--artifacts",
             str(results),
+            "--junit",
+            str(report),
         ]
     )
 
@@ -323,6 +328,9 @@ def test_rc3ds_test_runs_a_directory_and_fails_when_one_scenario_does(
     assert "      last output:" in lines
     assert lines[-1].startswith("2 scenarios: 1 passed, 1 failed in ")
     assert output.err == "rc3ds: 1 of 2 scenarios failed\n"
+    suite = ElementTree.parse(report).getroot()
+    assert (suite.get("tests"), suite.get("failures")) == ("2", "1")
+    assert [case.get("name") for case in suite.iter("testcase")] == ["a-holds", "too fast"]
 
 
 def test_rc3ds_test_passes_when_every_scenario_does(
