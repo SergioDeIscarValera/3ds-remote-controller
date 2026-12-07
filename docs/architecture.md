@@ -94,7 +94,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
-- Pairing: without it, anyone on the LAN could install software on the console. See [Release](#release).
+- Pairing and sealed sessions: the console serves only a host it was paired with, and every frame after `hello` is sealed. See [Sessions](#sessions).
 
 ## Launch and return
 
@@ -208,7 +208,7 @@ Both sides derive the pairing key as the BLAKE2b hash, keyed with the X25519 sha
 | Agent | `sdmc:/3ds/rc3ds/console.id`: 16 random bytes made on first start. `sdmc:/3ds/rc3ds/pairings`: up to 16 records of pairing id, key and host name; a seventeenth pairing replaces the oldest |
 | Host | `$XDG_CONFIG_HOME/rc3ds/pairings.json`, mode 0600: per console id, the pairing id, key, console name and date |
 
-`rc3ds pair` runs the exchange; `rc3ds unpair` drops the host's record. Holding L and R, then START, for 2 s on the agent's screen deletes `pairings`. The simulator answers as `RC3DS_SIMULATOR_PAIRING` says: `accept`, the default, `decline` or `wait`. Sessions, in the next pull request, use the pairing id and key.
+`rc3ds pair` runs the exchange; `rc3ds unpair` drops the host's record. Holding L and R, then START, for 2 s on the agent's screen deletes `pairings`. The simulator answers as `RC3DS_SIMULATOR_PAIRING` says: `accept`, the default, `decline` or `wait`.
 
 ### Sessions
 
@@ -227,9 +227,9 @@ Every value below is a BLAKE2b hash keyed with the pairing key, of a label, the 
 
 A sealed frame keeps its 16-byte header in clear and authenticates it as associated data. Its payload is the message sealed with ChaCha20-Poly1305 followed by the 16-byte tag, and the header's payload length counts both, so a frame may carry up to 65,552 bytes. The nonce is four zero bytes, then the frame's sequence number in that direction as 8 little-endian bytes, starting at 0. A frame that does not open closes the connection, without a reply. Fresh nonces on both sides make the keys new for every session, so a sequence number never repeats under one key.
 
-Before a session, the agent and the probe answer `hello`, `pair_begin`, `pair_finish`, `session_begin` and `session_proof`, and refuse anything else with `not_paired`. Discovery stays plain. The host never sends anything else without a session: `rc3ds pair` is its only plain command.
+Before a session, the agent and the probe answer `hello`, `pair_begin`, `pair_finish`, `session_begin` and `session_proof`, and refuse anything else with `not_paired`. Discovery stays plain. The host never sends anything else without a session: `rc3ds pair` is its only plain command. An endpoint given no way to find keys or make nonces does not open, so no title serves in clear.
 
-The probe reads `console.id` when the game starts and `pairings` at each `session_begin`, so a host paired after the game started is accepted. It takes its nonces from `PS_GenerateRandomBytes`, which it starts itself.
+The probe reads `console.id` when the game starts and `pairings` at each `session_begin`, so a host paired after the game started is accepted. It takes its nonces from `PS_GenerateRandomBytes`, which it starts itself; when `ps:ps` cannot be started, the game runs without the probe's port.
 
 The risk was the cost of sealing every frame on the console's ARM11. Measured in the first pull request, ChaCha20-Poly1305 runs at 6 MB/s there: the largest compressed screenshot, 190 KB, takes 32 ms, at most 7% of its round trip. Every frame is sealed. The figures are in [research](research.md#sealing-cost).
 
