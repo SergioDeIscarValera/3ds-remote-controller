@@ -1,14 +1,12 @@
 #include "ctr_platform.h"
 
+#include "rc3ds/ctr_console.h"
 #include "rc3ds/launch.h"
 
 #include <string.h>
 
 #define LUMA_VERSION_INFO_TYPE 0x10000
 #define DELIVER_ARGUMENT_SIZE 0x300
-#define USER_NAME_BLOCK 0x000A0000
-#define USER_NAME_BLOCK_SIZE 0x1C
-#define USER_NAME_UNITS 10
 
 static u8 deliver_buffer[DELIVER_ARGUMENT_SIZE];
 
@@ -30,27 +28,6 @@ void ctr_platform_stop(void)
     ptmuExit();
     amExit();
     cfguExit();
-}
-
-u64 ctr_own_title_id(void)
-{
-    u64 title_id = 0;
-    APT_GetProgramID(&title_id);
-    return title_id;
-}
-
-size_t ctr_console_name(uint8_t *out, size_t capacity)
-{
-    u16 block[USER_NAME_BLOCK_SIZE / sizeof(u16)] = {0};
-    ssize_t written;
-
-    if (R_FAILED(CFGU_GetConfigInfoBlk2(sizeof block, USER_NAME_BLOCK, block)))
-        return 0;
-    block[USER_NAME_UNITS] = 0;
-    written = utf16_to_utf8(out, block, capacity);
-    if (written < 0)
-        return 0;
-    return (size_t)written < capacity ? (size_t)written : capacity;
 }
 
 static uint32_t now_ms(void *context)
@@ -124,7 +101,7 @@ static rc3ds_platform_result title_launch(void *context, uint64_t title_id)
 {
     ctr_platform_state *state = context;
     memset(deliver_buffer, 0, sizeof deliver_buffer);
-    rc3ds_launch_argument_write(ctr_own_title_id(), deliver_buffer);
+    rc3ds_launch_argument_write(rc3ds_own_title_id(), deliver_buffer);
     aptSetChainloader(title_id, MEDIATYPE_SD);
     aptSetChainloaderArgs(deliver_buffer, sizeof deliver_buffer, NULL);
     state->launch_pending = true;
