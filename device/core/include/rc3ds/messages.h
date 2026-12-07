@@ -31,6 +31,8 @@ enum {
     RC3DS_TYPE_LOG_READ = 129,
     RC3DS_TYPE_SCREENSHOT = 130,
     RC3DS_TYPE_SCREENSHOT_READ = 131,
+    RC3DS_TYPE_INPUT_PLAY = 132,
+    RC3DS_TYPE_INPUT_STATUS = 133,
 };
 
 enum {
@@ -71,6 +73,15 @@ typedef struct {
     uint32_t size;
     rc3ds_span name;
 } rc3ds_directory_entry;
+
+typedef struct {
+    uint32_t keys;
+    uint16_t touch_x;
+    uint16_t touch_y;
+    int32_t circle_x;
+    int32_t circle_y;
+    uint16_t frames;
+} rc3ds_input_step;
 
 typedef struct {
     uint16_t code;
@@ -218,7 +229,17 @@ typedef struct {
     rc3ds_span data;
 } rc3ds_screenshot_read_response;
 
+typedef struct {
+    rc3ds_span steps;
+} rc3ds_input_play_request;
+
+typedef struct {
+    uint32_t remaining_frames;
+    uint32_t scans;
+} rc3ds_input_status_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
+extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
@@ -264,8 +285,12 @@ extern const rc3ds_layout RC3DS_SCREENSHOT_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_SCREENSHOT_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_INPUT_PLAY_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_INPUT_PLAY_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_INPUT_STATUS_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_INPUT_STATUS_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 46
+#define RC3DS_LAYOUT_COUNT 51
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

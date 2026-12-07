@@ -56,6 +56,25 @@ class DirectoryEntry(Record):
 
 
 @dataclass(frozen=True, slots=True)
+class InputStep(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("keys", FieldType.U32),
+        Field("touch_x", FieldType.U16),
+        Field("touch_y", FieldType.U16),
+        Field("circle_x", FieldType.I32),
+        Field("circle_y", FieldType.I32),
+        Field("frames", FieldType.U16),
+    )
+
+    keys: int
+    touch_x: int
+    touch_y: int
+    circle_x: int
+    circle_y: int
+    frames: int
+
+
+@dataclass(frozen=True, slots=True)
 class ErrorResponse(Message):
     TYPE: ClassVar[int] = 0
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -473,3 +492,35 @@ class ScreenshotReadResponse(Message):
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("data", FieldType.REST),)
 
     data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class InputPlayRequest(Message):
+    TYPE: ClassVar[int] = 132
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("steps", FieldType.REST, record=InputStep),)
+
+    steps: tuple[InputStep, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class InputPlayResponse(Message):
+    TYPE: ClassVar[int] = 132
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class InputStatusRequest(Message):
+    TYPE: ClassVar[int] = 133
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class InputStatusResponse(Message):
+    TYPE: ClassVar[int] = 133
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("remaining_frames", FieldType.U32),
+        Field("scans", FieldType.U32),
+    )
+
+    remaining_frames: int
+    scans: int
