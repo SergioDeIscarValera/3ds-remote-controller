@@ -485,6 +485,11 @@ def test_metrics_summarises_the_frames_kept(
     assert lines[4].startswith("cpu ")
     assert lines[5] == "gpu       1.00     1.00     1.00     1.00"
     assert lines[7] == "longest frames:"
+    assert lines[-3:] == [
+        "heap  564 KiB in use of 24.0 MiB",
+        "linear  30.5 MiB free of 32.0 MiB",
+        "VRAM  5.5 MiB free",
+    ]
 
 
 def test_metrics_can_time_the_seconds_to_come(
@@ -517,7 +522,9 @@ def test_metrics_says_when_no_frame_was_timed(
 
     assert run(probe_port, "metrics") == 0
 
-    assert capsys.readouterr().out.startswith("no frames timed yet")
+    out = capsys.readouterr().out
+    assert out.startswith("no frames timed yet")
+    assert out.endswith("VRAM  5.5 MiB free\n")
 
 
 def test_metrics_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:

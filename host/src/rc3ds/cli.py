@@ -207,10 +207,13 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
     timed = await probe.read_metrics(cursor)
     if arguments.seconds is not None and timed.start > cursor:
         print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
-    if not timed.frames:
+    memory = await probe.memory_status()
+    if timed.frames:
+        print(metrics.describe(metrics.summarize(timed.start, timed.frames)))
+    else:
         print("no frames timed yet: the game has not called aptMainLoop twice")
-        return
-    print(metrics.describe(metrics.summarize(timed.start, timed.frames)))
+    print()
+    print(metrics.describe_memory(memory))
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -416,11 +419,12 @@ def _parser() -> argparse.ArgumentParser:
 
     timed = commands.add_parser(
         "metrics",
-        help="summarise how long the running game's frames take",
+        help="summarise the running game's frame, CPU and GPU times and its memory",
         description=(
             "Frame time is the time between two calls to aptMainLoop; CPU time is the part "
-            "the main thread did not spend waiting for the GPU, the display or the system. "
-            "The game keeps its last 1024 frames, about 17 s at 60 fps."
+            "the main thread did not spend waiting for the GPU, the display or the system; "
+            "GPU time is the time the GPU spent drawing. The game keeps its last 1024 "
+            "frames, about 17 s at 60 fps."
         ),
     )
     timed.add_argument(
