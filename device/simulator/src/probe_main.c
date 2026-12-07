@@ -14,7 +14,10 @@
 #define TICK_MS 100
 #define SCAN_MS 10
 #define KEY_SELECT (1u << 2)
+#define KEY_X (1u << 10)
 #define KEY_Y (1u << 11)
+#define BUSY_US 3000u
+#define MICROSECONDS_PER_SECOND 1000000u
 #define CODE_ADDRESS 0x00100000u
 #define STACK_ADDRESS 0x0FFFFF00u
 #define STACK_WORDS 16u
@@ -24,7 +27,8 @@
    writes "scan N keys K touch X,Y circle X,Y" whenever what it reads changes.
    SELECT makes it crash as a data abort at address 0 and Y as a failed
    assertion; a crashed simulator stops ticking and reading input but keeps
-   serving. Its screens show the test pattern, and it records "stop" in
+   serving. Each read of input is a frame; X adds 3 ms of busy work to each,
+   and the wait for requests counts as waiting for the display. Its screens show the test pattern, and it records "stop" in
    events.log and exits when stopped. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
@@ -48,11 +52,27 @@ static void say(rc3ds_log *log, const char *text)
     rc3ds_log_write(log, (const uint8_t *)text, strlen(text));
 }
 
-static uint64_t now_ms(void)
+static uint64_t now_us(void)
 {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+    return (uint64_t)now.tv_sec * MICROSECONDS_PER_SECOND + (uint64_t)now.tv_nsec / 1000u;
+}
+
+static uint64_t now_ms(void)
+{
+    return now_us() / 1000u;
+}
+
+static void spend_cpu(const rc3ds_input *input, bool *busy)
+{
+    if (rc3ds_input_down(input) & KEY_X)
+        *busy = !*busy;
+    if (!*busy)
+        return;
+    uint64_t until = now_us() + BUSY_US;
+    while (now_us() < until)
+        ;
 }
 
 static void scan_input(rc3ds_input *input, rc3ds_log *log)
@@ -110,6 +130,8 @@ int main(int argc, char **argv)
     static rc3ds_log log;
     static rc3ds_input input;
     static rc3ds_crash crashes;
+    static rc3ds_metrics metrics;
+    bool busy = false;
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     uint16_t port;
@@ -120,11 +142,13 @@ int main(int argc, char **argv)
     rc3ds_log_init(&log);
     rc3ds_input_init(&input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&crashes);
+    rc3ds_metrics_init(&metrics, MICROSECONDS_PER_SECOND);
     rc3ds_probe_config probe_config = {
         .log = &log,
         .screens = {test_screens_capture, NULL},
         .input = &input,
         .crash = &crashes,
+        .metrics = &metrics,
     };
     rc3ds_probe_init(&probe, &probe_config);
     rc3ds_endpoint_config config = {
@@ -146,12 +170,16 @@ int main(int argc, char **argv)
     uint64_t next_tick = now_ms() + TICK_MS;
     uint64_t next_scan = now_ms() + SCAN_MS;
     for (unsigned tick = 1; !rc3ds_probe_stop_requested(&probe);) {
+        rc3ds_metrics_wait_begin(&metrics, now_us());
         rc3ds_endpoint_step(&endpoint, SCAN_MS);
+        rc3ds_metrics_wait_end(&metrics, now_us());
         if (rc3ds_crash_happened(&crashes))
             continue;
         if (now_ms() >= next_scan) {
+            rc3ds_metrics_frame(&metrics, now_us());
             scan_input(&input, &log);
             crash_on_request(&input, &crashes);
+            spend_cpu(&input, &busy);
             next_scan += SCAN_MS;
         }
         if (now_ms() >= next_tick) {
