@@ -21,6 +21,7 @@ class ErrorCode(IntEnum):
     NOT_A_REQUEST = 4
     OPERATION_FAILED = 5
     INVALID_STATE = 6
+    INVALID_ARGUMENT = 7
 
 
 class EntryKind(IntEnum):

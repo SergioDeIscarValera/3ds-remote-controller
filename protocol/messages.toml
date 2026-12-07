@@ -20,6 +20,7 @@ unsupported_version = 3
 not_a_request = 4
 operation_failed = 5
 invalid_state = 6
+invalid_argument = 7
 
 [enums.entry_kind]
 file = 0
