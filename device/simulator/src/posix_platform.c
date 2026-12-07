@@ -112,11 +112,11 @@ static rc3ds_platform_result title_delete(void *context, uint64_t title_id)
     return RC3DS_PLATFORM_OK;
 }
 
-static rc3ds_platform_result title_launch(void *context, uint64_t title_id)
+static rc3ds_platform_result title_launch(void *context, uint64_t title_id, bool paused)
 {
     if (title_id == 0)
         return POSIX_PLATFORM_REFUSAL;
-    record(context, "launch %016" PRIx64, title_id);
+    record(context, "launch %016" PRIx64 "%s", title_id, paused ? " paused" : "");
     return RC3DS_PLATFORM_OK;
 }
 

@@ -157,7 +157,7 @@ static void handle_title_launch(void *context, const rc3ds_request *request)
         rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_STATE, "an install is in progress");
         return;
     }
-    rc3ds_platform_result result = platform->title_launch(platform->context, launch.title_id);
+    rc3ds_platform_result result = platform->title_launch(platform->context, launch.title_id, launch.paused != 0);
     if (result != RC3DS_PLATFORM_OK)
         rc3ds_request_fail_platform(request, result, "could not launch the title");
     else

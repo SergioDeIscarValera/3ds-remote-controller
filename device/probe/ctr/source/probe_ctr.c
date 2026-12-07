@@ -141,17 +141,23 @@ __attribute__((constructor)) static void capture_from_the_start(void)
     setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
 }
 
-static void return_to_the_agent_on_exit(void)
+/* A launch from the agent returns to it on exit, and may ask for the first frame
+   to hold. */
+static void follow_the_launch(void)
 {
     static u8 argument[DELIVER_ARGUMENT_SIZE];
     u8 hmac[DELIVER_HMAC_SIZE];
     u64 sender = 0;
     bool received = false;
     uint64_t agent = 0;
+    uint8_t flags = 0;
 
-    if (R_SUCCEEDED(APT_ReceiveDeliverArg(argument, sizeof argument, hmac, &sender, &received)) &&
-        received && rc3ds_launch_argument_read(argument, sizeof argument, &agent))
-        aptSetChainloader(agent, MEDIATYPE_SD);
+    if (R_FAILED(APT_ReceiveDeliverArg(argument, sizeof argument, hmac, &sender, &received)) ||
+        !received || !rc3ds_launch_argument_read(argument, sizeof argument, &agent, &flags))
+        return;
+    aptSetChainloader(agent, MEDIATYPE_SD);
+    if (flags & RC3DS_LAUNCH_PAUSED)
+        rc3ds_pacer_pause(&probe.pacer);
 }
 
 static bool start_sockets(void)
@@ -248,7 +254,6 @@ static void start(void)
 {
     probe.started = true;
     ctr_crash_watch(leave_after_crash);
-    return_to_the_agent_on_exit();
     rc3ds_probe_config config = {
         .log = &output.log,
         .screens = {ctr_screens_capture, NULL},
@@ -261,6 +266,7 @@ static void start(void)
     };
     ctr_screens_init();
     rc3ds_pacer_init(&probe.pacer);
+    follow_the_launch();
     rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
     if (!start_sockets())

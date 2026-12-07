@@ -124,8 +124,9 @@ const rc3ds_layout RC3DS_INSTALL_ABORT_RESPONSE_LAYOUT = {RC3DS_TYPE_INSTALL_ABO
 
 static const rc3ds_field TITLE_LAUNCH_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U64, offsetof(rc3ds_title_launch_request, title_id)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_title_launch_request, paused)},
 };
-const rc3ds_layout RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT = {RC3DS_TYPE_TITLE_LAUNCH, 1, TITLE_LAUNCH_REQUEST_FIELDS};
+const rc3ds_layout RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT = {RC3DS_TYPE_TITLE_LAUNCH, 2, TITLE_LAUNCH_REQUEST_FIELDS};
 
 const rc3ds_layout RC3DS_TITLE_LAUNCH_RESPONSE_LAYOUT = {RC3DS_TYPE_TITLE_LAUNCH, 0, NULL};
 

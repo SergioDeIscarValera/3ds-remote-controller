@@ -55,6 +55,21 @@ def test_install_with_launch_starts_the_title(
     assert events(simulator_state)[-1] == f"launch {TITLE_ID:016x}"
 
 
+def test_install_and_launch_can_hold_the_game_at_its_first_frame(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = tmp_path / "game.cia"
+    title.write_bytes(build_cia())
+
+    assert run(simulator_port, "install", str(title), "--launch", "--paused") == 0
+    assert run(simulator_port, "launch", f"{TITLE_ID:016X}", "--paused") == 0
+
+    assert events(simulator_state)[-2:] == [f"launch {TITLE_ID:016x} paused"] * 2
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"launched {TITLE_ID:016X}, held at its first frame"
+    )
+
+
 def test_launch_and_delete_take_a_hexadecimal_title_id(
     simulator_port: int, simulator_state: Path
 ) -> None:

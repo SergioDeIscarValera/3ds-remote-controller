@@ -38,6 +38,7 @@ While the game runs, it answers in the agent's place:
 
 ```sh
 uv run rc3ds launch 000400000F3D5B00 --wait
+uv run rc3ds launch 000400000F3D5B00 --paused --wait
 uv run rc3ds logs --follow
 uv run rc3ds screenshot shot.png
 uv run rc3ds input a:3 wait touch=160,120 --screenshot after.png
@@ -61,7 +62,7 @@ rc3ds_watch_i32("score", &score);
 rc3ds_watch_text("scene", scene, sizeof scene);
 ```
 
-`rc3ds state` shows each value as it was at the start of the last frame. `rc3ds pause` holds the game at the start of its next frame, and `rc3ds step` runs it a number of frames and holds it again. Input is read once a frame, so input played while the game holds lands on the frames that follow, the same way on every run.
+`rc3ds state` shows each value as it was at the start of the last frame. `rc3ds pause` holds the game at the start of its next frame, and `rc3ds step` runs it a number of frames and holds it again. Input is read once a frame, so input played while the game holds lands on the frames that follow, the same way on every run. `--paused` holds a launched game at the start of its first frame, so a run can start from frame 0.
 
 To give Claude Code the same operations as MCP tools:
 

@@ -302,9 +302,13 @@ class InstallAbortResponse(Message):
 @dataclass(frozen=True, slots=True)
 class TitleLaunchRequest(Message):
     TYPE: ClassVar[int] = 48
-    FIELDS: ClassVar[tuple[Field, ...]] = (Field("title_id", FieldType.U64),)
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("title_id", FieldType.U64),
+        Field("paused", FieldType.U8),
+    )
 
     title_id: int
+    paused: int
 
 
 @dataclass(frozen=True, slots=True)

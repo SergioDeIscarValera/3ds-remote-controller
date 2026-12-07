@@ -69,6 +69,13 @@ Steps = Annotated[
         ),
     ),
 ]
+Paused = Annotated[
+    bool,
+    Field(
+        description="hold the game at the start of its first frame, so a test starts from "
+        "frame 0; only for games built with the probe"
+    ),
+]
 WaitForGame = Annotated[
     bool,
     Field(
@@ -321,6 +328,7 @@ async def install_title(
     cia_path: Annotated[str, Field(description="path of a .cia file on this machine")],
     ctx: Context,
     launch: Annotated[bool, Field(description="start the title once installed")] = False,
+    paused: Paused = False,
     wait_for_game: WaitForGame = False,
     host: Host = None,
 ) -> InstallResult:
@@ -334,7 +342,7 @@ async def install_title(
     async with _progress(ctx) as report, _agent(host) as (address, agent):
         installed = await agent.install(data, report)
         if launch:
-            await agent.launch(identifier)
+            await agent.launch(identifier, paused=paused)
     if launch and wait_for_game:
         await _wait_for(address, Role.PROBE, identifier)
     return InstallResult(
@@ -349,13 +357,16 @@ async def install_title(
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
 async def launch_title(
-    title_id: TitleId, wait_for_game: WaitForGame = False, host: Host = None
+    title_id: TitleId,
+    paused: Paused = False,
+    wait_for_game: WaitForGame = False,
+    host: Host = None,
 ) -> str:
     """Start an installed title. The agent closes; it returns when the game ends."""
     identifier = int(title_id, 16)
     async with _agent(host) as (address, agent):
-        await agent.launch(identifier)
-    launched = f"launched {identifier:016X}"
+        await agent.launch(identifier, paused=paused)
+    launched = f"launched {identifier:016X}{', held at its first frame' if paused else ''}"
     if not wait_for_game:
         return launched
     return f"{launched}; {await _wait_for(address, Role.PROBE, identifier)}"

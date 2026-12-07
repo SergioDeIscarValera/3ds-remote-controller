@@ -81,8 +81,11 @@ class Agent:
     async def device_info(self) -> DeviceInfoResponse:
         return await self._connection.request(DeviceInfoRequest(), DeviceInfoResponse)
 
-    async def launch(self, title_id: int) -> None:
-        await self._connection.request(TitleLaunchRequest(title_id), TitleLaunchResponse)
+    async def launch(self, title_id: int, *, paused: bool = False) -> None:
+        """Starts the title; paused holds a game that links the probe at its first frame."""
+        await self._connection.request(
+            TitleLaunchRequest(title_id, int(paused)), TitleLaunchResponse
+        )
 
     async def delete(self, title_id: int) -> None:
         await self._connection.request(
