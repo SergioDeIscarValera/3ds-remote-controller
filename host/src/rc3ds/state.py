@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import operator
+import re
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from rc3ds.protocol.messages import StateKind, StateReadResponse, StateValue
 
@@ -13,10 +16,26 @@ Value = bool | int | float | str
 
 _SIGN = 1 << 31
 _FLOAT32_DIGITS = 9
+_CONDITION = re.compile(r"\s*([A-Za-z0-9_.-]{1,31})\s*(==|!=|<=|>=|<|>)\s*(.*?)\s*")
+_INTEGER = re.compile(r"-?[0-9]+")
+_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?")
+_COMPARISONS: dict[str, Callable[[Any, Any], bool]] = {
+    "==": operator.eq,
+    "!=": operator.ne,
+    "<=": operator.le,
+    ">=": operator.ge,
+    "<": operator.lt,
+    ">": operator.gt,
+}
+_EQUALITY = ("==", "!=")
 
 
 class StateError(Exception):
     """A value the game does not watch was asked for."""
+
+
+class ConditionSyntaxError(ValueError):
+    """A condition on a watched value that cannot be read."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,3 +115,71 @@ def _unknown(unknown: Sequence[str], values: Mapping[str, Value]) -> str:
     if not values:
         return f"the game watches no values, so not {asked}"
     return f"the game does not watch {plural} named {asked}; it watches {', '.join(values)}"
+
+
+@dataclass(frozen=True, slots=True)
+class Condition:
+    """A watched value compared with a number, true or false, or a text in double quotes."""
+
+    name: str
+    comparison: str
+    expected: Value
+
+    def __str__(self) -> str:
+        return f"{self.name} {self.comparison} {text_of(self.expected)}"
+
+    def check(self, state: State) -> str | None:
+        """None when the condition holds in state, else why it does not."""
+        value = state.pick([self.name])[self.name]
+        if not _comparable(value, self.expected, self.comparison):
+            return f"{self} cannot hold: {self.name} is {_kind(value)}, {text_of(value)}"
+        if _COMPARISONS[self.comparison](value, self.expected):
+            return None
+        return f"{self} does not hold: {self.name} is {text_of(value)}"
+
+
+def parse_condition(text: str) -> Condition:
+    """NAME OP VALUE, where OP is one of == != < <= > >=."""
+    match = _CONDITION.fullmatch(text)
+    if match is None:
+        raise ConditionSyntaxError(
+            f"{text!r} is not NAME OP VALUE with OP one of {' '.join(_COMPARISONS)}"
+        )
+    name, comparison, literal = match.groups()
+    expected = _literal(literal, text)
+    if isinstance(expected, bool | str) and comparison not in _EQUALITY:
+        raise ConditionSyntaxError(f"{text!r} orders {_kind(expected)}; use == or !=")
+    return Condition(name, comparison, expected)
+
+
+def _literal(literal: str, text: str) -> Value:
+    if literal in ("true", "false"):
+        return literal == "true"
+    if _INTEGER.fullmatch(literal):
+        return int(literal)
+    if _NUMBER.fullmatch(literal):
+        return float(literal)
+    if literal.startswith('"'):
+        try:
+            quoted = json.loads(literal)
+        except json.JSONDecodeError:
+            quoted = None
+        if isinstance(quoted, str):
+            return quoted
+    raise ConditionSyntaxError(
+        f"{text!r} compares with {literal!r}, not a number, true, false or a text in double quotes"
+    )
+
+
+def _kind(value: Value) -> str:
+    if isinstance(value, bool):
+        return "true or false"
+    if isinstance(value, str):
+        return "text"
+    return "a number"
+
+
+def _comparable(value: Value, expected: Value, comparison: str) -> bool:
+    if _kind(value) != _kind(expected):
+        return False
+    return comparison in _EQUALITY or _kind(value) == "a number"

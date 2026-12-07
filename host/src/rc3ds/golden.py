@@ -25,6 +25,7 @@ _REGION = re.compile(r"(\d+),(\d+),(\d+),(\d+)")
 _SHARE = re.compile(r"(\d+(?:\.\d+)?)%")
 _DIFFERENT = (255, 0, 0)
 _DIM = 3
+MOST_CHANNEL_DIFFERENCE = 255
 
 
 class GoldenError(Exception):

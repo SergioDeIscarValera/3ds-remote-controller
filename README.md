@@ -4,7 +4,7 @@ Build, deploy, run, observe and test Nintendo 3DS homebrew on a real console ove
 
 ## Status
 
-Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, and return to the agent. A scenario test runner comes next.
+Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
 
 ## Usage
 
@@ -65,6 +65,12 @@ rc3ds_watch_text("scene", scene, sizeof scene);
 
 `rc3ds state` shows each value as it was at the start of the last frame. `rc3ds pause` holds the game at the start of its next frame, and `rc3ds step` runs it a number of frames and holds it again. Input is read once a frame, so input played while the game holds lands on the frames that follow, the same way on every run. `--paused` holds a launched game at the start of its first frame, so a run can start from frame 0.
 
+A scenario is a test written as a TOML file of steps: launch, input, step, wait for a value or a log line, then check values, screens and frame times. `rc3ds test` runs scenario files or directories, reports the step that failed with the game's crash report, a screenshot and its last output, and can write JUnit XML. See [Scenarios](docs/scenarios.md).
+
+```sh
+uv run rc3ds test scenarios --junit results/rc3ds.xml
+```
+
 To give Claude Code the same operations as MCP tools:
 
 ```sh
@@ -75,6 +81,7 @@ claude mcp add rc3ds -- uv run --directory "$PWD/host" --extra mcp rc3ds-mcp
 
 - [Architecture](docs/architecture.md): components, decisions, validation strategy and roadmap.
 - [Research](docs/research.md): the verified facts the design rests on, with sources.
+- [Scenarios](docs/scenarios.md): the scenario file format and `rc3ds test`.
 
 ## License
 

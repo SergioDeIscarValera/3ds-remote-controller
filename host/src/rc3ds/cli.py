@@ -16,7 +16,10 @@ from rc3ds import (
     crash,
     discovery,
     golden,
+    junit,
     metrics,
+    runner,
+    scenario,
     screens,
     state,
     symbols,
@@ -51,7 +54,6 @@ LOG_POLL_SECONDS = 0.25
 METRICS_MAX_SECONDS = 15.0
 _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
-MOST_CHANNEL_DIFFERENCE = 255
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
@@ -317,6 +319,46 @@ async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
     print(crash.describe(report, found))
 
 
+class ScenariosFailedError(Exception):
+    """A scenario given to rc3ds test failed."""
+
+
+def _scenario_files(paths: Sequence[Path]) -> list[Path]:
+    files: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            found = sorted(path.rglob("*.toml"))
+            if not found:
+                raise scenario.ScenarioError(f"{path}: holds no .toml scenario")
+            files.extend(found)
+        elif path.exists():
+            files.append(path)
+        else:
+            raise scenario.ScenarioError(f"{path}: no such file or directory")
+    return files
+
+
+async def _test(arguments: argparse.Namespace) -> None:
+    scenarios = [scenario.load(file) for file in _scenario_files(arguments.paths)]
+    console = await target.locate(arguments.host)
+    tests = runner.Runner(
+        console.address, console.port, arguments.artifacts, update_goldens=arguments.update
+    )
+    started = time.monotonic()
+    results = []
+    for each in scenarios:
+        result = await tests.run(each)
+        print(runner.describe(result), flush=True)
+        results.append(result)
+    seconds = time.monotonic() - started
+    print(runner.summarize(results, seconds), flush=True)
+    if arguments.junit is not None:
+        junit.write(arguments.junit, results, seconds)
+    failed = sum(not result.passed for result in results)
+    if failed:
+        raise ScenariosFailedError(f"{failed} of {len(results)} scenarios failed")
+
+
 class BudgetError(Exception):
     """A budget given to rc3ds metrics did not hold."""
 
@@ -329,9 +371,9 @@ def _budget(text: str) -> metrics.Budget:
 
 
 def _tolerance(text: str) -> int:
-    if not text.isdecimal() or int(text) > MOST_CHANNEL_DIFFERENCE:
+    if not text.isdecimal() or int(text) > golden.MOST_CHANNEL_DIFFERENCE:
         raise argparse.ArgumentTypeError(
-            f"{text!r} is not a channel difference from 0 to {MOST_CHANNEL_DIFFERENCE}"
+            f"{text!r} is not a channel difference from 0 to {golden.MOST_CHANNEL_DIFFERENCE}"
         )
     return int(text)
 
@@ -628,6 +670,33 @@ def _parser() -> argparse.ArgumentParser:
     )
     timed.set_defaults(run=_metrics)
 
+    test = commands.add_parser(
+        "test", help="run scenario files: steps that drive the game and check it"
+    )
+    test.add_argument(
+        "paths",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="a .toml scenario, or a directory of them",
+    )
+    test.add_argument(
+        "--update",
+        action="store_true",
+        help="record each screenshot step's golden image when it is missing or does not match",
+    )
+    test.add_argument(
+        "--artifacts",
+        type=Path,
+        default=Path("rc3ds-results"),
+        metavar="DIR",
+        help="where a failed scenario leaves its screenshot; rc3ds-results by default",
+    )
+    test.add_argument(
+        "--junit", type=Path, metavar="FILE", help="also write the results as JUnit XML, for CI"
+    )
+    test.set_defaults(run=None)
+
     pause = commands.add_parser(
         "pause",
         help="hold the running game at the start of its next frame",
@@ -724,6 +793,9 @@ async def _run(arguments: argparse.Namespace) -> None:
     if arguments.command == "bootstrap":
         await _bootstrap(arguments)
         return
+    if arguments.command == "test":
+        await _test(arguments)
+        return
     console = await target.locate(arguments.host)
     if console.name is not None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
@@ -750,6 +822,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         BudgetError,
         state.StateError,
         golden.GoldenError,
+        scenario.ScenarioError,
+        ScenariosFailedError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

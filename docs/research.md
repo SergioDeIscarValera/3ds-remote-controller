@@ -292,6 +292,18 @@ The probe demo, build 243, launched paused with `a:3` queued and stepped 70 fram
 
 On the host, comparing two full screenshots in which every pixel differs takes 0.15 s, the difference image 0.20 s, and reading a 400x480 PNG filtered with Paeth on every row 0.12 s.
 
+### Scenarios
+
+Three scenarios of the probe demo, build 243, run twice in a row with `rc3ds test` over Wi-Fi.
+
+| Scenario | Result, both runs |
+|---|---|
+| Launch paused, check frame 0, `a:3`, step 70, check the state and a golden image of both screens, wait for the log line `second 2`, until `frames >= 150`, resume, then 2 s of metrics with `frame.p95<=17ms` and `late==0` | passed in 12.9 and 13.3 s; the log and until steps stepped the held game one frame at a time |
+| Launch paused, `a:3`, step 10, expect `a_presses == 2` | failed at step 4 with `a_presses is 1` at frame 10, a screenshot and the demo's output |
+| Launch, SELECT, until `frames > 100000` with a timeout of 3 s | failed at once with the data abort at address 0 |
+
+Each run began with the demo crashed by the run before; the first launch stopped it. A launch that met the console between the crashed demo and the agent first found nothing listening, so a launch now waits for the agent through discovery when no one answers.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
