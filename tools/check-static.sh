@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-readonly INCLUDES=(-Idevice/core/include -Idevice/agent/include -Idevice/agent/stdio -Idevice/simulator/src -Idevice/net/include -Idevice/probe/include)
+readonly INCLUDES=(-Idevice/core/include -Idevice/agent/include -Idevice/agent/stdio -Idevice/simulator/src -Idevice/net/include -Idevice/probe/include -Idevice/third_party/lz4)
 readonly SOURCES=(device/core/src device/agent/src device/agent/stdio device/simulator/src device/net/src device/probe/src)
 
 cppcheck --quiet --error-exitcode=1 --std=c11 \

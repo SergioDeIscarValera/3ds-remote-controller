@@ -36,13 +36,9 @@ static void draw(uint8_t *pixels)
 uint32_t test_screens_capture(void *context, rc3ds_screenshot *out)
 {
     static uint8_t pixels[TOP_BYTES + BOTTOM_BYTES];
-    static bool drawn = false;
 
     (void)context;
-    if (!drawn) {
-        draw(pixels);
-        drawn = true;
-    }
+    draw(pixels);
     out->pixels = pixels;
     out->layout = (rc3ds_screenshot_response){
         .top_format = RC3DS_PIXEL_FORMAT_BGR8,
@@ -50,6 +46,7 @@ uint32_t test_screens_capture(void *context, rc3ds_screenshot *out)
         .bottom_format = RC3DS_PIXEL_FORMAT_RGB565,
         .bottom_width = BOTTOM_WIDTH,
         .height = HEIGHT,
+        .encoding = RC3DS_SCREENSHOT_ENCODING_RAW,
         .size = TOP_BYTES + BOTTOM_BYTES,
         .between_frames = 1,
     };

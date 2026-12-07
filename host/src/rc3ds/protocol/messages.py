@@ -37,6 +37,11 @@ class PixelFormat(IntEnum):
     RGBA4 = 4
 
 
+class ScreenshotEncoding(IntEnum):
+    RAW = 0
+    LZ4_DELTA = 1
+
+
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -421,7 +426,9 @@ class LogReadResponse(Message):
 @dataclass(frozen=True, slots=True)
 class ScreenshotRequest(Message):
     TYPE: ClassVar[int] = 130
-    FIELDS: ClassVar[tuple[Field, ...]] = ()
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("encoding", FieldType.U8, ScreenshotEncoding),)
+
+    encoding: ScreenshotEncoding
 
 
 @dataclass(frozen=True, slots=True)
@@ -433,6 +440,7 @@ class ScreenshotResponse(Message):
         Field("bottom_format", FieldType.U8, PixelFormat),
         Field("bottom_width", FieldType.U16),
         Field("height", FieldType.U16),
+        Field("encoding", FieldType.U8, ScreenshotEncoding),
         Field("size", FieldType.U32),
         Field("between_frames", FieldType.U8),
     )
@@ -442,6 +450,7 @@ class ScreenshotResponse(Message):
     bottom_format: PixelFormat
     bottom_width: int
     height: int
+    encoding: ScreenshotEncoding
     size: int
     between_frames: int
 

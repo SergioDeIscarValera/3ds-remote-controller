@@ -2,10 +2,12 @@ import struct
 import zlib
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import PixelFormat
-from rc3ds.screens import Image, png, screen_image, stack
+from rc3ds.screens import Image, png, screen_image, stack, undo_difference
 
 RED, GREEN, BLUE, WHITE = b"\xff\x00\x00", b"\x00\xff\x00", b"\x00\x00\xff", b"\xff\xff\xff"
 
@@ -93,3 +95,16 @@ def test_the_png_holds_the_image_row_by_row() -> None:
     assert [kind for kind, _ in chunks] == [b"IHDR", b"IDAT", b"IEND"]
     assert struct.unpack(">IIBBBBB", chunks[0][1]) == (2, 2, 8, 2, 0, 0, 0)
     assert zlib.decompress(chunks[1][1]) == b"\x00" + RED + GREEN + b"\x00" + BLUE + WHITE
+
+
+def difference(data: bytes, size: int) -> bytes:
+    return data[:size] + bytes((data[i] - data[i - size]) & 0xFF for i in range(size, len(data)))
+
+
+@given(st.binary(max_size=300), st.sampled_from([2, 3, 4]))
+def test_undoing_the_difference_restores_the_pixels(data: bytes, size: int) -> None:
+    assert undo_difference(difference(data, size), size) == data
+
+
+def test_the_difference_wraps_around() -> None:
+    assert undo_difference(b"\x0a\xfb\x07", 1) == b"\x0a\x05\x0c"

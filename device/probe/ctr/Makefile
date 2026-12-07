@@ -7,13 +7,14 @@ include $(DEVKITARM)/3ds_rules
 DEVICE      := ../..
 RC3DS_BUILD := $(shell git rev-list --count HEAD 2>/dev/null || echo 0)
 SOURCES     := $(wildcard source/*.c) $(wildcard ../src/*.c) $(wildcard $(DEVICE)/core/src/*.c) \
-               $(wildcard $(DEVICE)/net/src/*.c) $(wildcard $(DEVICE)/ctr/src/*.c)
+               $(wildcard $(DEVICE)/net/src/*.c) $(wildcard $(DEVICE)/ctr/src/*.c) \
+               $(DEVICE)/third_party/lz4/lz4.c
 OBJECTS     := $(addprefix build/,$(notdir $(SOURCES:.c=.o)))
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu17 -mword-relocations -ffunction-sections \
                -fdata-sections $(ARCH) -D__3DS__ -DRC3DS_BUILD=$(RC3DS_BUILD) \
                -I../include -I$(DEVICE)/core/include -I$(DEVICE)/net/include \
-               -I$(DEVICE)/ctr/include -I$(CTRULIB)/include
+               -I$(DEVICE)/ctr/include -I$(DEVICE)/third_party/lz4 -I$(CTRULIB)/include
 LIBRARY     := lib/librc3ds-probe.a
 
 vpath %.c $(sort $(dir $(SOURCES)))

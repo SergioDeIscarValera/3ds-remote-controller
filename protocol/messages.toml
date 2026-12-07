@@ -34,6 +34,14 @@ rgb565 = 2
 rgb5a1 = 3
 rgba4 = 4
 
+# raw: the pixels as the display keeps them.
+# lz4_delta: each byte of a screen minus the same byte of the pixel before it,
+# modulo 256, so colours that change smoothly turn into runs; then both screens
+# as one LZ4 block.
+[enums.screenshot_encoding]
+raw = 0
+lz4_delta = 1
+
 [records.directory_entry]
 fields = [
     { name = "kind", type = "u8", enum = "entry_kind" },
@@ -231,20 +239,24 @@ response = [
     { name = "text", type = "rest" },
 ]
 
-# Keeps the frame both screens show until the next screenshot; read its pixels
-# with screenshot_read, the top screen first. A screen is stored as the display
-# reads it: width columns from left to right, each one height pixels from the
-# bottom up. between_frames is 0 when the game did not reach its main loop in
-# time and the frame was read while it may have been drawing.
+# Keeps the frame both screens show until the next screenshot; read its size
+# bytes, in the encoding asked for, with screenshot_read. The top screen comes
+# first. A screen is stored as the display reads it: width columns from left
+# to right, each one height pixels from the bottom up. between_frames is 0 when
+# the game did not reach its main loop in time and the frame was read while it
+# may have been drawing.
 [operations.screenshot]
 type = 130
-request = []
+request = [
+    { name = "encoding", type = "u8", enum = "screenshot_encoding" },
+]
 response = [
     { name = "top_format", type = "u8", enum = "pixel_format" },
     { name = "top_width", type = "u16" },
     { name = "bottom_format", type = "u8", enum = "pixel_format" },
     { name = "bottom_width", type = "u16" },
     { name = "height", type = "u16" },
+    { name = "encoding", type = "u8", enum = "screenshot_encoding" },
     { name = "size", type = "u32" },
     { name = "between_frames", type = "u8" },
 ]

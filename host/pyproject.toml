@@ -20,6 +20,7 @@ mcp = [
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",
+    "lz4>=4.3",
     "mypy>=1.13",
     "pytest>=8",
     "pytest-asyncio>=0.24",
@@ -43,6 +44,10 @@ select = ["B", "C4", "E", "F", "I", "N", "PT", "RUF", "SIM", "UP", "W"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["lz4", "lz4.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

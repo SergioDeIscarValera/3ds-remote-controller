@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from rc3ds import lz4
 from rc3ds.connection import Connection
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import MAX_PAYLOAD
@@ -12,12 +13,13 @@ from rc3ds.protocol.messages import (
     PixelFormat,
     ProbeStopRequest,
     ProbeStopResponse,
+    ScreenshotEncoding,
     ScreenshotReadRequest,
     ScreenshotReadResponse,
     ScreenshotRequest,
     ScreenshotResponse,
 )
-from rc3ds.screens import Image, pixel_size, screen_image
+from rc3ds.screens import Image, pixel_size, screen_image, undo_difference
 
 SCREENSHOT_CHUNK_SIZE = MAX_PAYLOAD
 
@@ -52,13 +54,15 @@ class Probe:
         """
         return await self._connection.request(LogReadRequest(cursor), LogReadResponse)
 
-    async def screenshot(self) -> Screenshot:
+    async def screenshot(
+        self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
+    ) -> Screenshot:
         """Both screens as they show now."""
-        layout = await self._connection.request(ScreenshotRequest(), ScreenshotResponse)
+        layout = await self._connection.request(ScreenshotRequest(encoding), ScreenshotResponse)
+        if layout.encoding is not encoding:
+            raise ProtocolError(f"asked for {encoding.name}, received {layout.encoding.name}")
         top_size = _screen_size(layout.top_format, layout.top_width, layout.height)
         bottom_size = _screen_size(layout.bottom_format, layout.bottom_width, layout.height)
-        if layout.size != top_size + bottom_size:
-            raise ProtocolError(f"a screenshot of {layout.size} bytes does not match its screens")
         parts: list[bytes] = []
         await self._connection.pipeline(
             (
@@ -68,19 +72,27 @@ class Probe:
             ScreenshotReadResponse,
             lambda chunk: parts.append(chunk.data),
         )
-        pixels = b"".join(parts)
-        if len(pixels) != layout.size:
-            raise ProtocolError(f"expected {layout.size} bytes of pixels, received {len(pixels)}")
+        received = b"".join(parts)
+        if len(received) != layout.size:
+            raise ProtocolError(f"expected {layout.size} bytes, received {len(received)}")
+        pixels = _decode(received, encoding, top_size + bottom_size)
+        top, bottom = pixels[:top_size], pixels[top_size:]
+        if encoding is ScreenshotEncoding.LZ4_DELTA:
+            top = undo_difference(top, pixel_size(layout.top_format))
+            bottom = undo_difference(bottom, pixel_size(layout.bottom_format))
         return Screenshot(
-            screen_image(pixels[:top_size], layout.top_format, layout.top_width, layout.height),
-            screen_image(
-                pixels[top_size:],
-                layout.bottom_format,
-                layout.bottom_width,
-                layout.height,
-            ),
+            screen_image(top, layout.top_format, layout.top_width, layout.height),
+            screen_image(bottom, layout.bottom_format, layout.bottom_width, layout.height),
             bool(layout.between_frames),
         )
+
+
+def _decode(received: bytes, encoding: ScreenshotEncoding, size: int) -> bytes:
+    if encoding is ScreenshotEncoding.LZ4_DELTA:
+        return lz4.decompress(received, size)
+    if len(received) != size:
+        raise ProtocolError(f"a screenshot of {len(received)} bytes does not match its screens")
+    return received
 
 
 def _screen_size(pixel_format: PixelFormat, width: int, height: int) -> int:

@@ -61,6 +61,11 @@ enum {
     RC3DS_PIXEL_FORMAT_RGBA4 = 4,
 };
 
+enum {
+    RC3DS_SCREENSHOT_ENCODING_RAW = 0,
+    RC3DS_SCREENSHOT_ENCODING_LZ4_DELTA = 1,
+};
+
 typedef struct {
     uint8_t kind;
     uint32_t size;
@@ -190,11 +195,16 @@ typedef struct {
 } rc3ds_log_read_response;
 
 typedef struct {
+    uint8_t encoding;
+} rc3ds_screenshot_request;
+
+typedef struct {
     uint8_t top_format;
     uint16_t top_width;
     uint8_t bottom_format;
     uint16_t bottom_width;
     uint16_t height;
+    uint8_t encoding;
     uint32_t size;
     uint8_t between_frames;
 } rc3ds_screenshot_response;

@@ -11,10 +11,10 @@
 #define WIDE_TOP_WIDTH 800
 #define BOTTOM_WIDTH 320
 #define FORMAT_MASK 0x7u
-#define LARGEST_PIXEL 4u
 #define HANDOFF_TIMEOUT_NS 100000000LL
 #define SCREEN_NOT_MAPPED MAKERESULT(RL_PERMANENT, RS_NOTFOUND, RM_APPLICATION, RD_NOT_FOUND)
 #define NO_MEMORY MAKERESULT(RL_PERMANENT, RS_OUTOFRESOURCE, RM_APPLICATION, RD_OUT_OF_MEMORY)
+#define UNKNOWN_FORMAT MAKERESULT(RL_PERMANENT, RS_NOTSUPPORTED, RM_APPLICATION, RD_NOT_IMPLEMENTED)
 
 enum { IDLE, WANTED, COPYING };
 
@@ -26,18 +26,6 @@ static struct {
     size_t capacity;
     rc3ds_screenshot taken;
 } screens;
-
-static u32 pixel_size(u32 format)
-{
-    switch (format) {
-    case GSP_RGBA8_OES:
-        return 4;
-    case GSP_BGR8_OES:
-        return 3;
-    default:
-        return 2;
-    }
-}
 
 static bool is_readable(const void *start, size_t size)
 {
@@ -54,7 +42,7 @@ static bool is_readable(const void *start, size_t size)
 static Result copy_screen(const GSPGPU_CaptureInfoEntry *screen, u32 width, uint8_t *out)
 {
     const uint8_t *source = (const uint8_t *)screen->framebuf0_vaddr;
-    u32 column_size = HEIGHT * pixel_size(screen->format & FORMAT_MASK);
+    u32 column_size = HEIGHT * rc3ds_pixel_size((uint8_t)(screen->format & FORMAT_MASK));
     u32 pitch = screen->framebuf_widthbytesize;
     size_t span = (size_t)pitch * (width - 1u) + column_size;
 
@@ -97,12 +85,14 @@ static Result copy_screens(void)
     layout->bottom_format = (uint8_t)(bottom->format & FORMAT_MASK);
     layout->bottom_width = BOTTOM_WIDTH;
     layout->height = HEIGHT;
-    size_t top_size = (size_t)layout->top_width * HEIGHT * pixel_size(layout->top_format);
-    size_t bottom_size = (size_t)BOTTOM_WIDTH * HEIGHT * pixel_size(layout->bottom_format);
+    layout->encoding = RC3DS_SCREENSHOT_ENCODING_RAW;
+    if (rc3ds_pixel_size(layout->top_format) == 0 || rc3ds_pixel_size(layout->bottom_format) == 0)
+        return UNKNOWN_FORMAT;
+    size_t top_size = rc3ds_top_screen_size(layout);
+    size_t bottom_size = (size_t)BOTTOM_WIDTH * HEIGHT * rc3ds_pixel_size(layout->bottom_format);
     layout->size = (uint32_t)(top_size + bottom_size);
 
-    if (!reserve((size_t)WIDE_TOP_WIDTH * HEIGHT * LARGEST_PIXEL +
-                 (size_t)BOTTOM_WIDTH * HEIGHT * LARGEST_PIXEL))
+    if (!reserve(layout->size))
         return NO_MEMORY;
     result = copy_screen(top, layout->top_width, screens.pixels);
     if (R_SUCCEEDED(result))
