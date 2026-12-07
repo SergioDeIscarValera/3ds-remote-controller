@@ -35,9 +35,9 @@ $(VENDORED): $(MONOCYPHER)/monocypher.c $(MONOCYPHER)/monocypher.h
 	@mkdir -p $(BUILD)
 	$(CC) $(VENDOR_CFLAGS) -c $< -o $@
 
-$(BUILD)/rc3ds-probe-simulator: $(SHARED) $(PROBE_SOURCES) $(HEADERS)
+$(BUILD)/rc3ds-probe-simulator: $(SHARED) $(PROBE_SOURCES) $(HEADERS) $(VENDORED)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $(SHARED) $(PROBE_SOURCES) -o $@
+	$(CC) $(CFLAGS) $(SHARED) $(PROBE_SOURCES) $(VENDORED) -o $@
 
 clean:
 	rm -rf $(BUILD)

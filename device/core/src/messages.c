@@ -54,8 +54,9 @@ static const rc3ds_field HELLO_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_hello_response, build)},
     {RC3DS_FIELD_U64, offsetof(rc3ds_hello_response, title_id)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_hello_response, features)},
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_hello_response, console_id)},
 };
-const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT = {RC3DS_TYPE_HELLO, 4, HELLO_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT = {RC3DS_TYPE_HELLO, 5, HELLO_RESPONSE_FIELDS};
 
 static const rc3ds_field PING_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_ping_request, token)},
@@ -98,6 +99,25 @@ static const rc3ds_field PAIR_FINISH_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_BYTES, offsetof(rc3ds_pair_finish_response, console_id)},
 };
 const rc3ds_layout RC3DS_PAIR_FINISH_RESPONSE_LAYOUT = {RC3DS_TYPE_PAIR_FINISH, 1, PAIR_FINISH_RESPONSE_FIELDS};
+
+static const rc3ds_field SESSION_BEGIN_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_session_begin_request, pairing_id)},
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_session_begin_request, client_nonce)},
+};
+const rc3ds_layout RC3DS_SESSION_BEGIN_REQUEST_LAYOUT = {RC3DS_TYPE_SESSION_BEGIN, 2, SESSION_BEGIN_REQUEST_FIELDS};
+
+static const rc3ds_field SESSION_BEGIN_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_session_begin_response, console_nonce)},
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_session_begin_response, proof)},
+};
+const rc3ds_layout RC3DS_SESSION_BEGIN_RESPONSE_LAYOUT = {RC3DS_TYPE_SESSION_BEGIN, 2, SESSION_BEGIN_RESPONSE_FIELDS};
+
+static const rc3ds_field SESSION_PROOF_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_session_proof_request, proof)},
+};
+const rc3ds_layout RC3DS_SESSION_PROOF_REQUEST_LAYOUT = {RC3DS_TYPE_SESSION_PROOF, 1, SESSION_PROOF_REQUEST_FIELDS};
+
+const rc3ds_layout RC3DS_SESSION_PROOF_RESPONSE_LAYOUT = {RC3DS_TYPE_SESSION_PROOF, 0, NULL};
 
 const rc3ds_layout RC3DS_DEVICE_INFO_REQUEST_LAYOUT = {RC3DS_TYPE_DEVICE_INFO, 0, NULL};
 
@@ -370,6 +390,10 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_PAIR_BEGIN_RESPONSE_LAYOUT,
     &RC3DS_PAIR_FINISH_REQUEST_LAYOUT,
     &RC3DS_PAIR_FINISH_RESPONSE_LAYOUT,
+    &RC3DS_SESSION_BEGIN_REQUEST_LAYOUT,
+    &RC3DS_SESSION_BEGIN_RESPONSE_LAYOUT,
+    &RC3DS_SESSION_PROOF_REQUEST_LAYOUT,
+    &RC3DS_SESSION_PROOF_RESPONSE_LAYOUT,
     &RC3DS_DEVICE_INFO_REQUEST_LAYOUT,
     &RC3DS_DEVICE_INFO_RESPONSE_LAYOUT,
     &RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT,

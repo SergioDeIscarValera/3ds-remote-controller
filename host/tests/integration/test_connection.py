@@ -6,6 +6,7 @@ from typing import ClassVar
 
 import pytest
 
+from rc3ds import session
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.protocol.codec import Field, Message
 from rc3ds.protocol.errors import ProtocolError
@@ -43,7 +44,7 @@ def response_frame(message: Message, request_id: int, message_type: int | None =
 
 @pytest.fixture
 async def connection(simulator_port: int) -> AsyncIterator[Connection]:
-    async with await Connection.open("127.0.0.1", simulator_port) as opened:
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as opened:
         yield opened
 
 

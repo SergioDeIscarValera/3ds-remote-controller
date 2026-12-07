@@ -6,11 +6,11 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from itertools import count
 from types import TracebackType
-from typing import Self, TypeVar
+from typing import Protocol, Self, TypeVar
 
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
+from rc3ds.protocol.frame import HEADER_SIZE, TAG_SIZE, FrameHeader, FrameKind
 from rc3ds.protocol.messages import ErrorCode, ErrorResponse, HelloRequest, HelloResponse
 
 ResponseT = TypeVar("ResponseT", bound=Message)
@@ -36,6 +36,14 @@ class ConnectionLostError(Exception):
     """The connection ended before the device answered."""
 
 
+class FrameSealer(Protocol):
+    """Seals the payloads a connection sends and opens those it receives, in order."""
+
+    def seal(self, header: bytes, payload: bytes) -> bytes: ...
+
+    def open(self, header: bytes, sealed: bytes) -> bytes: ...
+
+
 class Connection:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._reader = reader
@@ -43,6 +51,7 @@ class Connection:
         self._request_ids = count(1)
         self._pending: dict[int, asyncio.Future[_Reply]] = {}
         self._end_reason: Exception = ConnectionLostError("connection closed")
+        self._sealer: FrameSealer | None = None
         self._receiving = asyncio.create_task(self._receive_until_closed())
 
     @classmethod
@@ -58,6 +67,14 @@ class Connection:
     def peer_address(self) -> str:
         address: str = self._writer.get_extra_info("peername")[0]
         return address
+
+    @property
+    def sealed(self) -> bool:
+        return self._sealer is not None
+
+    def seal_with(self, sealer: FrameSealer) -> None:
+        """Seals every frame from now on; call it once the session's last plain reply came."""
+        self._sealer = sealer
 
     async def hello(self, client: str) -> HelloResponse:
         """Says who is calling and learns whether the agent or a game's probe answers."""
@@ -96,8 +113,12 @@ class Connection:
         request_id = next(self._request_ids) % _REQUEST_ID_MODULUS
         reply: asyncio.Future[_Reply] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = reply
-        header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload))
-        self._writer.write(header.encode() + payload)
+        overhead = TAG_SIZE if self._sealer is not None else 0
+        header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload) + overhead)
+        encoded = header.encode()
+        if self._sealer is not None:
+            payload = self._sealer.seal(encoded, payload)
+        self._writer.write(encoded + payload)
         return asyncio.create_task(
             self._await_reply(
                 message,
@@ -161,8 +182,11 @@ class Connection:
     async def _receive_until_closed(self) -> None:
         try:
             while True:
-                header = FrameHeader.decode(await self._reader.readexactly(HEADER_SIZE))
+                encoded = await self._reader.readexactly(HEADER_SIZE)
+                header = FrameHeader.decode(encoded)
                 payload = await self._reader.readexactly(header.payload_length)
+                if self._sealer is not None:
+                    payload = self._sealer.open(encoded, payload)
                 self._deliver(header, payload)
         except (asyncio.IncompleteReadError, OSError) as error:
             self._end_reason = self._end_reason_after(error)

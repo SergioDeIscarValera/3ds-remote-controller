@@ -9,6 +9,9 @@
 #ifndef RC3DS_FRAME_MAX_PAYLOAD
 #define RC3DS_FRAME_MAX_PAYLOAD 65536u
 #endif
+/* A sealed frame carries a message of up to RC3DS_FRAME_MAX_PAYLOAD bytes and its tag. */
+#define RC3DS_FRAME_TAG_SIZE 16u
+#define RC3DS_FRAME_MAX_WIRE_PAYLOAD (RC3DS_FRAME_MAX_PAYLOAD + RC3DS_FRAME_TAG_SIZE)
 
 typedef enum {
     RC3DS_FRAME_REQUEST = 0,

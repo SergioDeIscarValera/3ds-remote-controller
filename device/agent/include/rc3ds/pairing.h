@@ -13,11 +13,7 @@
 #define RC3DS_PAIRING_ANSWER_MS 60000u
 #define RC3DS_PAIR_PUBLIC_SIZE 32
 #define RC3DS_PAIR_COMMITMENT_SIZE 32
-#define RC3DS_CONSOLE_ID_SIZE 16
 #define RC3DS_PAIR_CODE_MODULUS 1000000u
-#define RC3DS_PAIRING_DIRECTORY "/3ds/rc3ds"
-#define RC3DS_PAIRINGS_PATH RC3DS_PAIRING_DIRECTORY "/pairings"
-#define RC3DS_CONSOLE_ID_PATH RC3DS_PAIRING_DIRECTORY "/console.id"
 
 typedef enum {
     RC3DS_PAIRING_IDLE,
@@ -38,6 +34,8 @@ typedef struct {
     uint32_t asked_at_ms;
     rc3ds_server *server;
     uint32_t request_id;
+    uint8_t console_id[RC3DS_CONSOLE_ID_SIZE];
+    bool has_console_id;
     rc3ds_route routes[RC3DS_PAIRING_ROUTE_COUNT];
 } rc3ds_pairing_service;
 
@@ -70,6 +68,12 @@ void rc3ds_pairing_answer(rc3ds_pairing_service *service, bool accepted);
 void rc3ds_pairing_tick(rc3ds_pairing_service *service);
 
 void rc3ds_pairing_connection_closed(rc3ds_pairing_service *service);
+
+/* The console's id: read from the SD card, or made and kept there the first time. */
+rc3ds_span rc3ds_pairing_console_id(rc3ds_pairing_service *service);
+
+/* What the server needs to hold sessions with the hosts this console accepts. */
+rc3ds_security rc3ds_pairing_security(rc3ds_pairing_service *service);
 
 /* Deletes every pairing the console keeps. */
 rc3ds_platform_result rc3ds_pairing_forget_all(const rc3ds_pairing_service *service);

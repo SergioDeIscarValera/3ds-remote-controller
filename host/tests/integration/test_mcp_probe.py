@@ -7,8 +7,7 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult, ImageContent
 
-from rc3ds import symbols
-from rc3ds.connection import Connection
+from rc3ds import session, symbols
 from rc3ds.discovery import Console
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import LogReadResponse, MetricsReadResponse, Role
@@ -354,7 +353,7 @@ async def test_game_metrics_without_frames_has_no_times(
 
 
 async def test_play_input_to_a_paused_game_is_queued(game: str, probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         await Probe(connection).pause()
 
     result = await call("play_input", {"steps": ["a"], "screenshot": True, "host": game})

@@ -49,6 +49,10 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
         run: make -C device/probe test
+      - name: Endpoint tests
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/net test
       - name: Build the simulator
         env:
           CC: ${{ matrix.compiler }}

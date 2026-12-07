@@ -23,6 +23,7 @@ class ErrorCode(IntEnum):
     INVALID_STATE = 6
     INVALID_ARGUMENT = 7
     PAIRING_DECLINED = 8
+    NOT_PAIRED = 9
 
 
 class EntryKind(IntEnum):
@@ -160,12 +161,14 @@ class HelloResponse(Message):
         Field("build", FieldType.U32),
         Field("title_id", FieldType.U64),
         Field("features", FieldType.U32),
+        Field("console_id", FieldType.BYTES),
     )
 
     role: Role
     build: int
     title_id: int
     features: int
+    console_id: bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,6 +245,44 @@ class PairFinishResponse(Message):
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("console_id", FieldType.BYTES),)
 
     console_id: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class SessionBeginRequest(Message):
+    TYPE: ClassVar[int] = 6
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("pairing_id", FieldType.BYTES),
+        Field("client_nonce", FieldType.BYTES),
+    )
+
+    pairing_id: bytes
+    client_nonce: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class SessionBeginResponse(Message):
+    TYPE: ClassVar[int] = 6
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("console_nonce", FieldType.BYTES),
+        Field("proof", FieldType.BYTES),
+    )
+
+    console_nonce: bytes
+    proof: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class SessionProofRequest(Message):
+    TYPE: ClassVar[int] = 7
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("proof", FieldType.BYTES),)
+
+    proof: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class SessionProofResponse(Message):
+    TYPE: ClassVar[int] = 7
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,9 +5,8 @@ import asyncio
 
 import pytest
 
-from rc3ds import cli, discovery, scenario, target
+from rc3ds import cli, discovery, scenario, session, target
 from rc3ds.agent import Agent
-from rc3ds.connection import Connection
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import CrashKind, Role
@@ -22,7 +21,7 @@ AGENT = 0x000400000F3D5A00
 
 async def back_to_the_agent(console: target.Target) -> None:
     """Stops a game left running, so each test starts from the agent."""
-    async with await Connection.open(console.address, console.port) as connection:
+    async with await session.connect(console.address, console.port, "rc3ds hardware") as connection:
         if (await connection.hello("rc3ds hardware")).role is Role.AGENT:
             return
         await Probe(connection).stop()
@@ -37,7 +36,7 @@ def installed(console: target.Target) -> target.Target:
 
 async def test_the_agent_answers_with_its_title(console: target.Target) -> None:
     await back_to_the_agent(console)
-    async with await Connection.open(console.address, console.port) as connection:
+    async with await session.connect(console.address, console.port, "rc3ds hardware") as connection:
         hello = await Agent(connection).hello()
 
     assert (hello.role, hello.title_id) == (Role.AGENT, AGENT)
@@ -60,12 +59,14 @@ async def test_a_crash_is_reported_and_the_console_returns_to_the_agent(
     installed: target.Target,
 ) -> None:
     await back_to_the_agent(installed)
-    async with await Connection.open(installed.address, installed.port) as connection:
+    async with await session.connect(
+        installed.address, installed.port, "rc3ds hardware"
+    ) as connection:
         await Agent(connection).launch(DEMO)
     game = await discovery.wait_for(installed.address, Role.PROBE, title_id=DEMO)
     assert game is not None
 
-    async with await Connection.open(game.address, game.port) as connection:
+    async with await session.connect(game.address, game.port, "rc3ds hardware") as connection:
         probe = Probe(connection)
         await probe.wait_for_main_loop()
         await probe.play_input(parse_steps(["select"]))

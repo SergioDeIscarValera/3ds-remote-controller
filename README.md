@@ -38,7 +38,8 @@ https://github.com/user-attachments/assets/b38d7201-8f5d-47eb-bd4f-d3b7d72ae726
 - **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI; agents run them with the `run_test` tool.
 - **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`.
 - **No address to type.** The agent announces itself on the network every 2 s.
-- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 500 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 3 tests in 40.4 s.
+- **Paired and sealed.** A host pairs once, with a six-digit code shown on both screens; the console serves no other host, and every frame after that is sealed with ChaCha20-Poly1305. A sealed install of the agent takes 4.9 to 5.4 s.
+- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 500 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 3 tests in 42.6 s.
 
 <div align="center">
 <img src="docs/readme/loop.svg" width="100%" alt="The loop, measured on an Old 3DS XL. Deploy: rc3ds install game.cia --launch, 226 KiB over the old build in 4.5 to 7.2 s. See: rc3ds screenshot, both screens back on the host in 79 to 309 ms. Drive: rc3ds input, the input lands on the same frames every run. Hold: a paused launch and rc3ds step 70, two runs give two screenshots with the same bytes. Measure: rc3ds metrics with a p95 budget of 16.8 ms fails at 22.73 ms with 768 sprites, exit status 1. Crash: rc3ds crash maps a data abort to its source line in 0.4 s.">
@@ -61,9 +62,12 @@ uv run rc3ds bootstrap ../device/agent/ctr/rc3ds-agent.cia --qr agent-qr.png
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
+Pair the host once. Both screens show a six-digit code: when they match, press A on the console and answer `y` on the host. The console then serves only paired hosts; holding L, R and START for 2 s on the agent's screen forgets them all.
+
 ```sh
 cd host
 uv run rc3ds discover
+uv run rc3ds pair
 uv run rc3ds info
 uv run rc3ds install game.cia --launch
 uv run rc3ds push assets.bin /3ds/game/

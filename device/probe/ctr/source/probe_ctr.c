@@ -25,14 +25,15 @@
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
-#include "rc3ds/ctr_console.h"
-#include "rc3ds/endpoint.h"
-#include "rc3ds/game_state.h"
-#include "rc3ds/launch.h"
-#include "rc3ds/probe.h"
 #include "crash_ctr.h"
 #include "input_ctr.h"
 #include "metrics_ctr.h"
+#include "rc3ds/ctr_console.h"
+#include "rc3ds/endpoint.h"
+#include "rc3ds/game_state.h"
+#include "rc3ds/keys.h"
+#include "rc3ds/launch.h"
+#include "rc3ds/probe.h"
 #include "screens_ctr.h"
 
 #include <3ds.h>
@@ -83,11 +84,13 @@ static struct {
     bool started;
     bool running;
     bool sockets_up;
+    bool randomness_up;
     atomic_bool quitting;
     Thread thread;
     rc3ds_probe probe;
     rc3ds_pacer pacer;
     rc3ds_endpoint endpoint;
+    rc3ds_keys keys;
     u8 name[NAME_CAPACITY];
 } probe;
 
@@ -175,6 +178,28 @@ static bool start_sockets(void)
     return true;
 }
 
+/* Session nonces must not repeat, so the probe serves nothing without the console's
+   randomness. */
+static bool start_randomness(void)
+{
+    probe.randomness_up = R_SUCCEEDED(psInit());
+    return probe.randomness_up;
+}
+
+static void stop_randomness(void)
+{
+    if (probe.randomness_up)
+        psExit();
+    probe.randomness_up = false;
+}
+
+static void random_bytes(void *context, uint8_t *out, size_t size)
+{
+    (void)context;
+    if (R_FAILED(PS_GenerateRandomBytes(out, size)))
+        svcBreak(USERBREAK_PANIC);
+}
+
 static uint64_t now_ms(void *context)
 {
     (void)context;
@@ -201,7 +226,9 @@ static bool open_endpoint(void)
                 .role = RC3DS_ROLE_PROBE,
                 .build = RC3DS_BUILD,
                 .title_id = rc3ds_own_title_id(),
+                .console_id = rc3ds_keys_console_id(&probe.keys),
             },
+        .security = rc3ds_keys_security(&probe.keys),
         .routes = probe.probe.routes,
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {probe.name, (uint32_t)read_console_name()},
@@ -242,6 +269,7 @@ static void shut_down(void)
     rc3ds_endpoint_close(&probe.endpoint);
     probe.running = false;
     stop_sockets();
+    stop_randomness();
 }
 
 /* A crashed game leaves at once when nobody can read its report. */
@@ -269,10 +297,16 @@ static void start(void)
     follow_the_launch();
     rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
-    if (!start_sockets())
+    if (!start_randomness())
         return;
+    rc3ds_keys_init(&probe.keys, "sdmc:", random_bytes);
+    if (!start_sockets()) {
+        stop_randomness();
+        return;
+    }
     if (!open_endpoint()) {
         stop_sockets();
+        stop_randomness();
         return;
     }
     probe.thread =
@@ -280,6 +314,7 @@ static void start(void)
     if (probe.thread == NULL) {
         rc3ds_endpoint_close(&probe.endpoint);
         stop_sockets();
+        stop_randomness();
         return;
     }
     probe.running = true;

@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from rc3ds.pairing import Pairing, PairingStore
+
 SIMULATOR_DIRECTORY = Path(__file__).resolve().parents[3] / "device" / "simulator"
+CONSOLE_ID = bytes.fromhex("5e5510ed5e5510ed5e5510ed5e5510ed")
+PAIRING_ID = bytes.fromhex("1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d")
+PAIRING_KEY = bytes(range(0x40, 0x60))
+HOST_NAME = b"rc3ds tests"
+HOST_CAPACITY = 32
 
 
 @pytest.fixture(scope="session")
@@ -15,8 +22,36 @@ def simulator_binary() -> Path:
 
 
 @pytest.fixture
-def simulator_state(tmp_path: Path) -> Path:
-    return tmp_path
+def simulator_state(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The simulated console's files, apart from the test's own tmp_path."""
+    return tmp_path_factory.mktemp("simulator")
+
+
+@pytest.fixture
+def paired_host(
+    simulator_state: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Pairing | None:
+    """This host and the simulated console, paired as if rc3ds pair had run, so the card
+    holds /3ds/rc3ds as a paired console's does; a module that tests pairing overrides it."""
+    console = simulator_state / "sd" / "3ds" / "rc3ds"
+    console.mkdir(parents=True)
+    (console / "console.id").write_bytes(CONSOLE_ID)
+    record = (
+        PAIRING_ID + PAIRING_KEY + bytes([len(HOST_NAME)]) + HOST_NAME.ljust(HOST_CAPACITY, b"\0")
+    )
+    (console / "pairings").write_bytes(b"RC3P" + bytes([1, 1]) + record)
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("host")))
+    paired = Pairing(
+        console_id=CONSOLE_ID.hex(),
+        pairing_id=PAIRING_ID.hex(),
+        key=PAIRING_KEY.hex(),
+        address="127.0.0.1",
+        name="simulator",
+        paired_at="2026-12-07T00:00:00+00:00",
+    )
+    PairingStore().keep(paired)
+    return paired
 
 
 @pytest.fixture
@@ -49,7 +84,10 @@ def _listening_port(process: subprocess.Popen[str]) -> int:
 
 @pytest.fixture
 def simulator_process(
-    simulator_binary: Path, simulator_state: Path, simulator_pairing: str
+    simulator_binary: Path,
+    simulator_state: Path,
+    simulator_pairing: str,
+    paired_host: Pairing | None,
 ) -> Iterator[subprocess.Popen[str]]:
     yield from _spawn(simulator_binary, simulator_state, simulator_pairing)
 
@@ -60,7 +98,9 @@ def simulator_port(simulator_process: subprocess.Popen[str]) -> int:
 
 
 @pytest.fixture
-def probe_process(simulator_binary: Path, simulator_state: Path) -> Iterator[subprocess.Popen[str]]:
+def probe_process(
+    simulator_binary: Path, simulator_state: Path, paired_host: Pairing | None
+) -> Iterator[subprocess.Popen[str]]:
     """A game that links the probe; it exits once stopped."""
     yield from _spawn(simulator_binary.with_name("rc3ds-probe-simulator"), simulator_state)
 

@@ -49,8 +49,10 @@ def values_for(field: Field) -> st.SearchStrategy[Any]:
 
 
 def test_hello_response_matches_the_bytes_the_core_produces() -> None:
-    response = HelloResponse(role=Role.PROBE, build=42, title_id=0x000400000F3D5000, features=5)
-    assert response.encode() == bytes.fromhex("01 2a000000 00503d0f00000400 05000000")
+    response = HelloResponse(
+        role=Role.PROBE, build=42, title_id=0x000400000F3D5000, features=5, console_id=b"\xad\x6e"
+    )
+    assert response.encode() == bytes.fromhex("01 2a000000 00503d0f00000400 05000000 0200 ad6e")
 
 
 def test_discover_response_matches_the_bytes_the_core_produces() -> None:

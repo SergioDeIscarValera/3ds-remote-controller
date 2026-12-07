@@ -413,6 +413,15 @@ Monocypher 4.0.2, built with the probe's flags (`-O2`, ARM11 at 268 MHz), in a t
 
 Screenshots travel compressed: 3 to 190 KB in the scenes measured under [Screenshot compression](#screenshot-compression), 80 to 483 ms from request to image. Sealing them adds under 1 ms to 32 ms, at most 7% of the round trip. A tag alone would save 19 ms on the largest and leave game output, files and CIAs readable on the network, so every frame is sealed. BLAKE2b is half as fast as the seal and stays on small inputs: key derivation and the proof after `hello`. Pairing costs two X25519 operations on the console, 16 ms.
 
+With sessions in place, agent build 304, on the same console and network the same evening:
+
+| Measure | Plain, build 291 | Sealed, build 304 |
+|---|---|---|
+| `rc3ds install` of the agent, 267,200 bytes | 7.1 s | 4.9 and 5.4 s |
+| `pytest -m hardware`, 3 tests with the demo's scenarios | 40.4 s | 42.6 s |
+
+The install varies more with the Wi-Fi than with sealing, which adds about 45 ms over 267 KB at 6 MB/s.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.

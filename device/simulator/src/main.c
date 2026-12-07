@@ -16,13 +16,6 @@ enum { SIMULATOR_BUILD = 0, SD_MODE = 0755, STEP_MS = 50 };
 
 #define NAME "simulator"
 
-static const rc3ds_identity IDENTITY = {
-    .role = RC3DS_ROLE_AGENT,
-    .build = SIMULATOR_BUILD,
-    .title_id = 0x000400000F3D5A00,
-    .features = 0,
-};
-
 static void connection_closed(void *context)
 {
     rc3ds_agent_connection_closed(context);
@@ -67,7 +60,14 @@ int main(int argc, char **argv)
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
         .port = port,
-        .identity = IDENTITY,
+        .identity =
+            {
+                .role = RC3DS_ROLE_AGENT,
+                .build = SIMULATOR_BUILD,
+                .title_id = 0x000400000F3D5A00,
+                .console_id = rc3ds_pairing_console_id(&agent.pairing),
+            },
+        .security = rc3ds_pairing_security(&agent.pairing),
         .routes = agent.routes,
         .route_count = RC3DS_AGENT_ROUTE_COUNT,
         .name = {(const uint8_t *)NAME, sizeof NAME - 1},

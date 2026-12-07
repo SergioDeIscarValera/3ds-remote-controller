@@ -9,7 +9,13 @@ from rc3ds.protocol.errors import (
     ProtocolError,
     UnsupportedVersionError,
 )
-from rc3ds.protocol.frame import HEADER_SIZE, MAX_PAYLOAD, FrameHeader, FrameKind
+from rc3ds.protocol.frame import (
+    HEADER_SIZE,
+    MAX_PAYLOAD,
+    MAX_WIRE_PAYLOAD,
+    FrameHeader,
+    FrameKind,
+)
 
 GOLDEN_RESPONSE = bytes.fromhex("52433344 01 05 3412 efbeadde 00000100")
 GOLDEN_HEADER = FrameHeader(
@@ -72,7 +78,7 @@ def test_arbitrary_bytes_decode_exactly_or_are_rejected(data: bytes) -> None:
         (5, 0x08, BadFlagsError),
         (5, 0x80, BadFlagsError),
         (5, 0x03, BadFlagsError),
-        (12, 0x01, PayloadTooLargeError),
+        (12, 0x11, PayloadTooLargeError),
         (15, 0xFF, PayloadTooLargeError),
     ],
 )
@@ -81,13 +87,18 @@ def test_rejects_invalid_headers(offset: int, value: int, error: type[ProtocolEr
         FrameHeader.decode(golden_with(offset, value))
 
 
+def test_a_sealed_message_of_the_largest_size_fits() -> None:
+    header = FrameHeader.decode(golden_with(12, 0x10))
+    assert header.payload_length == MAX_WIRE_PAYLOAD == MAX_PAYLOAD + 16
+
+
 @pytest.mark.parametrize(
     ("message_type", "request_id", "payload_length"),
     [
         (0x10000, 1, 0),
         (-1, 1, 0),
         (1, 0x100000000, 0),
-        (1, 1, MAX_PAYLOAD + 1),
+        (1, 1, MAX_WIRE_PAYLOAD + 1),
     ],
 )
 def test_refuses_to_build_a_header_that_cannot_be_encoded(

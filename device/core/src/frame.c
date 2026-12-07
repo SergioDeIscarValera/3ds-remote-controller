@@ -75,7 +75,7 @@ rc3ds_frame_status rc3ds_frame_header_decode(const uint8_t in[RC3DS_FRAME_HEADER
         return RC3DS_FRAME_BAD_FLAGS;
 
     uint32_t payload_length = read_u32(in + PAYLOAD_LENGTH_OFFSET);
-    if (payload_length > RC3DS_FRAME_MAX_PAYLOAD)
+    if (payload_length > RC3DS_FRAME_MAX_WIRE_PAYLOAD)
         return RC3DS_FRAME_PAYLOAD_TOO_LARGE;
 
     header->kind = (rc3ds_frame_kind)kind;

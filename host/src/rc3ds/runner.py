@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rc3ds import crash, discovery, golden, metrics, screens, state
+from rc3ds import crash, discovery, golden, metrics, screens, session, state
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.probe import FrameStalledError, InputStalledError, Probe
@@ -99,7 +99,7 @@ class _Run:
 
     async def connect(self) -> Connection:
         if self.connection is None:
-            self.connection = await Connection.open(self.address, self.port)
+            self.connection = await session.connect(self.address, self.port, CLIENT_NAME)
         return self.connection
 
     async def disconnect(self) -> None:

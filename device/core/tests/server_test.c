@@ -31,6 +31,7 @@ static const rc3ds_identity IDENTITY = {
     .build = 7,
     .title_id = 0x000400000F3D5000,
     .features = 3,
+    .console_id = {(const uint8_t *)"0123456789abcdef", 16},
 };
 
 static bool write_to_sink(void *context, const uint8_t *data, size_t size)
@@ -145,6 +146,8 @@ static void hello_reports_the_identity(void)
     CHECK(hello.build == IDENTITY.build);
     CHECK(hello.title_id == IDENTITY.title_id);
     CHECK(hello.features == IDENTITY.features);
+    CHECK(hello.console_id.length == 16);
+    CHECK(memcmp(hello.console_id.data, "0123456789abcdef", 16) == 0);
 }
 
 static void ping_echoes_the_token(void)

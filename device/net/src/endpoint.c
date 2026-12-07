@@ -86,6 +86,7 @@ static void accept_client(rc3ds_endpoint *endpoint)
 {
     rc3ds_server_config server = {
         .identity = endpoint->config.identity,
+        .security = endpoint->config.security,
         .routes = endpoint->config.routes,
         .route_count = endpoint->config.route_count,
         .write = write_all,
@@ -108,6 +109,7 @@ static void drop_client(rc3ds_endpoint *endpoint)
 {
     struct linger reset = {.l_onoff = 1, .l_linger = 0};
 
+    rc3ds_server_end(&endpoint->server);
     if (endpoint->config.connection_closed != NULL)
         endpoint->config.connection_closed(endpoint->config.context);
     setsockopt(endpoint->client, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
@@ -204,6 +206,8 @@ bool rc3ds_endpoint_open(rc3ds_endpoint *endpoint, const rc3ds_endpoint_config *
     endpoint->discovery = NO_SOCKET;
     endpoint->client = NO_SOCKET;
     endpoint->next_announce_ms = 0;
+    if (config->security.find_key == NULL || config->security.random == NULL)
+        return false;
     if (!open_sockets(endpoint))
         return false;
     endpoint->card = (rc3ds_discover_response){

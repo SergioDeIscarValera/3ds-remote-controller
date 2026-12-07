@@ -94,7 +94,9 @@ static void rejects_reserved_flags_and_unknown_kinds(void)
 static void rejects_a_payload_over_the_limit(void)
 {
     rc3ds_frame_header header;
-    CHECK(decode_golden_with(12, 0x01, &header) == RC3DS_FRAME_PAYLOAD_TOO_LARGE);
+    CHECK(decode_golden_with(12, 0x10, &header) == RC3DS_FRAME_OK);
+    CHECK(header.payload_length == RC3DS_FRAME_MAX_WIRE_PAYLOAD);
+    CHECK(decode_golden_with(12, 0x11, &header) == RC3DS_FRAME_PAYLOAD_TOO_LARGE);
     CHECK(decode_golden_with(15, 0xFF, &header) == RC3DS_FRAME_PAYLOAD_TOO_LARGE);
 }
 

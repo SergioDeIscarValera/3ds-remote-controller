@@ -15,7 +15,8 @@ FUZZ_CC      ?= clang
 FUZZ_SECONDS ?= 30
 FUZZ_BUILD   := build/fuzz
 FUZZ_CFLAGS  := -std=c17 -g -O1 $(WARNINGS) -fsanitize=fuzzer,address,undefined \
-                -fno-sanitize-recover=all -Iinclude -DRC3DS_FRAME_MAX_PAYLOAD=256u
+                -fno-sanitize-recover=all -Iinclude -I$(MONOCYPHER) -DRC3DS_FRAME_MAX_PAYLOAD=256u
+FUZZ_VENDORED := $(FUZZ_BUILD)/monocypher.o
 FUZZERS      := $(patsubst fuzz/%_fuzz.c,$(FUZZ_BUILD)/%_fuzz,$(wildcard fuzz/*_fuzz.c))
 
 .PHONY: test fuzz clean
@@ -41,9 +42,13 @@ fuzz: $(FUZZERS)
 			|| exit 1; \
 	done
 
-$(FUZZ_BUILD)/%_fuzz: fuzz/%_fuzz.c $(SOURCES) $(wildcard include/rc3ds/*.h)
+$(FUZZ_BUILD)/%_fuzz: fuzz/%_fuzz.c $(SOURCES) $(wildcard include/rc3ds/*.h) $(FUZZ_VENDORED)
 	@mkdir -p $(FUZZ_BUILD)
-	$(FUZZ_CC) $(FUZZ_CFLAGS) $< $(SOURCES) -o $@
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $< $(SOURCES) $(FUZZ_VENDORED) -o $@
+
+$(FUZZ_VENDORED): $(MONOCYPHER)/monocypher.c $(MONOCYPHER)/monocypher.h
+	@mkdir -p $(FUZZ_BUILD)
+	$(FUZZ_CC) -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -c $< -o $@
 
 clean:
 	rm -rf build

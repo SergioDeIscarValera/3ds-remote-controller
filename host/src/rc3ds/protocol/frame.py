@@ -13,6 +13,9 @@ from rc3ds.protocol.errors import (
 
 PROTOCOL_VERSION = 1
 MAX_PAYLOAD = 65536
+TAG_SIZE = 16
+MAX_WIRE_PAYLOAD = MAX_PAYLOAD + TAG_SIZE
+"""A sealed frame carries a message of up to MAX_PAYLOAD bytes and its tag."""
 
 _MAGIC = b"RC3D"
 _LAYOUT = struct.Struct("<4sBBHII")
@@ -44,8 +47,8 @@ class FrameHeader:
             raise ValueError(f"message type {self.type} does not fit in 16 bits")
         if not 0 <= self.request_id <= _MAX_REQUEST_ID:
             raise ValueError(f"request id {self.request_id} does not fit in 32 bits")
-        if not 0 <= self.payload_length <= MAX_PAYLOAD:
-            raise ValueError(f"payload length {self.payload_length} exceeds {MAX_PAYLOAD}")
+        if not 0 <= self.payload_length <= MAX_WIRE_PAYLOAD:
+            raise ValueError(f"payload length {self.payload_length} exceeds {MAX_WIRE_PAYLOAD}")
 
     def encode(self) -> bytes:
         flags = self.kind | (_MORE_FOLLOWS_FLAG if self.more_follows else 0)
@@ -63,8 +66,8 @@ class FrameHeader:
         kind = flags & _KIND_MASK
         if flags & ~_KNOWN_FLAGS or kind > FrameKind.EVENT:
             raise BadFlagsError(f"flags 0x{flags:02x}")
-        if payload_length > MAX_PAYLOAD:
-            raise PayloadTooLargeError(f"{payload_length} bytes, limit {MAX_PAYLOAD}")
+        if payload_length > MAX_WIRE_PAYLOAD:
+            raise PayloadTooLargeError(f"{payload_length} bytes, limit {MAX_WIRE_PAYLOAD}")
         return cls(
             kind=FrameKind(kind),
             type=message_type,
