@@ -12,15 +12,17 @@ from rc3ds import bootstrap, cia, discovery, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
+from rc3ds.probe import Probe
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.messages import DeviceInfoResponse, DirectoryEntry, EntryKind
+from rc3ds.protocol.messages import DeviceInfoResponse, DirectoryEntry, EntryKind, Role
 from rc3ds.target import TargetError
 
 HOST_VARIABLE = target.HOST_VARIABLE
+CLIENT_NAME = "rc3ds"
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
-Command = Callable[[Agent, argparse.Namespace], Awaitable[None]]
+Command = Callable[[Connection, argparse.Namespace], Awaitable[None]]
 
 
 def _title_id(text: str) -> int:
@@ -92,13 +94,15 @@ async def _bootstrap(arguments: argparse.Namespace) -> None:
             )
 
 
-async def _info(agent: Agent, arguments: argparse.Namespace) -> None:
-    hello = await agent.hello()
-    print(f"agent    build {hello.build}, title {hello.title_id:016X}")
-    print(_describe(await agent.device_info()))
+async def _info(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await connection.hello(CLIENT_NAME)
+    print(f"{hello.role.name.lower():<8} build {hello.build}, title {hello.title_id:016X}")
+    if hello.role is Role.AGENT:
+        print(_describe(await Agent(connection).device_info()))
 
 
-async def _install(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _install(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     data = arguments.file.read_bytes()
     identifier = cia.title_id(data)
     report = await agent.install(data)
@@ -111,17 +115,43 @@ async def _install(agent: Agent, arguments: argparse.Namespace) -> None:
         print(f"launched {identifier:016X}")
 
 
-async def _launch(agent: Agent, arguments: argparse.Namespace) -> None:
-    await agent.launch(arguments.title)
-    print(f"launched {arguments.title:016X}")
+async def _launch(connection: Connection, arguments: argparse.Namespace) -> None:
+    started = time.monotonic()
+    await Agent(connection).launch(arguments.title)
+    print(f"launched {arguments.title:016X}", flush=True)
+    if arguments.wait:
+        await _wait_for(connection.peer_address, Role.PROBE, started, arguments.title)
 
 
-async def _delete(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await connection.hello(CLIENT_NAME)
+    if hello.role is not Role.PROBE:
+        raise TargetError("the console runs the agent, not a game that links the probe")
+    started = time.monotonic()
+    await Probe(connection).stop()
+    print(f"stopped {hello.title_id:016X}", flush=True)
+    if arguments.wait:
+        await _wait_for(connection.peer_address, Role.AGENT, started)
+
+
+async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
+    console = await discovery.wait_for(address, role, title_id=title_id)
+    if console is None:
+        raise TimeoutError(
+            f"no {role.name.lower()} answered at {address} in {discovery.RETURN_TIMEOUT:g} s"
+        )
+    elapsed = time.monotonic() - started
+    print(f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s")
+
+
+async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     await agent.delete(arguments.title)
     print(f"deleted {arguments.title:016X}")
 
 
-async def _push(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _push(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     data = arguments.file.read_bytes()
     remote: str = arguments.destination
     if remote.endswith("/"):
@@ -132,7 +162,8 @@ async def _push(agent: Agent, arguments: argparse.Namespace) -> None:
     print(f"pushed {arguments.file.name} to {remote}: {_transfer(len(data), elapsed)}")
 
 
-async def _pull(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _pull(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     local: Path = arguments.destination
     if local.is_dir():
         local /= posixpath.basename(arguments.source)
@@ -143,7 +174,8 @@ async def _pull(agent: Agent, arguments: argparse.Namespace) -> None:
     print(f"pulled {arguments.source} to {local}: {_transfer(len(data), elapsed)}")
 
 
-async def _list(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     entries = await agent.list_directory(arguments.path)
     for entry in sorted(
         entries, key=lambda e: (e.kind is not EntryKind.DIRECTORY, e.name.casefold())
@@ -151,12 +183,14 @@ async def _list(agent: Agent, arguments: argparse.Namespace) -> None:
         print(_listing_line(entry))
 
 
-async def _remove(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _remove(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     await agent.delete_path(arguments.path)
     print(f"deleted {arguments.path}")
 
 
-async def _make_directory(agent: Agent, arguments: argparse.Namespace) -> None:
+async def _make_directory(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
     await agent.create_directory(arguments.path)
     print(f"created {arguments.path}")
 
@@ -202,11 +236,21 @@ def _parser() -> argparse.ArgumentParser:
 
     launch = commands.add_parser("launch", help="start an installed title")
     launch.add_argument("title", type=_title_id, help="title id in hexadecimal")
+    launch.add_argument("--wait", action="store_true", help="wait until the game's probe answers")
     launch.set_defaults(run=_launch)
 
     delete = commands.add_parser("delete", help="delete an installed title")
     delete.add_argument("title", type=_title_id, help="title id in hexadecimal")
     delete.set_defaults(run=_delete)
+
+    stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
+    stop.add_argument(
+        "--no-wait",
+        dest="wait",
+        action="store_false",
+        help="return without waiting for the agent to answer again",
+    )
+    stop.set_defaults(run=_stop)
 
     push = commands.add_parser("push", help="copy a file to the SD card")
     push.add_argument("file", type=Path)
@@ -246,7 +290,7 @@ async def _run(arguments: argparse.Namespace) -> None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
     async with await Connection.open(console.address, console.port) as connection:
         command: Command = arguments.run
-        await command(Agent(connection), arguments)
+        await command(connection, arguments)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -9,7 +9,7 @@ from typing import Self, TypeVar
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
-from rc3ds.protocol.messages import ErrorCode, ErrorResponse
+from rc3ds.protocol.messages import ErrorCode, ErrorResponse, HelloRequest, HelloResponse
 
 ResponseT = TypeVar("ResponseT", bound=Message)
 
@@ -46,6 +46,15 @@ class Connection:
         async with asyncio.timeout(timeout):
             reader, writer = await asyncio.open_connection(host, port)
         return cls(reader, writer)
+
+    @property
+    def peer_address(self) -> str:
+        address: str = self._writer.get_extra_info("peername")[0]
+        return address
+
+    async def hello(self, client: str) -> HelloResponse:
+        """Says who is calling and learns whether the agent or a game's probe answers."""
+        return await self.request(HelloRequest(client), HelloResponse)
 
     async def __aenter__(self) -> Self:
         return self

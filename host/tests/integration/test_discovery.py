@@ -2,7 +2,7 @@ import asyncio
 import socket
 import time
 
-from rc3ds.discovery import discover
+from rc3ds.discovery import discover, wait_for
 from rc3ds.protocol.frame import FrameHeader, FrameKind
 from rc3ds.protocol.messages import DiscoverResponse, Role
 
@@ -17,8 +17,8 @@ def free_udp_port() -> int:
         return port
 
 
-def announcement(name: str, port: int) -> bytes:
-    card = DiscoverResponse(role=Role.AGENT, build=1, title_id=2, port=port, name=name).encode()
+def announcement(name: str, port: int, role: Role = Role.AGENT) -> bytes:
+    card = DiscoverResponse(role=role, build=1, title_id=2, port=port, name=name).encode()
     return FrameHeader(FrameKind.EVENT, DiscoverResponse.TYPE, 0, len(card)).encode() + card
 
 
@@ -79,3 +79,32 @@ async def test_a_listen_port_held_by_another_program_falls_back_to_queries(
         )
 
     assert len(consoles) == 1
+
+
+async def test_waiting_for_a_role_ignores_the_others_until_it_comes() -> None:
+    listen_port = free_udp_port()
+
+    async def agent_then_probe() -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as announcer:
+            for role in (Role.AGENT, Role.AGENT, Role.PROBE):
+                await asyncio.sleep(0.1)
+                announcer.sendto(announcement("kitchen", 4000, role), (LOOPBACK, listen_port))
+
+    started = time.monotonic()
+    announcing = asyncio.create_task(agent_then_probe())
+    console = await wait_for(
+        LOOPBACK, Role.PROBE, timeout=5.0, port=free_udp_port(), listen_port=listen_port
+    )
+    await announcing
+
+    assert console is not None
+    assert console.role is Role.PROBE
+    assert time.monotonic() - started < 1.0
+
+
+async def test_waiting_gives_up_after_its_timeout() -> None:
+    console = await wait_for(
+        LOOPBACK, Role.PROBE, timeout=SHORT_TIMEOUT, port=free_udp_port(), listen_port=None
+    )
+
+    assert console is None
