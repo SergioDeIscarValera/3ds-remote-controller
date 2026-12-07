@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import posixpath
 import sys
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
@@ -11,10 +13,11 @@ from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.messages import DeviceInfoResponse
+from rc3ds.protocol.messages import DeviceInfoResponse, DirectoryEntry, EntryKind
 from rc3ds.target import TargetError
 
 HOST_VARIABLE = target.HOST_VARIABLE
+KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
 Command = Callable[[Agent, argparse.Namespace], Awaitable[None]]
@@ -40,6 +43,17 @@ def _describe(info: DeviceInfoResponse) -> str:
             f"sd free  {free:.1f} of {total:.1f} GiB",
         ]
     )
+
+
+def _transfer(size: int, seconds: float) -> str:
+    rate = size / KIBIBYTE / max(seconds, 1e-3)
+    return f"{size} bytes in {seconds:.1f} s ({rate:.0f} KiB/s)"
+
+
+def _listing_line(entry: DirectoryEntry) -> str:
+    if entry.kind is EntryKind.DIRECTORY:
+        return f"{'':>10}  {entry.name}/"
+    return f"{entry.size:>10}  {entry.name}"
 
 
 def _card(console: discovery.Console) -> str:
@@ -86,6 +100,46 @@ async def _delete(agent: Agent, arguments: argparse.Namespace) -> None:
     print(f"deleted {arguments.title:016X}")
 
 
+async def _push(agent: Agent, arguments: argparse.Namespace) -> None:
+    data = arguments.file.read_bytes()
+    remote: str = arguments.destination
+    if remote.endswith("/"):
+        remote += arguments.file.name
+    started = time.monotonic()
+    await agent.write_file(remote, data)
+    elapsed = time.monotonic() - started
+    print(f"pushed {arguments.file.name} to {remote}: {_transfer(len(data), elapsed)}")
+
+
+async def _pull(agent: Agent, arguments: argparse.Namespace) -> None:
+    local: Path = arguments.destination
+    if local.is_dir():
+        local /= posixpath.basename(arguments.source)
+    started = time.monotonic()
+    data = await agent.read_file(arguments.source)
+    local.write_bytes(data)
+    elapsed = time.monotonic() - started
+    print(f"pulled {arguments.source} to {local}: {_transfer(len(data), elapsed)}")
+
+
+async def _list(agent: Agent, arguments: argparse.Namespace) -> None:
+    entries = await agent.list_directory(arguments.path)
+    for entry in sorted(
+        entries, key=lambda e: (e.kind is not EntryKind.DIRECTORY, e.name.casefold())
+    ):
+        print(_listing_line(entry))
+
+
+async def _remove(agent: Agent, arguments: argparse.Namespace) -> None:
+    await agent.delete_path(arguments.path)
+    print(f"deleted {arguments.path}")
+
+
+async def _make_directory(agent: Agent, arguments: argparse.Namespace) -> None:
+    await agent.create_directory(arguments.path)
+    print(f"created {arguments.path}")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rc3ds", description="Drive the rc3ds agent on a 3DS.")
     parser.add_argument(
@@ -117,6 +171,30 @@ def _parser() -> argparse.ArgumentParser:
     delete = commands.add_parser("delete", help="delete an installed title")
     delete.add_argument("title", type=_title_id, help="title id in hexadecimal")
     delete.set_defaults(run=_delete)
+
+    push = commands.add_parser("push", help="copy a file to the SD card")
+    push.add_argument("file", type=Path)
+    push.add_argument("destination", help="SD card path; one ending in / keeps the file name")
+    push.set_defaults(run=_push)
+
+    pull = commands.add_parser("pull", help="copy a file from the SD card")
+    pull.add_argument("source", help="SD card path")
+    pull.add_argument(
+        "destination", type=Path, nargs="?", default=Path(), help="file or directory (default: .)"
+    )
+    pull.set_defaults(run=_pull)
+
+    listing = commands.add_parser("ls", help="list a directory on the SD card")
+    listing.add_argument("path", nargs="?", default="/", help="SD card path (default: /)")
+    listing.set_defaults(run=_list)
+
+    remove = commands.add_parser("rm", help="delete a file or an empty directory on the SD card")
+    remove.add_argument("path", help="SD card path")
+    remove.set_defaults(run=_remove)
+
+    make_directory = commands.add_parser("mkdir", help="create a directory on the SD card")
+    make_directory.add_argument("path", help="SD card path")
+    make_directory.set_defaults(run=_make_directory)
     return parser
 
 
