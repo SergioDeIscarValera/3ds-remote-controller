@@ -4,7 +4,11 @@
    aptMainLoop  the first call starts the probe; it returns false once the host asks
                 the game to stop, so the game leaves its loop and runs its own cleanup.
    socInit      the probe and the game share one soc:u session, which libctru cannot
-   socExit      open twice and closes without counting its users. */
+   socExit      open twice and closes without counting its users.
+   consoleInit  replaces stdout and stderr, so the probe captures them again.
+
+   stdout and stderr are captured from before main, so output written before a
+   console exists, or by a game that never opens one, is kept too. */
 
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
@@ -16,7 +20,9 @@
 #include <malloc.h>
 #include <netinet/in.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <sys/iosupport.h>
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -37,6 +43,20 @@
 bool __real_aptMainLoop(void);
 Result __real_socInit(u32 *context_addr, u32 context_size);
 Result __real_socExit(void);
+PrintConsole *__real_consoleInit(gfxScreen_t screen, PrintConsole *console);
+
+typedef struct {
+    int stream;
+    devoptab_t tee;
+    const devoptab_t *forward;
+} captured_stream;
+
+static struct {
+    rc3ds_log log;
+    LightLock writers;
+    captured_stream out;
+    captured_stream err;
+} output;
 
 static struct {
     bool started;
@@ -48,6 +68,56 @@ static struct {
     rc3ds_endpoint endpoint;
     u8 name[NAME_CAPACITY];
 } probe;
+
+static ssize_t record(captured_stream *stream, struct _reent *reent, void *file, const char *data,
+                      size_t length)
+{
+    LightLock_Lock(&output.writers);
+    rc3ds_log_write(&output.log, (const uint8_t *)data, length);
+    LightLock_Unlock(&output.writers);
+    if (stream->forward != NULL && stream->forward->write_r != NULL)
+        return stream->forward->write_r(reent, file, data, length);
+    return (ssize_t)length;
+}
+
+static ssize_t record_out(struct _reent *reent, void *file, const char *data, size_t length)
+{
+    return record(&output.out, reent, file, data, length);
+}
+
+static ssize_t record_err(struct _reent *reent, void *file, const char *data, size_t length)
+{
+    return record(&output.err, reent, file, data, length);
+}
+
+static void capture(captured_stream *stream,
+                    ssize_t (*write)(struct _reent *, void *, const char *, size_t))
+{
+    const devoptab_t *current = devoptab_list[stream->stream];
+    if (current == &stream->tee)
+        return;
+    stream->forward = current;
+    if (current != NULL)
+        stream->tee = *current;
+    stream->tee.write_r = write;
+    devoptab_list[stream->stream] = &stream->tee;
+}
+
+static void capture_output(void)
+{
+    capture(&output.out, record_out);
+    capture(&output.err, record_err);
+}
+
+__attribute__((constructor)) static void capture_from_the_start(void)
+{
+    rc3ds_log_init(&output.log);
+    LightLock_Init(&output.writers);
+    output.out.stream = STD_OUT;
+    output.err.stream = STD_ERR;
+    capture_output();
+    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
+}
 
 static void return_to_the_agent_on_exit(void)
 {
@@ -150,7 +220,7 @@ static void start(void)
 {
     probe.started = true;
     return_to_the_agent_on_exit();
-    rc3ds_probe_init(&probe.probe);
+    rc3ds_probe_init(&probe.probe, &output.log);
     atomic_init(&probe.quitting, false);
     if (!start_sockets())
         return;
@@ -171,6 +241,7 @@ static void start(void)
 
 bool __wrap_aptMainLoop(void)
 {
+    capture_output();
     if (!probe.started)
         start();
     bool keep_running = __real_aptMainLoop();
@@ -193,4 +264,11 @@ Result __wrap_socExit(void)
         return 0;
     stop_sockets();
     return 0;
+}
+
+PrintConsole *__wrap_consoleInit(gfxScreen_t screen, PrintConsole *console)
+{
+    PrintConsole *opened = __real_consoleInit(screen, console);
+    capture_output();
+    return opened;
 }

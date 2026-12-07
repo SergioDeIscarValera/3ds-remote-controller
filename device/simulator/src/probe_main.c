@@ -6,10 +6,14 @@
 
 #include <netinet/in.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
 
 #define NAME "simulator"
+#define TICK_MS 100
 
-/* A game that links the probe. It records "stop" in events.log and exits when stopped. */
+/* A game that links the probe. Its output is "probe simulator ready" and then
+   "tick N" every 100 ms; it records "stop" in events.log and exits when stopped. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
     .build = 0,
@@ -27,8 +31,21 @@ static void record(const char *directory, const char *event)
     fclose(log);
 }
 
+static void say(rc3ds_log *log, const char *text)
+{
+    rc3ds_log_write(log, (const uint8_t *)text, strlen(text));
+}
+
+static uint64_t now_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
 int main(int argc, char **argv)
 {
+    static rc3ds_log log;
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     uint16_t port;
@@ -36,7 +53,8 @@ int main(int argc, char **argv)
     if (!simulator_arguments(argc, argv, &port, &directory))
         return 2;
 
-    rc3ds_probe_init(&probe);
+    rc3ds_log_init(&log);
+    rc3ds_probe_init(&probe, &log);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
         .port = port,
@@ -52,8 +70,17 @@ int main(int argc, char **argv)
     printf("listening on 127.0.0.1:%u\n", rc3ds_endpoint_port(&endpoint));
     fflush(stdout);
 
-    while (!rc3ds_probe_stop_requested(&probe))
-        rc3ds_endpoint_step(&endpoint, -1);
+    say(&log, "probe simulator ready\n");
+    uint64_t next_tick = now_ms() + TICK_MS;
+    for (unsigned tick = 1; !rc3ds_probe_stop_requested(&probe);) {
+        rc3ds_endpoint_step(&endpoint, TICK_MS);
+        if (now_ms() < next_tick)
+            continue;
+        char line[32];
+        snprintf(line, sizeof line, "tick %u\n", tick++);
+        say(&log, line);
+        next_tick += TICK_MS;
+    }
     record(directory, "stop");
     rc3ds_endpoint_close(&endpoint);
     return 0;
