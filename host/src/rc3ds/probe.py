@@ -34,6 +34,8 @@ from rc3ds.protocol.messages import (
     ScreenshotReadResponse,
     ScreenshotRequest,
     ScreenshotResponse,
+    StateReadRequest,
+    StateReadResponse,
 )
 from rc3ds.screens import Image, pixel_size, screen_image, stack, undo_difference
 
@@ -96,6 +98,10 @@ class Probe:
 
     async def memory_status(self) -> MemoryStatusResponse:
         return await self._connection.request(MemoryStatusRequest(), MemoryStatusResponse)
+
+    async def read_state(self) -> StateReadResponse:
+        """The values the game watches, as they were at the start of the last frame."""
+        return await self._connection.request(StateReadRequest(), StateReadResponse)
 
     async def play_input(self, steps: Sequence[InputStep]) -> None:
         """Replaces any input still playing; no steps stops it."""

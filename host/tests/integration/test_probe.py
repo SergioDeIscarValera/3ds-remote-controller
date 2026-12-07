@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery, symbols
+from rc3ds import cli, connection, crash, discovery, state, symbols
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
@@ -588,3 +588,37 @@ def test_metrics_fails_budgets_without_frames(
     assert run(probe_port, "metrics", "--assert", "late==0") == 1
 
     assert "no frames were timed to check the budgets against" in capsys.readouterr().err
+
+
+async def read_state(port: int) -> state.State:
+    async with await Connection.open("127.0.0.1", port) as connection:
+        return state.read(await Probe(connection).read_state())
+
+
+async def test_the_game_serves_the_values_it_watches(probe_port: int) -> None:
+    await asyncio.sleep(0.1)
+
+    first = await read_state(probe_port)
+    await asyncio.sleep(0.1)
+    later = await read_state(probe_port)
+
+    assert list(first.values) == ["frames", "a_presses", "busy", "speed", "scene"]
+    assert first.values["frames"] == first.frame
+    assert first.values["a_presses"] == 0
+    assert first.values["busy"] is False
+    assert first.values["speed"] == 1.5
+    assert first.values["scene"] == "title"
+    assert later.frame > first.frame
+
+
+async def test_the_values_follow_the_game(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["a", "wait", "a", "x", "wait"]))
+        await probe.wait_for_input()
+        await asyncio.sleep(0.05)
+        after = state.read(await probe.read_state())
+
+    assert after.values["a_presses"] == 2
+    assert after.values["busy"] is True
+    assert after.values["scene"] == "playing"
