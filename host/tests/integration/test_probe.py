@@ -1,5 +1,6 @@
 import asyncio
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -159,3 +160,69 @@ def test_a_second_client_is_told_the_probe_is_busy(
         assert run(probe_port, "info") == 1
 
     assert "may be busy with another" in capsys.readouterr().err
+
+
+def widen(value: int, bits: int) -> int:
+    return (value << (8 - bits) | value >> (2 * bits - 8)) & 0xFF
+
+
+def expected_top() -> bytes:
+    return bytes(
+        channel
+        for y in range(240)
+        for x in range(400)
+        for channel in (x & 0xFF, y, 0x11 + (0x80 if x >= 256 else 0))
+    )
+
+
+def expected_bottom() -> bytes:
+    return bytes(
+        channel
+        for y in range(240)
+        for x in range(320)
+        for channel in (widen(x & 31, 5), widen(y & 63, 6), widen(x // 32, 5))
+    )
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    width, height = struct.unpack(">II", path.read_bytes()[16:24])
+    return width, height
+
+
+async def test_a_screenshot_shows_both_screens_upright(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        shot = await Probe(connection).screenshot()
+
+    assert (shot.top.width, shot.top.height) == (400, 240)
+    assert (shot.bottom.width, shot.bottom.height) == (320, 240)
+    assert shot.top.rgb == expected_top()
+    assert shot.bottom.rgb == expected_bottom()
+    assert shot.between_frames
+
+
+def test_screenshot_saves_both_screens_stacked(
+    probe_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved = tmp_path / "shot.png"
+
+    assert run(probe_port, "screenshot", str(saved)) == 0
+
+    assert png_size(saved) == (400, 480)
+    assert f"saved both screens to {saved} (400x480)" in capsys.readouterr().out
+
+
+def test_screenshot_saves_one_screen_when_asked(probe_port: int, tmp_path: Path) -> None:
+    saved = tmp_path / "bottom.png"
+
+    assert run(probe_port, "screenshot", str(saved), "--screen", "bottom") == 0
+
+    assert png_size(saved) == (320, 240)
+
+
+def test_screenshot_refuses_the_agent(
+    simulator_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(simulator_port, "screenshot", str(tmp_path / "shot.png")) == 1
+
+    assert "not a game that links the probe" in capsys.readouterr().err
+    assert not (tmp_path / "shot.png").exists()

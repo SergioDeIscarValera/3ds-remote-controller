@@ -9,7 +9,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
-from rc3ds import bootstrap, cia, discovery, target
+from rc3ds import bootstrap, cia, discovery, screens, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -27,6 +27,7 @@ from rc3ds.target import TargetError
 HOST_VARIABLE = target.HOST_VARIABLE
 CLIENT_NAME = "rc3ds"
 LOG_POLL_SECONDS = 0.25
+SCREENSHOT_FILE = Path("screenshot.png")
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
@@ -170,6 +171,28 @@ async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
         print("rc3ds: the game ended", file=sys.stderr)
 
 
+async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    started = time.monotonic()
+    shot = await Probe(connection).screenshot()
+    if arguments.screen == "top":
+        image = shot.top
+    elif arguments.screen == "bottom":
+        image = shot.bottom
+    else:
+        image = screens.stack(shot.top, shot.bottom)
+    arguments.file.write_bytes(screens.png(image))
+    elapsed = time.monotonic() - started
+    shown = "both screens" if arguments.screen == "both" else f"the {arguments.screen} screen"
+    print(f"saved {shown} to {arguments.file} ({image.width}x{image.height}) in {elapsed:.2f} s")
+    if not shot.between_frames:
+        print(
+            "rc3ds: the game did not reach its main loop in time; the image may show a frame "
+            "half drawn",
+            file=sys.stderr,
+        )
+
+
 async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
     console = await discovery.wait_for(address, role, title_id=title_id)
     if console is None:
@@ -284,6 +307,18 @@ def _parser() -> argparse.ArgumentParser:
         "--follow", "-f", action="store_true", help="keep printing until the game ends"
     )
     logs.set_defaults(run=_logs)
+
+    screenshot = commands.add_parser("screenshot", help="save what the running game shows")
+    screenshot.add_argument(
+        "file", nargs="?", type=Path, default=SCREENSHOT_FILE, help="PNG file to write"
+    )
+    screenshot.add_argument(
+        "--screen",
+        choices=("both", "top", "bottom"),
+        default="both",
+        help="both stacks the bottom screen under the top one",
+    )
+    screenshot.set_defaults(run=_screenshot)
 
     stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
     stop.add_argument(
