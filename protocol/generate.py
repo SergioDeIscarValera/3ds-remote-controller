@@ -38,6 +38,7 @@ ENUM_CARRIERS = {"u8", "u16", "u32"}
 PYTHON_TABLE_PREFIX = "    FIELDS: ClassVar[tuple[Field, ...]] = "
 PYTHON_LINE_LENGTH = 100
 MAX_U16 = 0xFFFF
+RECORD_TYPE = "0"
 
 
 class SchemaError(ValueError):
@@ -49,6 +50,7 @@ class Field:
     name: str
     type: str
     enum: str | None = None
+    record: str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,10 +82,21 @@ class Schema:
     constants: tuple[tuple[str, int], ...]
     enums: tuple[Enum, ...]
     operations: tuple[Operation, ...]
+    records: tuple[Message, ...] = ()
 
     @property
     def messages(self) -> tuple[Message, ...]:
         return tuple(message for operation in self.operations for message in operation.messages)
+
+    @property
+    def layouts(self) -> tuple[Message, ...]:
+        return self.records + self.messages
+
+
+@dataclass(frozen=True)
+class Names:
+    enums: frozenset[str]
+    records: frozenset[str] = frozenset()
 
 
 def require_name(name: str, what: str) -> str:
@@ -92,25 +105,32 @@ def require_name(name: str, what: str) -> str:
     return name
 
 
-def parse_field(message_name: str, raw: dict[str, Any], enum_names: set[str]) -> Field:
-    if not {"name", "type"} <= set(raw) <= {"name", "type", "enum"}:
-        raise SchemaError(f"{message_name}: a field takes 'name', 'type' and optionally 'enum'")
-    field = Field(require_name(raw["name"], "field"), raw["type"], raw.get("enum"))
+def parse_field(message_name: str, raw: dict[str, Any], names: Names) -> Field:
+    if not {"name", "type"} <= set(raw) <= {"name", "type", "enum", "record"}:
+        raise SchemaError(
+            f"{message_name}: a field takes 'name', 'type' and optionally 'enum' or 'record'"
+        )
+    field = Field(require_name(raw["name"], "field"), raw["type"], raw.get("enum"), raw.get("record"))
+    where = f"{message_name}.{field.name}"
     if field.type not in C_TYPES:
-        raise SchemaError(f"{message_name}.{field.name}: unknown type {field.type!r}")
-    if field.enum is not None and field.enum not in enum_names:
-        raise SchemaError(f"{message_name}.{field.name}: unknown enum {field.enum!r}")
+        raise SchemaError(f"{where}: unknown type {field.type!r}")
+    if field.enum is not None and field.enum not in names.enums:
+        raise SchemaError(f"{where}: unknown enum {field.enum!r}")
     if field.enum is not None and field.type not in ENUM_CARRIERS:
-        raise SchemaError(f"{message_name}.{field.name}: an enum needs an unsigned integer type")
+        raise SchemaError(f"{where}: an enum needs an unsigned integer type")
+    if field.record is not None and field.record not in names.records:
+        raise SchemaError(f"{where}: unknown record {field.record!r}")
+    if field.record is not None and field.type != "rest":
+        raise SchemaError(f"{where}: a record sequence needs the 'rest' type")
     return field
 
 
 def parse_fields(
-    message_name: str, raw_fields: list[dict[str, Any]], enum_names: set[str]
+    message_name: str, raw_fields: list[dict[str, Any]], names: Names
 ) -> tuple[Field, ...]:
     fields: list[Field] = []
     for raw in raw_fields:
-        field = parse_field(message_name, raw, enum_names)
+        field = parse_field(message_name, raw, names)
         if any(field.name == other.name for other in fields):
             raise SchemaError(f"{message_name}: duplicate field {field.name!r}")
         fields.append(field)
@@ -120,23 +140,34 @@ def parse_fields(
 
 
 def parse_message(
-    operation_name: str, direction: str, raw: dict[str, Any], enum_names: set[str]
+    operation_name: str, direction: str, raw: dict[str, Any], names: Names
 ) -> Message | None:
     if direction not in raw:
         return None
     name = f"{operation_name}_{direction}"
-    return Message(name, parse_fields(name, raw[direction], enum_names))
+    return Message(name, parse_fields(name, raw[direction], names))
 
 
-def parse_operation(name: str, raw: dict[str, Any], enum_names: set[str]) -> Operation:
+def parse_record(name: str, raw: dict[str, Any], names: Names) -> Message:
+    if set(raw) != {"fields"}:
+        raise SchemaError(f"record {name}: takes only 'fields'")
+    record = Message(require_name(name, "record"), parse_fields(name, raw["fields"], names))
+    if not record.fields:
+        raise SchemaError(f"record {name}: needs at least one field")
+    if any(field.type == "rest" for field in record.fields):
+        raise SchemaError(f"record {name}: 'rest' cannot appear in a record")
+    return record
+
+
+def parse_operation(name: str, raw: dict[str, Any], names: Names) -> Operation:
     type_id = raw.get("type")
     if not isinstance(type_id, int) or not 0 <= type_id <= MAX_U16:
         raise SchemaError(f"operation {name}: type must be an integer from 0 to {MAX_U16}")
     operation = Operation(
         require_name(name, "operation"),
         type_id,
-        parse_message(name, "request", raw, enum_names),
-        parse_message(name, "response", raw, enum_names),
+        parse_message(name, "request", raw, names),
+        parse_message(name, "response", raw, names),
     )
     if not operation.messages:
         raise SchemaError(f"operation {name}: needs a request or a response")
@@ -162,16 +193,24 @@ def parse_constants(raw: dict[str, Any]) -> tuple[tuple[str, int], ...]:
 def parse_schema(document: dict[str, Any]) -> Schema:
     constants = parse_constants(document.get("constants", {}))
     enums = tuple(parse_enum(name, raw) for name, raw in document.get("enums", {}).items())
-    enum_names = {enum.name for enum in enums}
+    enum_names = frozenset(enum.name for enum in enums)
+    records = tuple(
+        parse_record(name, raw, Names(enum_names))
+        for name, raw in document.get("records", {}).items()
+    )
+    names = Names(enum_names, frozenset(record.name for record in records))
     operations = tuple(
-        parse_operation(name, raw, enum_names)
-        for name, raw in document.get("operations", {}).items()
+        parse_operation(name, raw, names) for name, raw in document.get("operations", {}).items()
     )
     type_ids = [operation.type_id for operation in operations]
     if len(set(type_ids)) != len(type_ids):
         raise SchemaError("two operations share a type")
     ordered = tuple(sorted(operations, key=lambda operation: operation.type_id))
-    return Schema(constants, enums, ordered)
+    schema = Schema(constants, enums, ordered, records)
+    layout_names = [layout.name for layout in schema.layouts]
+    if len(set(layout_names)) != len(layout_names):
+        raise SchemaError("a record name clashes with a message name")
+    return schema
 
 
 def load_schema(path: Path) -> Schema:
@@ -203,17 +242,16 @@ def render_c_header(schema: Schema) -> str:
         "".join(f"#define RC3DS_{name.upper()} {value}\n" for name, value in schema.constants),
         c_enum("TYPE", type_ids),
         *(c_enum(enum.name.upper(), list(enum.members)) for enum in schema.enums),
-        *(c_struct(message) for message in schema.messages if message.fields),
-        "".join(f"extern const rc3ds_layout {c_layout_name(m)};\n" for m in schema.messages),
-        f"#define RC3DS_LAYOUT_COUNT {len(schema.messages)}\n"
+        *(c_struct(message) for message in schema.layouts if message.fields),
+        "".join(f"extern const rc3ds_layout {c_layout_name(m)};\n" for m in schema.layouts),
+        f"#define RC3DS_LAYOUT_COUNT {len(schema.layouts)}\n"
         "extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];\n",
         "#endif\n",
     ]
     return "\n".join(sections)
 
 
-def c_layout(operation: Operation, message: Message) -> str:
-    type_name = f"RC3DS_TYPE_{operation.name.upper()}"
+def c_layout(type_name: str, message: Message) -> str:
     if not message.fields:
         return f"const rc3ds_layout {c_layout_name(message)} = {{{type_name}, 0, NULL}};\n"
     table = f"{message.name.upper()}_FIELDS"
@@ -230,13 +268,16 @@ def c_layout(operation: Operation, message: Message) -> str:
 
 def render_c_source(schema: Schema) -> str:
     layouts = [
-        c_layout(operation, message)
-        for operation in schema.operations
-        for message in operation.messages
+        *(c_layout(RECORD_TYPE, record) for record in schema.records),
+        *(
+            c_layout(f"RC3DS_TYPE_{operation.name.upper()}", message)
+            for operation in schema.operations
+            for message in operation.messages
+        ),
     ]
     registry = (
         "const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {\n"
-        + "".join(f"    &{c_layout_name(message)},\n" for message in schema.messages)
+        + "".join(f"    &{c_layout_name(message)},\n" for message in schema.layouts)
         + "};\n"
     )
     return "\n".join(
@@ -261,12 +302,15 @@ def python_enum(enum: Enum) -> str:
 def python_field_type(field: Field) -> str:
     if field.enum is not None:
         return pascal_case(field.enum)
+    if field.record is not None:
+        return f"tuple[{pascal_case(field.record)}, ...]"
     return PYTHON_TYPES.get(field.type, "int")
 
 
 def python_field_row(field: Field) -> str:
     enum = f", {pascal_case(field.enum)}" if field.enum is not None else ""
-    return f'        Field("{field.name}", FieldType.{field.type.upper()}{enum}),'
+    record = f", record={pascal_case(field.record)}" if field.record is not None else ""
+    return f'        Field("{field.name}", FieldType.{field.type.upper()}{enum}{record}),'
 
 
 def python_field_table(message: Message) -> str:
@@ -279,24 +323,34 @@ def python_field_table(message: Message) -> str:
     return "(\n" + "\n".join(rows) + "\n    )"
 
 
-def python_message(operation: Operation, message: Message) -> str:
+def python_class(message: Message, base: str, type_line: str) -> str:
     table = python_field_table(message)
     attributes = "".join(
         f"    {field.name}: {python_field_type(field)}\n" for field in message.fields
     )
     return (
         "@dataclass(frozen=True, slots=True)\n"
-        f"class {pascal_case(message.name)}(Message):\n"
-        f"    TYPE: ClassVar[int] = {operation.type_id}\n"
+        f"class {pascal_case(message.name)}({base}):\n"
+        f"{type_line}"
         f"{PYTHON_TABLE_PREFIX}{table}\n"
         + (f"\n{attributes}" if attributes else "")
     )
 
 
+def python_message(operation: Operation, message: Message) -> str:
+    return python_class(message, "Message", f"    TYPE: ClassVar[int] = {operation.type_id}\n")
+
+
+def python_record(record: Message) -> str:
+    return python_class(record, "Record", "")
+
+
 def render_python(schema: Schema) -> str:
     constants = "".join(f"{name.upper()} = {value}\n" for name, value in schema.constants)
+    record_import = ", Record" if schema.records else ""
     blocks = [
         *(python_enum(enum) for enum in schema.enums),
+        *(python_record(record) for record in schema.records),
         *(
             python_message(operation, message)
             for operation in schema.operations
@@ -308,7 +362,7 @@ def render_python(schema: Schema) -> str:
         "from dataclasses import dataclass\n"
         "from enum import IntEnum\n"
         "from typing import ClassVar\n\n"
-        "from rc3ds.protocol.codec import Field, FieldType, Message\n"
+        f"from rc3ds.protocol.codec import Field, FieldType, Message{record_import}\n"
     )
     preamble = header + (f"\n{constants}" if constants else "")
     return preamble + "".join(f"\n\n{block}" for block in blocks)

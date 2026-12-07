@@ -99,6 +99,61 @@ class Constants(unittest.TestCase):
             generate.parse_schema({"constants": {"default_port": "17500"}})
 
 
+class Records(unittest.TestCase):
+    ENTRY = {"fields": [{"name": "size", "type": "u32"}, {"name": "name", "type": "text"}]}
+    LISTING = {"type": 7, "response": [{"name": "entries", "type": "rest", "record": "entry"}]}
+
+    def schema(self, **records: dict[str, object]) -> generate.Schema:
+        return generate.parse_schema({"records": records, "operations": {"listing": self.LISTING}})
+
+    def test_a_record_gets_a_struct_and_a_layout_without_a_type(self) -> None:
+        schema = self.schema(entry=self.ENTRY)
+        header = generate.render_c_header(schema)
+        source = generate.render_c_source(schema)
+        self.assertIn("} rc3ds_entry;", header)
+        self.assertIn("extern const rc3ds_layout RC3DS_ENTRY_LAYOUT;", header)
+        self.assertIn("#define RC3DS_LAYOUT_COUNT 2", header)
+        self.assertIn("const rc3ds_layout RC3DS_ENTRY_LAYOUT = {0, 2, ENTRY_FIELDS};", source)
+        self.assertIn("    &RC3DS_ENTRY_LAYOUT,", source)
+
+    def test_python_types_a_record_sequence_as_a_tuple(self) -> None:
+        python = generate.render_python(self.schema(entry=self.ENTRY))
+        self.assertIn("class Entry(Record):", python)
+        self.assertIn('Field("entries", FieldType.REST, record=Entry)', python)
+        self.assertIn("    entries: tuple[Entry, ...]", python)
+        self.assertIn("import Field, FieldType, Message, Record", python)
+        self.assertLess(python.index("class Entry("), python.index("class ListingResponse("))
+
+    def test_python_imports_record_only_when_needed(self) -> None:
+        self.assertNotIn("Record", generate.render_python(schema_with(ping=PING)))
+
+    def test_rejects_an_unknown_record(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "unknown record"):
+            self.schema()
+
+    def test_rejects_a_record_on_a_field_that_is_not_rest(self) -> None:
+        listing = {"type": 7, "response": [{"name": "entries", "type": "u8", "record": "entry"}]}
+        with self.assertRaisesRegex(generate.SchemaError, "needs the 'rest' type"):
+            generate.parse_schema({"records": {"entry": self.ENTRY}, "operations": {"l": listing}})
+
+    def test_rejects_rest_inside_a_record(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "cannot appear in a record"):
+            self.schema(entry={"fields": [{"name": "data", "type": "rest"}]})
+
+    def test_rejects_an_empty_record(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "at least one field"):
+            self.schema(entry={"fields": []})
+
+    def test_rejects_a_record_named_like_a_message(self) -> None:
+        with self.assertRaisesRegex(generate.SchemaError, "clashes"):
+            generate.parse_schema(
+                {
+                    "records": {"entry": self.ENTRY, "listing_response": self.ENTRY},
+                    "operations": {"listing": self.LISTING},
+                }
+            )
+
+
 class Rendering(unittest.TestCase):
     def test_python_messages_carry_type_fields_and_enum_annotations(self) -> None:
         document = {
