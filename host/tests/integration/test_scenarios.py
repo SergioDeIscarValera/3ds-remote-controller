@@ -1,3 +1,4 @@
+import asyncio
 import socket
 import subprocess
 import xml.etree.ElementTree as ElementTree
@@ -26,15 +27,21 @@ async def run_one(port: int, file: Path, *, update_goldens: bool = False) -> Res
 
 
 def consoles_come_back(
-    monkeypatch: pytest.MonkeyPatch, agent_port: int, probe_port: int
+    monkeypatch: pytest.MonkeyPatch,
+    agent_port: int,
+    probe_port: int,
+    leaving: subprocess.Popen[str] | None = None,
 ) -> list[tuple[Role, int | None]]:
-    """Discovery finds the agent simulator for the agent and the probe simulator for a game."""
+    """Discovery finds the agent simulator for the agent, once the game leaving has exited as
+    it does on a console, and the probe simulator for a game."""
     waited: list[tuple[Role, int | None]] = []
 
     async def fake_wait_for(
         address: str, role: Role, *, title_id: int | None = None, **options: object
     ) -> Console:
         waited.append((role, title_id))
+        if role is Role.AGENT and leaving is not None:
+            await asyncio.to_thread(leaving.wait, 5)
         port = probe_port if role is Role.PROBE else agent_port
         return Console(address, port, role, 0, title_id or 0, "simulator")
 
@@ -260,12 +267,12 @@ async def test_a_launch_stops_the_game_that_runs_first(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    waited = consoles_come_back(monkeypatch, simulator_port, probe_port)
+    waited = consoles_come_back(monkeypatch, simulator_port, probe_port, leaving=probe_process)
     file = scenario(tmp_path, f'[[steps]]\nlaunch = "{GAME:016X}"\n')
 
     await run_one(probe_port, file)
 
-    probe_process.wait(timeout=5)
+    assert probe_process.returncode == 0
     assert waited == [(Role.AGENT, None), (Role.PROBE, GAME)]
     assert (simulator_state / "events.log").read_text().splitlines() == [
         "stop",
