@@ -167,7 +167,7 @@ Pull requests, each validated on the console:
 
 1. State values: `rc3ds_game.h`, `state_read`, the simulator, `Probe.read_state` and `rc3ds state`
 2. Frame stepping: `frame_control`, paused frames in the metrics, screenshots while paused, and `rc3ds pause`, `step` and `resume`
-3. Launch paused, before the first frame
+3. Launch paused, before the first frame: a flag in the launch argument, `rc3ds launch --paused` and the `paused` argument of the MCP tools
 4. Golden images: the PNG reader, the comparison and `rc3ds screenshot --expect`
 5. Scenarios: the file format, the runner and `rc3ds test`
 6. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation

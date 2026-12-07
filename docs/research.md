@@ -265,6 +265,17 @@ The probe demo, build 233, paused, stepped and resumed through `rc3ds` and `Prob
 
 A step of several frames holds only in its first and last frames; the frames between run at the game's own pace and count as timed frames.
 
+### Launch paused
+
+Agent and probe demo, build 243. The launch argument gained a flags byte after the return title id.
+
+| Check | Result |
+|---|---|
+| `rc3ds launch 000400000F3D5B00 --paused --wait` | the probe answered 2.8 s later, held at frame 0 with `frames = 0` and the scene still `"title"` |
+| The same launch, input `a wait:2 touch=100,50 circle=0,100:3 x` queued, then `rc3ds step 70`, twice | both runs held at frame 70 with the same state, and the two screenshots were byte for byte the same; the demo logged the input on frames 0, 1, 3, 4, 7 and 8 |
+
+The agent that installed its own update kept running its old build until it was launched again. Build 147 could not read the new `title_launch`, so it was relaunched with the request in its old form.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
