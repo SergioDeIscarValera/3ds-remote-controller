@@ -94,7 +94,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
-- Pairing: the console shows a code on first contact; later connections prove knowledge of the shared secret by HMAC challenge. Without it, anyone on the LAN could install software on the console.
+- Pairing: without it, anyone on the LAN could install software on the console. See [Release](#release).
 
 ## Launch and return
 
@@ -173,6 +173,37 @@ Pull requests, each validated on the console:
 6. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation
 7. The hardware suite and the demo's scenarios
 
+## Release
+
+Version 0.1.0 is the first a person outside the project can install and trust on their network.
+
+| Concern | How |
+|---|---|
+| Threat | Anyone on the local network can reach the agent's port and install, launch or delete titles and read the SD card. Pairing must stop a passive listener and an active attacker on the same network. Someone holding the console is out of scope |
+| Pairing | On first contact the host and the agent exchange X25519 public keys. Both show a six-digit code taken from a hash of the exchange, and the person presses A on the console when the codes match, B otherwise. That stops a man in the middle, who would make the codes differ. A shared key derived from the exchange is kept on the SD card by the agent and in `~/.config/rc3ds/` by the host, under the console's id |
+| Sessions | After `hello` the client and the console each prove the shared key: each sends a random nonce and answers the other's with an HMAC. Every later frame is sealed with ChaCha20-Poly1305 under keys derived for that session, with the frame's sequence number as nonce, so a frame cannot be read, altered, replayed or reordered. `hello`, `pair` and discovery stay plain |
+| The probe | A game launched by the agent reads the shared keys from the SD card, so the probe accepts the same hosts. A game started from the HOME Menu does too |
+| Refusal | An unpaired host gets `hello` and `pair` answered and every other request refused with `not_paired`. `rc3ds unpair` forgets a console on the host; holding L+R+START on the agent's screen forgets every host on the console |
+| Crypto | Monocypher, one C file, vendored at a pinned release with its checksum checked in CI: X25519, BLAKE2b, ChaCha20-Poly1305. The same code runs on the console, in the simulator and in the C tests, which check it against the published test vectors. The host uses Python's `cryptography` and checks the same vectors. The console's randomness comes from `PS_GenerateRandomBytes` |
+| Self-update | When the agent installs its own title, it launches itself again once the reply is sent, as the spike did 50 times, and the host waits for the new build |
+| Soak | A script repeats install, launch, input, screenshot, crash and stop for an hour and records failures and timings in `research.md` |
+| Skills and plugin | A Claude Code plugin registers `rc3ds-mcp` and ships skills: build and deploy, test a game with scenarios, debug a crash, measure performance. A marketplace manifest lets others install it |
+| Release | `release/0.1.0` from `develop`: version, changelog, the agent and demo CIAs as GitHub release assets, then a tag on `main` |
+
+The risk is the cost of sealing every frame on the console's ARM11: a screenshot is up to 300 KB. The first pull request measures ChaCha20-Poly1305 and BLAKE2b throughput on the console. If sealing a screenshot takes more than 20 ms, frames carry an authentication tag only and stay readable on the network.
+
+Pull requests, each validated on the console:
+
+1. Monocypher vendored, its test vectors in C and Python, and a throughput measurement on the console
+2. Pairing: the `pair` exchange, the codes, the A and B prompt on the agent, keys on both sides, and `rc3ds pair` and `unpair`
+3. Sessions: the nonce proof after `hello`, sealed frames, `not_paired`, in the agent, the probe, the simulator, the Python client and the MCP server
+4. The agent launches itself again after a self-update
+5. The soak script and its results
+6. Skills and the plugin
+7. The 0.1.0 release
+
+Making the repository public, publishing the plugin to a marketplace and tagging the release wait for the owner's go-ahead.
+
 ## Tool surface for agents
 
 Few task-level tools, each returning a short structured result:
@@ -238,7 +269,7 @@ Each phase is a series of small pull requests into `develop`.
 | 3 Agent | Done 2026-12-07: device info, install, launch, delete, self-update, discovery, SD card files and the QR first install, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 4 Probe | Done 2026-12-07: logs, screenshots, input, return to the agent, crash reports and symbolication, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 5 Metrics | Done 2026-12-07: frame, CPU and GPU time, memory and budget assertions, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
-| 6 Tests | Scenario runner, golden images, frame stepping, state values, hardware suite | yes |
+| 6 Tests | Done 2026-12-07: state values, frame stepping, paused launch, golden images, scenarios and `rc3ds test`, the MCP test tools and the hardware suite | yes |
 | 7 Release | Pairing, self-update, soak results, skills, plugin and marketplace, v0.1.0 | yes |
 | Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
 
