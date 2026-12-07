@@ -135,6 +135,12 @@ async def test_launch_and_delete_reach_the_platform(agent: Agent, simulator_stat
     assert events(simulator_state) == ["launch 000400000f3d5000", "delete 000400000f3d5100"]
 
 
+async def test_a_paused_launch_reaches_the_platform(agent: Agent, simulator_state: Path) -> None:
+    await agent.launch(TITLE_ID, paused=True)
+
+    assert events(simulator_state) == ["launch 000400000f3d5000 paused"]
+
+
 async def test_platform_refusals_of_launch_and_delete_are_reported(agent: Agent) -> None:
     for operation in (agent.launch, agent.delete):
         with pytest.raises(RemoteError) as refused:
