@@ -82,7 +82,7 @@ class Agent:
         return await self._connection.request(DeviceInfoRequest(), DeviceInfoResponse)
 
     async def launch(self, title_id: int) -> None:
-        await self._connection.request(TitleLaunchRequest(title_id), TitleLaunchResponse)
+        await self._connection.request(TitleLaunchRequest(title_id, 0), TitleLaunchResponse)
 
     async def delete(self, title_id: int) -> None:
         await self._connection.request(

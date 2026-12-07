@@ -191,6 +191,7 @@ typedef struct {
 
 typedef struct {
     uint64_t title_id;
+    uint8_t paused;
 } rc3ds_title_launch_request;
 
 typedef struct {

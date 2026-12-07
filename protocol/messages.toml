@@ -194,10 +194,13 @@ type = 35
 request = []
 response = []
 
+# paused 1 holds the title at the start of its first frame, when it links the
+# probe; the host then steps or resumes it.
 [operations.title_launch]
 type = 48
 request = [
     { name = "title_id", type = "u64" },
+    { name = "paused", type = "u8" },
 ]
 response = []
 
