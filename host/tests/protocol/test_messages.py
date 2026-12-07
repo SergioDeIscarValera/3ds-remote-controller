@@ -6,7 +6,14 @@ from hypothesis import strategies as st
 
 from rc3ds.protocol import messages
 from rc3ds.protocol.codec import TEXT_MAX_LENGTH, Field, FieldType, Message, Record
-from rc3ds.protocol.messages import DiscoverResponse, HelloResponse, Role
+from rc3ds.protocol.messages import (
+    DirectoryEntry,
+    DirectoryListResponse,
+    DiscoverResponse,
+    EntryKind,
+    HelloResponse,
+    Role,
+)
 
 MAX_BYTES_PER_CHARACTER = 4
 INTEGER_RANGES = {
@@ -49,6 +56,17 @@ def test_discover_response_matches_the_bytes_the_core_produces() -> None:
         role=Role.AGENT, build=85, title_id=0x000400000F3D5A00, port=33300, name="3DS XL"
     )
     assert response.encode() == bytes.fromhex("00 55000000 005a3d0f00000400 1482 0600") + b"3DS XL"
+
+
+def test_directory_entries_match_the_bytes_the_core_produces() -> None:
+    listing = DirectoryListResponse(
+        complete=1,
+        entries=(
+            DirectoryEntry(EntryKind.DIRECTORY, 0, "3ds"),
+            DirectoryEntry(EntryKind.FILE, 1234, "a"),
+        ),
+    )
+    assert listing.encode() == bytes.fromhex("01 01 00000000 0300 336473 00 d2040000 0100 61")
 
 
 def test_the_schema_defines_messages() -> None:

@@ -21,6 +21,17 @@ not_a_request = 4
 operation_failed = 5
 invalid_state = 6
 
+[enums.entry_kind]
+file = 0
+directory = 1
+
+[records.directory_entry]
+fields = [
+    { name = "kind", type = "u8", enum = "entry_kind" },
+    { name = "size", type = "u32" },
+    { name = "name", type = "text" },
+]
+
 [operations.error]
 type = 0
 response = [
@@ -118,5 +129,73 @@ response = []
 type = 49
 request = [
     { name = "title_id", type = "u64" },
+]
+response = []
+
+# Paths are absolute on the SD card, such as /3ds/game/save.bin; see rc3ds/path.h.
+# A file is written under a temporary name and takes its own name on finish.
+[operations.file_write_begin]
+type = 64
+request = [
+    { name = "path", type = "text" },
+    { name = "size", type = "u32" },
+]
+response = []
+
+[operations.file_write_chunk]
+type = 65
+request = [
+    { name = "data", type = "rest" },
+]
+response = [
+    { name = "received", type = "u32" },
+]
+
+[operations.file_write_finish]
+type = 66
+request = []
+response = []
+
+[operations.file_write_abort]
+type = 67
+request = []
+response = []
+
+[operations.file_read]
+type = 68
+request = [
+    { name = "path", type = "text" },
+    { name = "offset", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "file_size", type = "u32" },
+    { name = "data", type = "rest" },
+]
+
+# Entries from index start on, as many as fit; complete is 1 when none are left.
+[operations.directory_list]
+type = 69
+request = [
+    { name = "path", type = "text" },
+    { name = "start", type = "u32" },
+]
+response = [
+    { name = "complete", type = "u8" },
+    { name = "entries", type = "rest", record = "directory_entry" },
+]
+
+# Deletes a file or an empty directory.
+[operations.path_delete]
+type = 70
+request = [
+    { name = "path", type = "text" },
+]
+response = []
+
+[operations.directory_create]
+type = 71
+request = [
+    { name = "path", type = "text" },
 ]
 response = []

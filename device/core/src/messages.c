@@ -4,6 +4,13 @@
 
 #include <stddef.h>
 
+static const rc3ds_field DIRECTORY_ENTRY_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_directory_entry, kind)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_directory_entry, size)},
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_directory_entry, name)},
+};
+const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT = {0, 3, DIRECTORY_ENTRY_FIELDS};
+
 static const rc3ds_field ERROR_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U16, offsetof(rc3ds_error_response, code)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_error_response, platform_result)},
@@ -103,7 +110,73 @@ const rc3ds_layout RC3DS_TITLE_DELETE_REQUEST_LAYOUT = {RC3DS_TYPE_TITLE_DELETE,
 
 const rc3ds_layout RC3DS_TITLE_DELETE_RESPONSE_LAYOUT = {RC3DS_TYPE_TITLE_DELETE, 0, NULL};
 
+static const rc3ds_field FILE_WRITE_BEGIN_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_file_write_begin_request, path)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_file_write_begin_request, size)},
+};
+const rc3ds_layout RC3DS_FILE_WRITE_BEGIN_REQUEST_LAYOUT = {RC3DS_TYPE_FILE_WRITE_BEGIN, 2, FILE_WRITE_BEGIN_REQUEST_FIELDS};
+
+const rc3ds_layout RC3DS_FILE_WRITE_BEGIN_RESPONSE_LAYOUT = {RC3DS_TYPE_FILE_WRITE_BEGIN, 0, NULL};
+
+static const rc3ds_field FILE_WRITE_CHUNK_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_REST, offsetof(rc3ds_file_write_chunk_request, data)},
+};
+const rc3ds_layout RC3DS_FILE_WRITE_CHUNK_REQUEST_LAYOUT = {RC3DS_TYPE_FILE_WRITE_CHUNK, 1, FILE_WRITE_CHUNK_REQUEST_FIELDS};
+
+static const rc3ds_field FILE_WRITE_CHUNK_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_file_write_chunk_response, received)},
+};
+const rc3ds_layout RC3DS_FILE_WRITE_CHUNK_RESPONSE_LAYOUT = {RC3DS_TYPE_FILE_WRITE_CHUNK, 1, FILE_WRITE_CHUNK_RESPONSE_FIELDS};
+
+const rc3ds_layout RC3DS_FILE_WRITE_FINISH_REQUEST_LAYOUT = {RC3DS_TYPE_FILE_WRITE_FINISH, 0, NULL};
+
+const rc3ds_layout RC3DS_FILE_WRITE_FINISH_RESPONSE_LAYOUT = {RC3DS_TYPE_FILE_WRITE_FINISH, 0, NULL};
+
+const rc3ds_layout RC3DS_FILE_WRITE_ABORT_REQUEST_LAYOUT = {RC3DS_TYPE_FILE_WRITE_ABORT, 0, NULL};
+
+const rc3ds_layout RC3DS_FILE_WRITE_ABORT_RESPONSE_LAYOUT = {RC3DS_TYPE_FILE_WRITE_ABORT, 0, NULL};
+
+static const rc3ds_field FILE_READ_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_file_read_request, path)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_file_read_request, offset)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_file_read_request, length)},
+};
+const rc3ds_layout RC3DS_FILE_READ_REQUEST_LAYOUT = {RC3DS_TYPE_FILE_READ, 3, FILE_READ_REQUEST_FIELDS};
+
+static const rc3ds_field FILE_READ_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_file_read_response, file_size)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_file_read_response, data)},
+};
+const rc3ds_layout RC3DS_FILE_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_FILE_READ, 2, FILE_READ_RESPONSE_FIELDS};
+
+static const rc3ds_field DIRECTORY_LIST_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_directory_list_request, path)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_directory_list_request, start)},
+};
+const rc3ds_layout RC3DS_DIRECTORY_LIST_REQUEST_LAYOUT = {RC3DS_TYPE_DIRECTORY_LIST, 2, DIRECTORY_LIST_REQUEST_FIELDS};
+
+static const rc3ds_field DIRECTORY_LIST_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_directory_list_response, complete)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_directory_list_response, entries)},
+};
+const rc3ds_layout RC3DS_DIRECTORY_LIST_RESPONSE_LAYOUT = {RC3DS_TYPE_DIRECTORY_LIST, 2, DIRECTORY_LIST_RESPONSE_FIELDS};
+
+static const rc3ds_field PATH_DELETE_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_path_delete_request, path)},
+};
+const rc3ds_layout RC3DS_PATH_DELETE_REQUEST_LAYOUT = {RC3DS_TYPE_PATH_DELETE, 1, PATH_DELETE_REQUEST_FIELDS};
+
+const rc3ds_layout RC3DS_PATH_DELETE_RESPONSE_LAYOUT = {RC3DS_TYPE_PATH_DELETE, 0, NULL};
+
+static const rc3ds_field DIRECTORY_CREATE_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_TEXT, offsetof(rc3ds_directory_create_request, path)},
+};
+const rc3ds_layout RC3DS_DIRECTORY_CREATE_REQUEST_LAYOUT = {RC3DS_TYPE_DIRECTORY_CREATE, 1, DIRECTORY_CREATE_REQUEST_FIELDS};
+
+const rc3ds_layout RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT = {RC3DS_TYPE_DIRECTORY_CREATE, 0, NULL};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
+    &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_ERROR_RESPONSE_LAYOUT,
     &RC3DS_HELLO_REQUEST_LAYOUT,
     &RC3DS_HELLO_RESPONSE_LAYOUT,
@@ -125,4 +198,20 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_TITLE_LAUNCH_RESPONSE_LAYOUT,
     &RC3DS_TITLE_DELETE_REQUEST_LAYOUT,
     &RC3DS_TITLE_DELETE_RESPONSE_LAYOUT,
+    &RC3DS_FILE_WRITE_BEGIN_REQUEST_LAYOUT,
+    &RC3DS_FILE_WRITE_BEGIN_RESPONSE_LAYOUT,
+    &RC3DS_FILE_WRITE_CHUNK_REQUEST_LAYOUT,
+    &RC3DS_FILE_WRITE_CHUNK_RESPONSE_LAYOUT,
+    &RC3DS_FILE_WRITE_FINISH_REQUEST_LAYOUT,
+    &RC3DS_FILE_WRITE_FINISH_RESPONSE_LAYOUT,
+    &RC3DS_FILE_WRITE_ABORT_REQUEST_LAYOUT,
+    &RC3DS_FILE_WRITE_ABORT_RESPONSE_LAYOUT,
+    &RC3DS_FILE_READ_REQUEST_LAYOUT,
+    &RC3DS_FILE_READ_RESPONSE_LAYOUT,
+    &RC3DS_DIRECTORY_LIST_REQUEST_LAYOUT,
+    &RC3DS_DIRECTORY_LIST_RESPONSE_LAYOUT,
+    &RC3DS_PATH_DELETE_REQUEST_LAYOUT,
+    &RC3DS_PATH_DELETE_RESPONSE_LAYOUT,
+    &RC3DS_DIRECTORY_CREATE_REQUEST_LAYOUT,
+    &RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT,
 };
