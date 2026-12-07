@@ -132,17 +132,20 @@ async def _install(connection: Connection, arguments: argparse.Namespace) -> Non
         f"{report.elapsed_seconds:.1f} s (write {report.write_ms} ms, finish {report.finish_ms} ms)"
     )
     if arguments.launch:
-        await agent.launch(identifier)
-        print(f"launched {identifier:016X}")
+        await agent.launch(identifier, paused=arguments.paused)
+        print(f"launched {identifier:016X}{_PAUSED if arguments.paused else ''}")
 
 
 async def _launch(connection: Connection, arguments: argparse.Namespace) -> None:
     started = time.monotonic()
-    await Agent(connection).launch(arguments.title)
-    print(f"launched {arguments.title:016X}", flush=True)
+    await Agent(connection).launch(arguments.title, paused=arguments.paused)
+    print(f"launched {arguments.title:016X}{_PAUSED if arguments.paused else ''}", flush=True)
     if arguments.wait:
         await connection.close()
         await _wait_for(connection.peer_address, Role.PROBE, started, arguments.title)
+
+
+_PAUSED = ", held at its first frame"
 
 
 async def _require_probe(connection: Connection) -> HelloResponse:
@@ -401,6 +404,11 @@ async def _make_directory(connection: Connection, arguments: argparse.Namespace)
     print(f"created {arguments.path}")
 
 
+_PAUSED_HELP = (
+    "hold a game built with the probe at the start of its first frame, for rc3ds step or resume"
+)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rc3ds", description="Drive the rc3ds agent on a 3DS.")
     parser.add_argument(
@@ -438,11 +446,13 @@ def _parser() -> argparse.ArgumentParser:
     install = commands.add_parser("install", help="install a CIA")
     install.add_argument("file", type=Path)
     install.add_argument("--launch", action="store_true", help="start the title afterwards")
+    install.add_argument("--paused", action="store_true", help=_PAUSED_HELP)
     install.set_defaults(run=_install)
 
     launch = commands.add_parser("launch", help="start an installed title")
     launch.add_argument("title", type=_title_id, help="title id in hexadecimal")
     launch.add_argument("--wait", action="store_true", help="wait until the game's probe answers")
+    launch.add_argument("--paused", action="store_true", help=_PAUSED_HELP)
     launch.set_defaults(run=_launch)
 
     delete = commands.add_parser("delete", help="delete an installed title")
