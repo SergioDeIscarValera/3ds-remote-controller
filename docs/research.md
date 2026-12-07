@@ -190,6 +190,19 @@ The probe demo, build 172, printed every key it saw pressed or released, with th
 
 When no step moved the circle pad, the game read its real resting position, -5,-8.
 
+### The game through MCP
+
+The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
+
+| Tool | Result |
+|---|---|
+| `launch_title`, `wait_for_game` | the probe answered 3.1 s after the launch; 3.30 s for the call |
+| `read_game_log` | the demo's output from cursor 0, 66 bytes, in 0.03 s |
+| `take_screenshot`, `save_to` | both screens, 400x480, as an image and a file, in 0.17 s |
+| `play_input` of `a:3 wait touch=160,120:2`, `screenshot` | 3 steps, 6 frames, played in 0.12 s, then both screens; 0.23 s for the call |
+| `crash_report` after SELECT | data abort at address 0, with registers and stack, in 0.02 s |
+| `stop_game` after the crash | the agent answered 2.8 s later |
+
 ### The agent
 
 Builds 84 and 85 of `rc3ds-agent`, driven with the `rc3ds` command line from the host.

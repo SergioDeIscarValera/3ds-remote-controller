@@ -137,7 +137,7 @@ Few task-level tools, each returning a short structured result:
 | `build` | Runs the project build, returns artifacts or compiler diagnostics |
 | `deploy` | Installs a CIA and optionally launches it |
 | `launch`, `stop` | Start a title, return to the agent |
-| `screenshot` | Both screens as a downscaled image plus the path of the full-size file |
+| `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
 | `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
 | `logs` | Buffered output since a cursor |
 | `metrics` | Frame time distribution, CPU and GPU time, memory, over a window |
@@ -189,7 +189,7 @@ Each phase is a series of small pull requests into `develop`.
 | 1 Spikes | Done 2026-12-06: the five risks below measured on hardware | yes |
 | 2 Protocol | Done 2026-12-06: `core`, schema and code generation, simulator, Python client, golden bytes, fuzzing | no |
 | 3 Agent | Done 2026-12-07: device info, install, launch, delete, self-update, discovery, SD card files and the QR first install, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
-| 4 Probe | Logs, screenshot, input, return to agent, crash capture and symbolication | yes |
+| 4 Probe | Done 2026-12-07: logs, screenshots, input, return to the agent, crash reports and symbolication, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 5 Metrics | Frame, CPU, GPU and memory telemetry; budget assertions | yes |
 | 6 Tests | Scenario runner, golden images, frame stepping, state values, hardware suite | yes |
 | 7 Release | Pairing, self-update, soak results, skills, plugin and marketplace, v0.1.0 | yes |
