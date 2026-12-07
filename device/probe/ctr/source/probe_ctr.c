@@ -6,6 +6,9 @@
    socInit      the probe and the game share one soc:u session, which libctru cannot
    socExit      open twice and closes without counting its users.
    consoleInit  replaces stdout and stderr, so the probe captures them again.
+   hidScanInput and the hid getters, in input_ctr.c, add the input the host plays
+   to the real one. A game that reads the C-stick or HID shared memory directly
+   sees only the real input there.
 
    Each call to aptMainLoop also hands over the frame on screen when a screenshot
    is waiting for it, since no frame is being drawn there.
@@ -17,6 +20,7 @@
 #include "rc3ds/endpoint.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
+#include "input_ctr.h"
 #include "screens_ctr.h"
 
 #include <3ds.h>
@@ -227,6 +231,7 @@ static void start(void)
     rc3ds_probe_config config = {
         .log = &output.log,
         .screens = {ctr_screens_capture, NULL},
+        .input = ctr_input(),
     };
     ctr_screens_init();
     rc3ds_probe_init(&probe.probe, &config);

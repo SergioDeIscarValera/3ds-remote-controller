@@ -49,6 +49,20 @@ fields = [
     { name = "name", type = "text" },
 ]
 
+# One step of input the game sees on top of the real one, for frames calls to
+# hidScanInput. keys are libctru's KEY_* bits. KEY_TOUCH touches the bottom
+# screen at touch_x, touch_y. A circle pad position other than 0, 0 replaces
+# the real one and sets the KEY_CPAD_* bits it points to.
+[records.input_step]
+fields = [
+    { name = "keys", type = "u32" },
+    { name = "touch_x", type = "u16" },
+    { name = "touch_y", type = "u16" },
+    { name = "circle_x", type = "i32" },
+    { name = "circle_y", type = "i32" },
+    { name = "frames", type = "u16" },
+]
+
 [operations.error]
 type = 0
 response = [
@@ -270,4 +284,24 @@ request = [
 ]
 response = [
     { name = "data", type = "rest" },
+]
+
+# Replaces any input still playing with steps, played from the game's next call
+# to hidScanInput; no steps stops it. Each step needs at least one frame.
+[operations.input_play]
+type = 132
+request = [
+    { name = "steps", type = "rest", record = "input_step" },
+]
+response = []
+
+# remaining_frames counts the calls to hidScanInput still to play; scans counts
+# every call since the game started, so a host can tell a game that stopped
+# reading input.
+[operations.input_status]
+type = 133
+request = []
+response = [
+    { name = "remaining_frames", type = "u32" },
+    { name = "scans", type = "u32" },
 ]

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from rc3ds import lz4
@@ -8,6 +11,11 @@ from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import MAX_PAYLOAD
 from rc3ds.protocol.messages import (
     HelloResponse,
+    InputPlayRequest,
+    InputPlayResponse,
+    InputStatusRequest,
+    InputStatusResponse,
+    InputStep,
     LogReadRequest,
     LogReadResponse,
     PixelFormat,
@@ -22,6 +30,12 @@ from rc3ds.protocol.messages import (
 from rc3ds.screens import Image, pixel_size, screen_image, undo_difference
 
 SCREENSHOT_CHUNK_SIZE = MAX_PAYLOAD
+INPUT_POLL_SECONDS = 0.02
+INPUT_STALL_SECONDS = 2.0
+
+
+class InputStalledError(Exception):
+    """The game stopped reading input before the steps were played."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +67,32 @@ class Probe:
         when cursor belongs to an earlier run of the game.
         """
         return await self._connection.request(LogReadRequest(cursor), LogReadResponse)
+
+    async def play_input(self, steps: Sequence[InputStep]) -> None:
+        """Replaces any input still playing; no steps stops it."""
+        await self._connection.request(InputPlayRequest(tuple(steps)), InputPlayResponse)
+
+    async def input_status(self) -> InputStatusResponse:
+        return await self._connection.request(InputStatusRequest(), InputStatusResponse)
+
+    async def wait_for_input(self, stall_seconds: float = INPUT_STALL_SECONDS) -> None:
+        """Returns once every step has played.
+
+        Raises InputStalledError when the game reads no input for stall_seconds,
+        which is what a game stuck in a loading screen or hung looks like.
+        """
+        status = await self.input_status()
+        scans, progressed = status.scans, time.monotonic()
+        while status.remaining_frames:
+            if time.monotonic() - progressed > stall_seconds:
+                raise InputStalledError(
+                    f"the game read no input for {stall_seconds:g} s, "
+                    f"with {status.remaining_frames} frames of input left"
+                )
+            await asyncio.sleep(INPUT_POLL_SECONDS)
+            status = await self.input_status()
+            if status.scans != scans:
+                scans, progressed = status.scans, time.monotonic()
 
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA

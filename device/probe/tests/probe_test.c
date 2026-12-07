@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     rc3ds_log log;
     fake_screens screens;
+    rc3ds_input input;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -72,9 +73,11 @@ static void start(fixture *test)
 {
     memset(test, 0, sizeof *test);
     rc3ds_log_init(&test->log);
+    rc3ds_input_init(&test->input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_probe_config probe = {
         .log = &test->log,
         .screens = {capture_fake_screens, &test->screens},
+        .input = &test->input,
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -280,6 +283,46 @@ static void an_unknown_encoding_is_refused_before_reading_the_screens(void)
     CHECK(test.screens.captures == 0);
 }
 
+static rc3ds_frame_header play_one_step(fixture *test, uint16_t frames, uint32_t extra_bytes)
+{
+    uint8_t steps[RC3DS_INPUT_STEP_SIZE + 4] = {0};
+    size_t written = 0;
+    rc3ds_input_step step = {.keys = 1, .frames = frames};
+    rc3ds_message_encode(&RC3DS_INPUT_STEP_LAYOUT, &step, steps, sizeof steps, &written);
+    rc3ds_input_play_request request = {.steps = {steps, (uint32_t)(written + extra_bytes)}};
+    return exchange(test, RC3DS_TYPE_INPUT_PLAY, &RC3DS_INPUT_PLAY_REQUEST_LAYOUT, &request);
+}
+
+static void played_input_shows_in_the_status_until_the_game_scans_it(void)
+{
+    static fixture test;
+    rc3ds_input_status_response status = {0};
+    rc3ds_pad real = {0};
+    start(&test);
+
+    CHECK(play_one_step(&test, 3, 0).type == RC3DS_TYPE_INPUT_PLAY);
+    rc3ds_frame_header reply = exchange(&test, RC3DS_TYPE_INPUT_STATUS, NULL, NULL);
+    CHECK(decode_reply(&test, &reply, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status));
+    CHECK(status.remaining_frames == 3 && status.scans == 0);
+
+    rc3ds_input_scan(&test.input, &real);
+    reply = exchange(&test, RC3DS_TYPE_INPUT_STATUS, NULL, NULL);
+    CHECK(decode_reply(&test, &reply, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status));
+    CHECK(status.remaining_frames == 2 && status.scans == 1);
+    CHECK(rc3ds_input_pad(&test.input)->held == 1);
+}
+
+static void input_that_cannot_play_is_refused_with_the_reason(void)
+{
+    static fixture test;
+    start(&test);
+
+    rc3ds_frame_header reply = play_one_step(&test, 0, 0);
+    CHECK(error_code_of(&test, &reply) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    reply = play_one_step(&test, 1, 3);
+    CHECK(error_code_of(&test, &reply) == RC3DS_ERROR_CODE_MALFORMED_PAYLOAD);
+}
+
 int main(void)
 {
     RUN(a_stop_request_is_answered_and_raises_the_flag);
@@ -290,5 +333,7 @@ int main(void)
     RUN(nothing_is_served_before_a_screenshot_or_after_a_failed_one);
     RUN(an_lz4_delta_screenshot_decodes_to_the_screens);
     RUN(an_unknown_encoding_is_refused_before_reading_the_screens);
+    RUN(played_input_shows_in_the_status_until_the_game_scans_it);
+    RUN(input_that_cannot_play_is_refused_with_the_reason);
     return check_failures == 0 ? 0 : 1;
 }

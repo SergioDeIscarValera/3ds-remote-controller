@@ -9,7 +9,10 @@ RC3DS_PROBE         := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 RC3DS_PROBE_LIBRARY := $(RC3DS_PROBE)/ctr/lib/librc3ds-probe.a
 
 LIBS    := $(RC3DS_PROBE_LIBRARY) $(LIBS)
-LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleInit
+LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleInit \
+           -Wl,--wrap=hidScanInput,--wrap=hidKeysHeld,--wrap=hidKeysDown,--wrap=hidKeysUp \
+           -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \
+           -Wl,--wrap=hidSetRepeatParameters
 
 # The library's own Makefile decides whether it is out of date; its recipe here also
 # keeps devkitPro's generic %.a rule away from it.
