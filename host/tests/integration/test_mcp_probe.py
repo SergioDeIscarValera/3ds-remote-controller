@@ -55,6 +55,8 @@ def a_console(role: Role, build: int = 147) -> Console:
         ("play_input", {"steps": ["a"]}),
         ("crash_report", {}),
         ("game_metrics", {}),
+        ("game_state", {}),
+        ("step_frames", {}),
     ],
 )
 async def test_the_game_tools_refuse_the_agent(
@@ -363,3 +365,130 @@ async def test_play_input_to_a_paused_game_is_queued(game: str, probe_port: int)
         == "queued 1 step, 1 frame: the game is paused, so they play on the frames it steps"
     )
     assert images(result) == []
+
+
+async def test_game_state_reads_every_value_the_game_watches(game: str) -> None:
+    await asyncio.sleep(0.05)
+
+    result = await call("game_state", {"host": game})
+
+    assert not result.is_error, text(result)
+    data = result.structured_content
+    assert data is not None
+    assert data["frame"] >= 1
+    assert data["values"] == {
+        "frames": data["values"]["frames"],
+        "a_presses": 0,
+        "busy": False,
+        "speed": 1.5,
+        "scene": "title",
+    }
+
+
+async def test_game_state_reads_the_values_named(game: str) -> None:
+    result = await call("game_state", {"names": ["scene", "speed"], "host": game})
+
+    assert result.structured_content is not None
+    assert list(result.structured_content["values"].items()) == [("scene", "title"), ("speed", 1.5)]
+
+
+async def test_game_state_refuses_a_value_the_game_does_not_watch(game: str) -> None:
+    await asyncio.sleep(0.05)
+
+    result = await call("game_state", {"names": ["level"], "host": game})
+
+    assert result.is_error
+    assert "does not watch a value named level; it watches frames" in text(result)
+
+
+async def test_step_frames_pauses_steps_and_resumes_the_game(game: str) -> None:
+    paused = await call("step_frames", {"action": "pause", "host": game})
+    stepped = await call("step_frames", {"frames": 3, "host": game})
+    state = await call("game_state", {"names": ["frames"], "host": game})
+    resumed = await call("step_frames", {"action": "resume", "host": game})
+
+    assert paused.structured_content is not None
+    assert stepped.structured_content is not None
+    assert resumed.structured_content is not None
+    held_at = paused.structured_content["frame"]
+    assert paused.structured_content["held"] is True
+    assert stepped.structured_content == {"frame": held_at + 3, "held": True}
+    assert state.structured_content == {"frame": held_at + 3, "values": {"frames": held_at + 3}}
+    assert resumed.structured_content["held"] is False
+
+
+@pytest.mark.parametrize(("frames", "complaint"), [(0, "greater than or equal to 1"), (-1, "")])
+async def test_step_frames_refuses_a_step_of_no_frames(
+    game: str, frames: int, complaint: str
+) -> None:
+    result = await call("step_frames", {"frames": frames, "host": game})
+
+    assert result.is_error
+    assert complaint in text(result)
+
+
+async def test_run_test_runs_scenarios_and_says_why_one_failed(game: str, tmp_path: Path) -> None:
+    folder = tmp_path / "scenarios"
+    folder.mkdir()
+    (folder / "a-holds.toml").write_text('[[steps]]\nuntil = "speed == 1.5"\n')
+    (folder / "b-fails.toml").write_text('name = "too fast"\n[[steps]]\nexpect = "speed > 2"\n')
+    results = tmp_path / "out"
+
+    result = await call(
+        "run_test", {"paths": [str(folder)], "artifacts": str(results), "host": game}
+    )
+
+    assert not result.is_error, text(result)
+    data = result.structured_content
+    assert data is not None
+    assert (data["passed"], data["failed"]) == (1, 1)
+    passed, failed = data["scenarios"]
+    assert passed == {
+        "name": "a-holds",
+        "file": str(folder / "a-holds.toml"),
+        "passed": True,
+        "seconds": passed["seconds"],
+        "failed_step": None,
+        "failed_action": None,
+        "reason": None,
+        "crash": None,
+        "screenshot": None,
+        "last_output": "",
+        "notes": [],
+    }
+    assert failed["name"] == "too fast"
+    assert (failed["failed_step"], failed["failed_action"]) == (1, "expect speed > 2")
+    assert failed["reason"].endswith("speed > 2 does not hold: speed is 1.5")
+    assert failed["screenshot"] == str(results / "b-fails.failure.png")
+    assert failed["last_output"].startswith("probe simulator ready")
+
+
+async def test_run_test_records_golden_images_when_asked(game: str, tmp_path: Path) -> None:
+    (tmp_path / "top.toml").write_text('[[steps]]\nscreenshot = "top.png"\nscreen = "top"\n')
+
+    result = await call(
+        "run_test", {"paths": [str(tmp_path)], "update_goldens": True, "host": game}
+    )
+
+    assert result.structured_content is not None
+    assert result.structured_content["scenarios"][0]["notes"] == [
+        f"recorded {tmp_path / 'top.png'} (400x240)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("make", "complaint"),
+    [
+        (lambda folder: folder / "nowhere.toml", "no such file or directory"),
+        (lambda folder: folder, "holds no .toml scenario"),
+    ],
+)
+async def test_run_test_refuses_scenarios_it_cannot_find(
+    game: str, tmp_path: Path, make: object, complaint: str
+) -> None:
+    path = make(tmp_path)  # type: ignore[operator]
+
+    result = await call("run_test", {"paths": [str(path)], "host": game})
+
+    assert result.is_error
+    assert complaint in text(result)

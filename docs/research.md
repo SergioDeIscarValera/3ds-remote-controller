@@ -318,6 +318,20 @@ The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
 | `stop_game` after the crash | the agent answered 2.8 s later |
 | `game_metrics`, 2 s of `gpusprites`, budgets `frame.p95<=16.8ms`, `late==0`, `gpu.p95<10ms` | 384 sprites: 120 frames, every budget held; 768 sprites: 122 frames, 36 late, p95 22.40 ms, GPU p95 14.19 ms, every budget failed; 2.06 and 2.22 s for the calls |
 
+### Tests through MCP
+
+The `rc3ds-mcp` tools drove the probe demo, build 243, from one client session.
+
+| Tool | Result |
+|---|---|
+| `launch_title` paused, `wait_for_game` | held at its first frame; the probe answered 2.8 s later |
+| `game_state` | frame 0: `frames` 0, `a_presses` 0, `busy` false, `scene` "title", in 0.04 s |
+| `play_input` of `a:3`, then `step_frames` of 70 | the input was queued, then the game held at frame 70 after 1.19 s |
+| `game_state` of `scene`, `a_presses` and `frames` | frame 70: "playing", 1 and 70, in 0.02 s |
+| `step_frames` resume, then pause | ran from frame 70, then held at frame 72 |
+| `game_state` of `level` | refused, naming the four values the demo watches |
+| `run_test` of two scenarios | 1 passed in 13.3 s and 1 failed, with the step, the reason and a screenshot; 19.4 s for the call |
+
 ### The agent
 
 Builds 84 and 85 of `rc3ds-agent`, driven with the `rc3ds` command line from the host.

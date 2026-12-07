@@ -17,12 +17,30 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from rc3ds import cia, crash, discovery, metrics, screens, symbols, target
+from rc3ds import (
+    cia,
+    crash,
+    discovery,
+    metrics,
+    runner,
+    scenario,
+    screens,
+    state,
+    symbols,
+    target,
+)
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
-from rc3ds.probe import HELD_INPUT, InputStalledError, Probe, Screen
+from rc3ds.probe import (
+    HELD_INPUT,
+    MOST_FRAMES_A_STEP,
+    FrameStalledError,
+    InputStalledError,
+    Probe,
+    Screen,
+)
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.target import TargetError
@@ -42,7 +60,11 @@ A game built with the rc3ds probe answers in the agent's place while it runs:
 launch it with wait_for_game=true, then read_game_log, take_screenshot,
 play_input and crash_report work on it, and stop_game returns to the agent.
 A game that crashes waits 30 s for crash_report, then returns on its own.
-game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets."""
+game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets.
+game_state reads the values the game watches through rc3ds_game.h. step_frames
+pauses the game, steps it frame by frame and resumes it; input played while it
+holds lands on the frames it steps, the same way on every run. run_test runs
+scenario files, TOML tests of steps that drive the game and check it."""
 
 Host = Annotated[
     str | None,
@@ -202,6 +224,45 @@ class GameMetrics(BaseModel):
     all_budgets_held: bool
 
 
+class GameState(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    frame: int
+    values: dict[str, bool | int | float | str]
+
+
+class FrameStatus(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    frame: int
+    held: bool
+
+
+class ScenarioResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    file: str
+    passed: bool
+    seconds: float
+    failed_step: int | None
+    failed_action: str | None
+    reason: str | None
+    crash: str | None
+    screenshot: str | None
+    last_output: str
+    notes: list[str]
+
+
+class TestRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    passed: int
+    failed: int
+    seconds: float
+    scenarios: list[ScenarioResult]
+
+
 class DirectoryItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -231,6 +292,7 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
         ConnectionLostError,
         ProtocolError,
         InputStalledError,
+        FrameStalledError,
         symbols.SymbolsError,
         OSError,
     ) as error:
@@ -727,6 +789,124 @@ def _spread(values: metrics.Spread) -> TimeSpread:
 
 def _ms(microseconds: int) -> float:
     return microseconds / 1000
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
+async def game_state(
+    names: Annotated[
+        list[str] | None,
+        Field(description="the values to read; omit for every value the game watches"),
+    ] = None,
+    host: Host = None,
+) -> GameState:
+    """The values the running game watches through rc3ds_game.h, as they were at the start of
+    its last frame, with that frame's number."""
+    async with _probe(host) as (_, probe, _):
+        await probe.wait_for_main_loop()
+        watched = state.read(await probe.read_state())
+    try:
+        return GameState(frame=watched.frame, values=watched.pick(names or ()))
+    except state.StateError as error:
+        raise ToolError(str(error)) from error
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def step_frames(
+    action: Annotated[
+        Literal["step", "pause", "resume"],
+        Field(
+            description="step runs the game frames frames then holds it, pausing it first if it "
+            "runs; pause holds it at the start of its next frame; resume lets it run freely"
+        ),
+    ] = "step",
+    frames: Annotated[
+        int, Field(ge=1, le=MOST_FRAMES_A_STEP, description="frames to run, for step")
+    ] = 1,
+    host: Host = None,
+) -> FrameStatus:
+    """Hold the running game between frames and run it a number of frames at a time.
+
+    While it holds it still serves screenshots, its state, its log and stop_game,
+    and input played meanwhile lands on the frames it steps.
+    """
+    async with _probe(host) as (_, probe, _):
+        if action == "pause":
+            status = await probe.pause()
+        elif action == "resume":
+            status = await probe.resume()
+        else:
+            status = await probe.step(frames)
+    return FrameStatus(frame=status.frame, held=action != "resume")
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+async def run_test(
+    paths: Annotated[
+        list[str],
+        Field(
+            min_length=1,
+            description="scenario .toml files on this machine, or directories of them; "
+            "see docs/scenarios.md for the format",
+        ),
+    ],
+    ctx: Context,
+    update_goldens: Annotated[
+        bool,
+        Field(
+            description="record the golden image of each screenshot step that is missing or "
+            "does not match, instead of failing"
+        ),
+    ] = False,
+    artifacts: Annotated[
+        str,
+        Field(description="directory on this machine for the screenshot of a failed scenario"),
+    ] = "rc3ds-results",
+    host: Host = None,
+) -> TestRun:
+    """Run scenarios on the console: each launches, drives and checks the game with steps such
+    as input, step, until, expect, log, metrics and screenshot, and stops at its first step
+    that fails, with the reason, the game's crash report, a screenshot and its last output."""
+    try:
+        scenarios = scenario.load_all(Path(path).expanduser() for path in paths)
+        console = await target.locate(host)
+    except (scenario.ScenarioError, TargetError) as error:
+        raise ToolError(str(error)) from error
+    tests = runner.Runner(
+        console.address,
+        console.port,
+        Path(artifacts).expanduser(),
+        update_goldens=update_goldens,
+    )
+    started = time.monotonic()
+    results = []
+    for done, each in enumerate(scenarios):
+        await ctx.report_progress(done, len(scenarios), each.name)
+        results.append(await tests.run(each))
+    return TestRun(
+        passed=sum(result.passed for result in results),
+        failed=sum(not result.passed for result in results),
+        seconds=round(time.monotonic() - started, 3),
+        scenarios=[_scenario_result(result) for result in results],
+    )
+
+
+def _scenario_result(result: runner.Result) -> ScenarioResult:
+    failure = result.failure
+    return ScenarioResult(
+        name=result.scenario.name,
+        file=str(result.scenario.path),
+        passed=result.passed,
+        seconds=round(result.seconds, 3),
+        failed_step=None if failure is None else failure.step,
+        failed_action=None if failure is None else failure.action,
+        reason=None if failure is None else failure.reason,
+        crash=None if failure is None else failure.crash,
+        screenshot=None
+        if failure is None or failure.screenshot is None
+        else str(failure.screenshot),
+        last_output="" if failure is None else failure.log,
+        notes=list(result.notes),
+    )
 
 
 def main() -> None:

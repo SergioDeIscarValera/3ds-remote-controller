@@ -178,6 +178,26 @@ def load(path: Path) -> Scenario:
     return parse(text, path)
 
 
+def load_all(paths: Iterable[Path]) -> list[Scenario]:
+    """Each file given, and every .toml file under each directory given, in name order."""
+    return [load(file) for file in _files(paths)]
+
+
+def _files(paths: Iterable[Path]) -> list[Path]:
+    files: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            found = sorted(path.rglob("*.toml"))
+            if not found:
+                raise ScenarioError(f"{path}: holds no .toml scenario")
+            files.extend(found)
+        elif path.exists():
+            files.append(path)
+        else:
+            raise ScenarioError(f"{path}: no such file or directory")
+    return files
+
+
 def parse(text: str, path: Path) -> Scenario:
     try:
         document = tomllib.loads(text)

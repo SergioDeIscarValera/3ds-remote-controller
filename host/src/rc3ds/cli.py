@@ -301,7 +301,9 @@ async def _resume(connection: Connection, arguments: argparse.Namespace) -> None
 
 async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
     await _require_probe(connection)
-    watched = state.read(await Probe(connection).read_state())
+    probe = Probe(connection)
+    await probe.wait_for_main_loop()
+    watched = state.read(await probe.read_state())
     print(state.describe(watched, arguments.names))
 
 
@@ -323,23 +325,8 @@ class ScenariosFailedError(Exception):
     """A scenario given to rc3ds test failed."""
 
 
-def _scenario_files(paths: Sequence[Path]) -> list[Path]:
-    files: list[Path] = []
-    for path in paths:
-        if path.is_dir():
-            found = sorted(path.rglob("*.toml"))
-            if not found:
-                raise scenario.ScenarioError(f"{path}: holds no .toml scenario")
-            files.extend(found)
-        elif path.exists():
-            files.append(path)
-        else:
-            raise scenario.ScenarioError(f"{path}: no such file or directory")
-    return files
-
-
 async def _test(arguments: argparse.Namespace) -> None:
-    scenarios = [scenario.load(file) for file in _scenario_files(arguments.paths)]
+    scenarios = scenario.load_all(arguments.paths)
     console = await target.locate(arguments.host)
     tests = runner.Runner(
         console.address, console.port, arguments.artifacts, update_goldens=arguments.update
