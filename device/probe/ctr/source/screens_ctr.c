@@ -1,5 +1,7 @@
 #include "screens_ctr.h"
 
+#include "rc3ds/ctr_memory.h"
+
 #include <3ds.h>
 
 #include <stdatomic.h>
@@ -27,17 +29,6 @@ static struct {
     rc3ds_screenshot taken;
 } screens;
 
-static bool is_readable(const void *start, size_t size)
-{
-    MemInfo memory;
-    PageInfo page;
-    u32 address = (u32)start;
-
-    if (R_FAILED(svcQueryMemory(&memory, &page, address)) || (memory.perm & MEMPERM_READ) == 0)
-        return false;
-    return address + size <= memory.base_addr + memory.size;
-}
-
 /* Copies one screen column by column, dropping any padding between columns. */
 static Result copy_screen(const GSPGPU_CaptureInfoEntry *screen, u32 width, uint8_t *out)
 {
@@ -46,7 +37,7 @@ static Result copy_screen(const GSPGPU_CaptureInfoEntry *screen, u32 width, uint
     u32 pitch = screen->framebuf_widthbytesize;
     size_t span = (size_t)pitch * (width - 1u) + column_size;
 
-    if (pitch < column_size || !is_readable(source, span))
+    if (pitch < column_size || rc3ds_readable_size(source, span) != span)
         return SCREEN_NOT_MAPPED;
     GSPGPU_InvalidateDataCache(source, span);
     if (pitch == column_size) {
