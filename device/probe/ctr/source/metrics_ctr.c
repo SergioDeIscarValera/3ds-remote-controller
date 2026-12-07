@@ -61,6 +61,11 @@ void ctr_memory_status(void *context, rc3ds_memory_status_response *out)
     };
 }
 
+void ctr_metrics_held(void)
+{
+    rc3ds_metrics_held(&metrics);
+}
+
 void ctr_metrics_wait_begin(void)
 {
     if (on_the_main_thread())

@@ -37,7 +37,8 @@
    the test pattern, and it records "stop" in events.log and exits when stopped.
    It watches the frames it drew as "frames", the times A was pressed as
    "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as
-   "scene" until A is first pressed, then "playing". */
+   "scene" until A is first pressed, then "playing". Paused or stepped, it holds
+   at the start of a frame and goes on serving. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
     .build = 0,
@@ -176,6 +177,8 @@ int main(int argc, char **argv)
     static rc3ds_input input;
     static rc3ds_crash crashes;
     static rc3ds_metrics metrics;
+    static rc3ds_pacer pacer;
+    bool holding = false;
     static game values = {.speed = 1.5f, .scene = "title"};
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
@@ -188,6 +191,7 @@ int main(int argc, char **argv)
     rc3ds_input_init(&input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&crashes);
     rc3ds_metrics_init(&metrics, MICROSECONDS_PER_SECOND);
+    rc3ds_pacer_init(&pacer);
     rc3ds_probe_config probe_config = {
         .log = &log,
         .screens = {test_screens_capture, NULL},
@@ -196,6 +200,7 @@ int main(int argc, char **argv)
         .metrics = &metrics,
         .memory = {read_memory, NULL},
         .state = rc3ds_game_state(),
+        .pacer = &pacer,
     };
     watch(&values);
     rc3ds_probe_init(&probe, &probe_config);
@@ -224,14 +229,23 @@ int main(int argc, char **argv)
         if (rc3ds_crash_happened(&crashes))
             continue;
         if (now_ms() >= next_scan) {
-            rc3ds_metrics_frame(&metrics, now_us(), values.frames * GPU_US_PER_FRAME);
-            rc3ds_state_frame(rc3ds_game_state());
-            values.frames++;
-            scan_input(&input, &log);
-            crash_on_request(&input, &crashes);
-            spend_cpu(&input, &values.busy);
-            play(&input, &values);
             next_scan += SCAN_MS;
+            if (!holding) {
+                rc3ds_metrics_frame(&metrics, now_us(), values.frames * GPU_US_PER_FRAME);
+                rc3ds_state_frame(rc3ds_game_state());
+                holding = rc3ds_pacer_frame(&pacer);
+                if (holding)
+                    rc3ds_metrics_held(&metrics);
+            }
+            if (holding)
+                holding = rc3ds_pacer_holding(&pacer);
+            if (!holding) {
+                values.frames++;
+                scan_input(&input, &log);
+                crash_on_request(&input, &crashes);
+                spend_cpu(&input, &values.busy);
+                play(&input, &values);
+            }
         }
         if (now_ms() >= next_tick) {
             char line[32];
