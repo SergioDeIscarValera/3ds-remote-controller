@@ -9,7 +9,7 @@ from tests.test_cia import TITLE_ID, build_cia
 
 
 def run(port: int, *arguments: str) -> int:
-    return cli.main(["--host", "127.0.0.1", "--port", str(port), *arguments])
+    return cli.main(["--host", f"127.0.0.1:{port}", *arguments])
 
 
 def events(state: Path) -> list[str]:
@@ -87,10 +87,88 @@ def test_a_file_that_is_not_a_cia_is_refused_before_sending(
     assert not (simulator_state / "events.log").exists()
 
 
+def test_push_copies_a_file_to_the_card(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local = tmp_path / "notes.txt"
+    local.write_bytes(b"remember the milk")
+    (simulator_state / "sd" / "3ds").mkdir()
+
+    assert run(simulator_port, "push", str(local), "/3ds/") == 0
+    assert run(simulator_port, "push", str(local), "/renamed.txt") == 0
+
+    assert (simulator_state / "sd" / "3ds" / "notes.txt").read_bytes() == b"remember the milk"
+    assert (simulator_state / "sd" / "renamed.txt").read_bytes() == b"remember the milk"
+    assert "pushed notes.txt to /3ds/notes.txt: 17 bytes in" in capsys.readouterr().out
+
+
+def test_pull_copies_a_file_from_the_card(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (simulator_state / "sd" / "log.txt").write_bytes(b"frame 1")
+    renamed = tmp_path / "copy.txt"
+
+    assert run(simulator_port, "pull", "/log.txt", str(tmp_path)) == 0
+    assert run(simulator_port, "pull", "/log.txt", str(renamed)) == 0
+
+    assert (tmp_path / "log.txt").read_bytes() == b"frame 1"
+    assert renamed.read_bytes() == b"frame 1"
+    assert f"pulled /log.txt to {tmp_path / 'log.txt'}: 7 bytes in" in capsys.readouterr().out
+
+
+def test_ls_lists_directories_first_then_files_with_their_sizes(
+    simulator_port: int, simulator_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sd = simulator_state / "sd"
+    (sd / "b.bin").write_bytes(b"x" * 1234)
+    (sd / "Nintendo 3DS").mkdir()
+    (sd / "a.txt").touch()
+
+    assert run(simulator_port, "ls") == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "            Nintendo 3DS/",
+        "         0  a.txt",
+        "      1234  b.bin",
+    ]
+
+
+def test_mkdir_and_rm_change_the_card(
+    simulator_port: int, simulator_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sd = simulator_state / "sd"
+    (sd / "old.bin").touch()
+
+    assert run(simulator_port, "mkdir", "/saves") == 0
+    assert run(simulator_port, "rm", "/old.bin") == 0
+
+    assert [path.name for path in sd.iterdir()] == ["saves"]
+    assert (sd / "saves").is_dir()
+    assert capsys.readouterr().out.splitlines() == ["created /saves", "deleted /old.bin"]
+
+
+def test_a_missing_file_on_the_card_fails_without_a_local_file(
+    simulator_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+
+    assert run(simulator_port, "pull", "/nothing.bin", str(downloads)) == 1
+
+    assert "operation_failed" in capsys.readouterr().err
+    assert list(downloads.iterdir()) == []
+
+
 def test_an_unreachable_console_fails_with_a_message(capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli.main(["--host", "127.0.0.1", "--port", "1", "info"]) == 1
+    assert cli.main(["--host", "127.0.0.1:1", "info"]) == 1
 
     assert capsys.readouterr().err.startswith("rc3ds: ")
+
+
+def test_a_malformed_address_fails_before_connecting(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--host", "127.0.0.1:port", "info"]) == 1
+
+    assert "does not end in a port" in capsys.readouterr().err
 
 
 def console(name: str, port: int, address: str = "127.0.0.1") -> Console:
@@ -124,7 +202,7 @@ def test_without_an_address_and_no_console_around_it_fails(
 
     assert cli.main(["info"]) == 1
 
-    assert "no console found on the network" in capsys.readouterr().err
+    assert "no console found on the local network" in capsys.readouterr().err
 
 
 def test_discover_lists_every_console(
