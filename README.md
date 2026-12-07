@@ -1,12 +1,51 @@
-# 3ds-remote-controller
+<div align="center">
 
-Build, deploy, run, observe and test Nintendo 3DS homebrew on a real console over Wi-Fi, from an AI agent or a terminal.
+<img src="docs/readme/hero.svg" width="100%" alt="rc3ds, the 3DS remote controller. A gold handheld console with a wolf's eyes on its top screen and a red bow tie at the hinge. The command rc3ds install game.cia --launch types itself out. Deploy, observe and test 3DS homebrew on a real console.">
 
-## Status
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-f2c230?labelColor=111111)](LICENSE)
+![Console: Nintendo 3DS](https://img.shields.io/badge/console-Nintendo%203DS-c8102e?labelColor=111111)
+![MCP server](https://img.shields.io/badge/MCP-server-c8102e?labelColor=111111)
+![Tested on an Old 3DS XL](https://img.shields.io/badge/tested%20on-Old%203DS%20XL-f2c230?labelColor=111111)
+![Code: C17 and Python](https://img.shields.io/badge/code-C17%20%C2%B7%20Python-f2c230?labelColor=111111)
 
-Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+**[Start it](#start-it)** · **[Drive a game](#drive-a-game)** · **[From an agent](#from-an-agent)** · **[How it works](#how-it-works)** · **[Architecture](docs/architecture.md)**
 
-## Usage
+</div>
+
+---
+
+Let's look at the situation.
+
+You write a game for the 3DS on a computer. To see it run, you carry it to the console, find it in a menu and press its buttons with your thumbs. To learn why a frame stutters, you guess. An AI agent cannot help with any of it: it has no thumbs, and it cannot see the screens.
+
+rc3ds does the console's part. A small app on the 3DS takes orders over Wi-Fi: install this build, launch it, move these files. A library linked into your game answers while it runs: what it prints, what both screens show, how long each frame took on the CPU and the GPU, the values it watches, and where it crashed, down to the source line. It plays buttons and touches for you, and holds the game still to step it one frame at a time.
+
+You get all of it as a command line, `rc3ds`, and as an MCP server, `rc3ds-mcp`. Claude Code, or any other agent, builds, deploys and tests a 3DS game the way you would, on the real hardware.
+
+## What you get
+
+- **Deploys with nobody at the console.** An install overwrites the old build in place: 4.5 to 7.2 s for a small game. FBI and a QR code are needed once, for the agent itself; after that the agent updates itself.
+- **Both screens on demand.** The top and bottom screens as one PNG, back on the host in 79 to 309 ms for most scenes. With `--expect`, compared pixel by pixel with a golden image.
+- **Input, played for you.** Buttons, touches and circle pad moves, timed in frames.
+- **Frame stepping.** Launch a game paused, queue input, step it 70 frames: the same state and the same screenshot, byte for byte, on every run.
+- **Performance budgets.** Frame, CPU and GPU times and memory, with percentiles and the longest frames. `--assert 'frame.p95<=16.8ms'` turns them into an exit status for CI.
+- **Crashes with source lines.** Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
+- **The game's own values.** `rc3ds_watch_i32("score", &score)` in the game, `rc3ds state score` on the host. Built without the probe, the calls compile to nothing.
+- **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI.
+- **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`.
+- **No address to type.** The agent announces itself on the network every 2 s.
+- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 500 host tests, and every feature run on an Old 3DS XL before it is merged.
+
+<div align="center">
+<img src="docs/readme/loop.svg" width="100%" alt="The loop, measured on an Old 3DS XL. Deploy: rc3ds install game.cia --launch, 226 KiB over the old build in 4.5 to 7.2 s. See: rc3ds screenshot, both screens back on the host in 79 to 309 ms. Drive: rc3ds input, the input lands on the same frames every run. Hold: a paused launch and rc3ds step 70, two runs give two screenshots with the same bytes. Measure: rc3ds metrics with a p95 budget of 16.8 ms fails at 22.73 ms with 768 sprites, exit status 1. Crash: rc3ds crash maps a data abort to its source line in 0.4 s.">
+</div>
+
+## Start it
+
+You need:
+
+- A 3DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) and [FBI](https://github.com/Steveice10/FBI), on the same network as your computer. Tested on an Old 3DS XL.
+- [uv](https://docs.astral.sh/uv/) on the computer, and [devkitPro](https://devkitpro.org/wiki/Getting_Started)'s devkitARM to build the agent and your games.
 
 The first install goes through FBI. Build the agent, serve it, and scan the QR code with FBI's Remote Install, Scan QR Code:
 
@@ -27,6 +66,8 @@ uv run rc3ds push assets.bin /3ds/game/
 uv run rc3ds ls /3ds/game
 uv run rc3ds pull /3ds/game/log.txt
 ```
+
+## Drive a game
 
 To observe and drive a game, build it with the probe: add one line at the end of its devkitPro Makefile. Its source does not change.
 
@@ -71,18 +112,35 @@ A scenario is a test written as a TOML file of steps: launch, input, step, wait 
 uv run rc3ds test scenarios --junit results/rc3ds.xml
 ```
 
+## From an agent
+
 To give Claude Code the same operations as MCP tools:
 
 ```sh
 claude mcp add rc3ds -- uv run --directory "$PWD/host" --extra mcp rc3ds-mcp
 ```
 
+Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. When the game crashes, it reads the crash report and goes to the line.
+
+## How it works
+
+<div align="center">
+<img src="docs/readme/architecture.svg" width="100%" alt="How it works. On the host, the rc3ds command line and the rc3ds-mcp server share one Python core, which talks to the console over Wi-Fi on TCP port 33300. On the console, the resident agent app installs, launches and moves files while no game runs. While a game built with the probe runs, the probe answers in its place. When the game ends or crashes, the agent is back.">
+</div>
+
+A 3DS runs one application at a time, and Luma cannot start a background service. So the agent owns the console between games, and the probe, a static library inside the game, takes over while the game runs. Both are built on the same portable C core, which also runs on Linux as the simulator the tests use. The reasons behind each choice, and what was measured on the console to settle them, are in [the architecture](docs/architecture.md) and [the research notes](docs/research.md).
+
+## Status
+
+Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md): components, decisions, validation strategy and roadmap.
 - [Research](docs/research.md): the verified facts the design rests on, with sources.
 - [Scenarios](docs/scenarios.md): the scenario file format and `rc3ds test`.
+- [Contributing](CONTRIBUTING.md): branches, commits and pull requests.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Not affiliated with or endorsed by Nintendo. Nintendo 3DS is a trademark of Nintendo.
