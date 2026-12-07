@@ -168,8 +168,8 @@ static rc3ds_span read_screenshot(fixture *test, uint32_t offset, uint32_t lengt
     rc3ds_screenshot_read_request request = {.offset = offset, .length = length};
     rc3ds_screenshot_read_response response = {0};
 
-    *reply = exchange(test, RC3DS_TYPE_SCREENSHOT_READ, &RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT,
-                      &request);
+    *reply =
+        exchange(test, RC3DS_TYPE_SCREENSHOT_READ, &RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT, &request);
     if (reply->type == RC3DS_TYPE_SCREENSHOT_READ)
         decode_reply(test, reply, &RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT, &response);
     return response.data;
@@ -359,8 +359,8 @@ static void the_crash_report_says_none_then_the_crash(void)
     CHECK(decode_reply(&test, &reply, &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT, &report));
     CHECK(report.kind == RC3DS_CRASH_KIND_NONE);
 
-    rc3ds_crash_record(&test.crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, "main.c:3",
-                       stack, sizeof stack);
+    rc3ds_crash_record(&test.crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, "main.c:3", stack,
+                       sizeof stack);
     reply = exchange(&test, RC3DS_TYPE_CRASH_REPORT, NULL, NULL);
     CHECK(decode_reply(&test, &reply, &RC3DS_CRASH_REPORT_RESPONSE_LAYOUT, &report));
     CHECK(report.kind == RC3DS_CRASH_KIND_ASSERTION && report.pc == 0x00100200);
@@ -453,9 +453,8 @@ static bool next_value(rc3ds_span *values, rc3ds_state_value *value)
     if (values->length < name_end + 7)
         return false;
     uint32_t used = name_end + 7 + little_endian_u16(values->data + name_end + 5);
-    if (values->length < used ||
-        rc3ds_message_decode(&RC3DS_STATE_VALUE_LAYOUT, values->data, used, value) !=
-            RC3DS_MESSAGE_OK)
+    if (values->length < used || rc3ds_message_decode(&RC3DS_STATE_VALUE_LAYOUT, values->data, used,
+                                                      value) != RC3DS_MESSAGE_OK)
         return false;
     values->data += used;
     values->length -= used;

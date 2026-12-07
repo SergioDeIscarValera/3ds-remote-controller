@@ -79,7 +79,8 @@ int main(void)
 
     gfxInitDefault();
     consoleInit(GFX_TOP, NULL);
-    printf("rc3ds probe demo\n\nSTART exits, SELECT crashes, Y fails an assert,\nX adds 5 ms of CPU work per frame\n\n");
+    printf("rc3ds probe demo\n\nSTART exits, SELECT crashes, Y fails an assert,\nX adds 5 ms of "
+           "CPU work per frame\n\n");
 
     while (aptMainLoop()) {
         hidScanInput();

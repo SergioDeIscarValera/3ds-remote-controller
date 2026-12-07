@@ -34,9 +34,9 @@ void rc3ds_crash_init(rc3ds_crash *crash);
 /* Returns false when an earlier crash was recorded. message may be NULL; any byte
    that is not printable ASCII becomes '?'. Up to RC3DS_CRASH_STACK_CAPACITY bytes
    of stack are kept. */
-bool rc3ds_crash_record(rc3ds_crash *crash, uint8_t kind, uint32_t fault_address,
-                        uint32_t status, const rc3ds_registers *registers, const char *message,
-                        const uint8_t *stack, size_t stack_size);
+bool rc3ds_crash_record(rc3ds_crash *crash, uint8_t kind, uint32_t fault_address, uint32_t status,
+                        const rc3ds_registers *registers, const char *message, const uint8_t *stack,
+                        size_t stack_size);
 
 bool rc3ds_crash_happened(const rc3ds_crash *crash);
 

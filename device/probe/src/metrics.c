@@ -23,8 +23,8 @@ static uint32_t microseconds(const rc3ds_metrics *metrics, uint64_t ticks)
 {
     uint64_t whole_seconds = ticks / metrics->ticks_per_second;
     uint64_t rest = ticks % metrics->ticks_per_second;
-    uint64_t result =
-        whole_seconds * MICROSECONDS_PER_SECOND + rest * MICROSECONDS_PER_SECOND / metrics->ticks_per_second;
+    uint64_t result = whole_seconds * MICROSECONDS_PER_SECOND +
+                      rest * MICROSECONDS_PER_SECOND / metrics->ticks_per_second;
     return result > UINT32_MAX ? UINT32_MAX : (uint32_t)result;
 }
 

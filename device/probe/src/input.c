@@ -150,8 +150,8 @@ static rc3ds_pad merge(const rc3ds_pad *real, const rc3ds_input_step *step)
     if (step->circle_x != 0 || step->circle_y != 0) {
         pad.circle_x = clamp_axis(step->circle_x);
         pad.circle_y = clamp_axis(step->circle_y);
-        pad.held = (real->held & ~CPAD_KEYS) | step->keys |
-                   directions_of(step->circle_x, step->circle_y);
+        pad.held =
+            (real->held & ~CPAD_KEYS) | step->keys | directions_of(step->circle_x, step->circle_y);
     }
     return pad;
 }

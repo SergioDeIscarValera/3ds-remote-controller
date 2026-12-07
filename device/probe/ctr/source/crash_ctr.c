@@ -85,8 +85,7 @@ __attribute__((noreturn)) static void report_and_leave(uint8_t kind, const char 
 }
 
 __attribute__((noreturn)) void __wrap___assert_func(const char *file, int line,
-                                                    const char *function,
-                                                    const char *expression)
+                                                    const char *function, const char *expression)
 {
     char message[MESSAGE_CAPACITY];
     snprintf(message, sizeof message, "assertion \"%s\" failed: file \"%s\", line %d%s%s",

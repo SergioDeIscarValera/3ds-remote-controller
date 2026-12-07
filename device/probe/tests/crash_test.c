@@ -5,7 +5,8 @@
 
 static rc3ds_registers numbered_registers(void)
 {
-    rc3ds_registers registers = {.sp = 0x0FFFFF00, .lr = 0x00100100, .pc = 0x00100200, .cpsr = 0x10};
+    rc3ds_registers registers = {
+        .sp = 0x0FFFFF00, .lr = 0x00100100, .pc = 0x00100200, .cpsr = 0x10};
     for (uint32_t index = 0; index < 13; index++)
         registers.r[index] = 0x100 + index;
     return registers;
@@ -30,8 +31,8 @@ static void a_crash_keeps_its_registers_and_stack(void)
     rc3ds_registers registers = numbered_registers();
     rc3ds_crash_init(&crash);
 
-    CHECK(rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_DATA_ABORT, 0, 0x805, &registers, NULL,
-                             stack, sizeof stack));
+    CHECK(rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_DATA_ABORT, 0, 0x805, &registers, NULL, stack,
+                             sizeof stack));
 
     rc3ds_crash_report_response report = rc3ds_crash_report(&crash);
     CHECK(rc3ds_crash_happened(&crash));
@@ -39,7 +40,8 @@ static void a_crash_keeps_its_registers_and_stack(void)
     CHECK(report.r0 == 0x100 && report.r7 == 0x107 && report.r12 == 0x10C);
     CHECK(report.sp == 0x0FFFFF00 && report.lr == 0x00100100 && report.pc == 0x00100200);
     CHECK(report.cpsr == 0x10 && report.message.length == 0);
-    CHECK(report.stack.length == sizeof stack && memcmp(report.stack.data, stack, sizeof stack) == 0);
+    CHECK(report.stack.length == sizeof stack &&
+          memcmp(report.stack.data, stack, sizeof stack) == 0);
 }
 
 static void only_the_first_crash_is_kept(void)
@@ -64,16 +66,15 @@ static void the_message_is_kept_printable_and_short(void)
     static char long_message[RC3DS_CRASH_MESSAGE_CAPACITY + 50];
     rc3ds_registers registers = numbered_registers();
     rc3ds_crash_init(&crash);
-    rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers,
-                       "x\x01y\n\xc3\xbc", NULL, 0);
+    rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, "x\x01y\n\xc3\xbc",
+                       NULL, 0);
 
     rc3ds_crash_report_response report = rc3ds_crash_report(&crash);
     CHECK(report.message.length == 6 && memcmp(report.message.data, "x?y\n??", 6) == 0);
 
     rc3ds_crash_init(&crash);
     memset(long_message, 'a', sizeof long_message - 1);
-    rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, long_message, NULL,
-                       0);
+    rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, long_message, NULL, 0);
     CHECK(rc3ds_crash_report(&crash).message.length == RC3DS_CRASH_MESSAGE_CAPACITY);
 }
 
