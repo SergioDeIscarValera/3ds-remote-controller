@@ -51,7 +51,6 @@ LOG_POLL_SECONDS = 0.25
 METRICS_MAX_SECONDS = 15.0
 _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
-MOST_CHANNEL_DIFFERENCE = 255
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
@@ -329,9 +328,9 @@ def _budget(text: str) -> metrics.Budget:
 
 
 def _tolerance(text: str) -> int:
-    if not text.isdecimal() or int(text) > MOST_CHANNEL_DIFFERENCE:
+    if not text.isdecimal() or int(text) > golden.MOST_CHANNEL_DIFFERENCE:
         raise argparse.ArgumentTypeError(
-            f"{text!r} is not a channel difference from 0 to {MOST_CHANNEL_DIFFERENCE}"
+            f"{text!r} is not a channel difference from 0 to {golden.MOST_CHANNEL_DIFFERENCE}"
         )
     return int(text)
 
