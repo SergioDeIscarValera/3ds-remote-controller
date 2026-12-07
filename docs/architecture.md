@@ -116,7 +116,7 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
 | Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
 | Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
-| Crashes | A `threadOnException` handler on the game's main thread records the fault, registers and stack words, wakes the network thread and never returns. The host symbolicates the addresses against the game's ELF. How the game then returns to the agent is measured in its pull request |
+| Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
 
