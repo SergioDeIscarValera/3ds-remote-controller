@@ -27,6 +27,7 @@ enum {
     RC3DS_TYPE_DIRECTORY_LIST = 69,
     RC3DS_TYPE_PATH_DELETE = 70,
     RC3DS_TYPE_DIRECTORY_CREATE = 71,
+    RC3DS_TYPE_PROBE_STOP = 128,
 };
 
 enum {
@@ -205,8 +206,10 @@ extern const rc3ds_layout RC3DS_PATH_DELETE_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PATH_DELETE_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_DIRECTORY_CREATE_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_PROBE_STOP_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_PROBE_STOP_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 38
+#define RC3DS_LAYOUT_COUNT 40
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

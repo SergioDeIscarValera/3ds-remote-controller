@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "arguments.h"
 #include "posix_platform.h"
 #include "rc3ds/agent.h"
 #include "rc3ds/endpoint.h"
@@ -7,7 +8,6 @@
 
 #include <netinet/in.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <sys/stat.h>
 
 enum { SIMULATOR_BUILD = 0, SD_MODE = 0755 };
@@ -21,16 +21,6 @@ static const rc3ds_identity IDENTITY = {
     .features = 0,
 };
 
-static bool parse_port(const char *text, uint16_t *port)
-{
-    char *end = NULL;
-    unsigned long value = strtoul(text, &end, 10);
-    if (*text == '\0' || *end != '\0' || value > UINT16_MAX)
-        return false;
-    *port = (uint16_t)value;
-    return true;
-}
-
 static void connection_closed(void *context)
 {
     rc3ds_agent_connection_closed(context);
@@ -40,13 +30,12 @@ int main(int argc, char **argv)
 {
     static rc3ds_agent agent;
     static rc3ds_endpoint endpoint;
-    uint16_t port = 0;
-    if (argc > 3 || (argc >= 2 && !parse_port(argv[1], &port))) {
-        fprintf(stderr, "usage: %s [port [state-directory]]\n", argv[0]);
+    uint16_t port;
+    const char *directory;
+    if (!simulator_arguments(argc, argv, &port, &directory))
         return 2;
-    }
 
-    posix_platform_state state = {.directory = argc == 3 ? argv[2] : "."};
+    posix_platform_state state = {.directory = directory};
     rc3ds_platform platform = posix_platform(&state);
     static char sd_root[RC3DS_STDIO_ROOT_MAX_LENGTH];
     snprintf(sd_root, sizeof sd_root, "%s/sd", state.directory);

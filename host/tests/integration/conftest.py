@@ -18,12 +18,9 @@ def simulator_state(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@pytest.fixture
-def simulator_process(
-    simulator_binary: Path, simulator_state: Path
-) -> Iterator[subprocess.Popen[str]]:
+def _spawn(binary: Path, state: Path) -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
-        [str(simulator_binary), "0", str(simulator_state)],
+        [str(binary), "0", str(state)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -36,8 +33,30 @@ def simulator_process(
     assert sanitizer_report == ""
 
 
+def _listening_port(process: subprocess.Popen[str]) -> int:
+    assert process.stdout is not None
+    announcement = process.stdout.readline()
+    return int(announcement.rsplit(":", 1)[1])
+
+
+@pytest.fixture
+def simulator_process(
+    simulator_binary: Path, simulator_state: Path
+) -> Iterator[subprocess.Popen[str]]:
+    yield from _spawn(simulator_binary, simulator_state)
+
+
 @pytest.fixture
 def simulator_port(simulator_process: subprocess.Popen[str]) -> int:
-    assert simulator_process.stdout is not None
-    announcement = simulator_process.stdout.readline()
-    return int(announcement.rsplit(":", 1)[1])
+    return _listening_port(simulator_process)
+
+
+@pytest.fixture
+def probe_process(simulator_binary: Path, simulator_state: Path) -> Iterator[subprocess.Popen[str]]:
+    """A game that links the probe; it exits once stopped."""
+    yield from _spawn(simulator_binary.with_name("rc3ds-probe-simulator"), simulator_state)
+
+
+@pytest.fixture
+def probe_port(probe_process: subprocess.Popen[str]) -> int:
+    return _listening_port(probe_process)

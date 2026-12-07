@@ -29,7 +29,6 @@ from rc3ds.protocol.messages import (
     FileWriteChunkResponse,
     FileWriteFinishRequest,
     FileWriteFinishResponse,
-    HelloRequest,
     HelloResponse,
     InstallAbortRequest,
     InstallAbortResponse,
@@ -82,7 +81,7 @@ class Agent:
         self._client_name = client_name
 
     async def hello(self) -> HelloResponse:
-        return await self._connection.request(HelloRequest(self._client_name), HelloResponse)
+        return await self._connection.hello(self._client_name)
 
     async def device_info(self) -> DeviceInfoResponse:
         return await self._connection.request(DeviceInfoRequest(), DeviceInfoResponse)

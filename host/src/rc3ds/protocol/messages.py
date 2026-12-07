@@ -374,3 +374,15 @@ class DirectoryCreateRequest(Message):
 class DirectoryCreateResponse(Message):
     TYPE: ClassVar[int] = 71
     FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeStopRequest(Message):
+    TYPE: ClassVar[int] = 128
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeStopResponse(Message):
+    TYPE: ClassVar[int] = 128
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
