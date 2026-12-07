@@ -14,6 +14,8 @@ enum {
     RC3DS_TYPE_DISCOVER = 3,
     RC3DS_TYPE_PAIR_BEGIN = 4,
     RC3DS_TYPE_PAIR_FINISH = 5,
+    RC3DS_TYPE_SESSION_BEGIN = 6,
+    RC3DS_TYPE_SESSION_PROOF = 7,
     RC3DS_TYPE_DEVICE_INFO = 16,
     RC3DS_TYPE_INSTALL_BEGIN = 32,
     RC3DS_TYPE_INSTALL_CHUNK = 33,
@@ -56,6 +58,7 @@ enum {
     RC3DS_ERROR_CODE_INVALID_STATE = 6,
     RC3DS_ERROR_CODE_INVALID_ARGUMENT = 7,
     RC3DS_ERROR_CODE_PAIRING_DECLINED = 8,
+    RC3DS_ERROR_CODE_NOT_PAIRED = 9,
 };
 
 enum {
@@ -145,6 +148,7 @@ typedef struct {
     uint32_t build;
     uint64_t title_id;
     uint32_t features;
+    rc3ds_span console_id;
 } rc3ds_hello_response;
 
 typedef struct {
@@ -179,6 +183,20 @@ typedef struct {
 typedef struct {
     rc3ds_span console_id;
 } rc3ds_pair_finish_response;
+
+typedef struct {
+    rc3ds_span pairing_id;
+    rc3ds_span client_nonce;
+} rc3ds_session_begin_request;
+
+typedef struct {
+    rc3ds_span console_nonce;
+    rc3ds_span proof;
+} rc3ds_session_begin_response;
+
+typedef struct {
+    rc3ds_span proof;
+} rc3ds_session_proof_request;
 
 typedef struct {
     uint8_t model;
@@ -377,6 +395,10 @@ extern const rc3ds_layout RC3DS_PAIR_BEGIN_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PAIR_BEGIN_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_PAIR_FINISH_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PAIR_FINISH_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_SESSION_BEGIN_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_SESSION_BEGIN_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_SESSION_PROOF_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_SESSION_PROOF_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_DEVICE_INFO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_DEVICE_INFO_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT;
@@ -430,7 +452,7 @@ extern const rc3ds_layout RC3DS_STATE_READ_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_CONTROL_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 67
+#define RC3DS_LAYOUT_COUNT 71
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

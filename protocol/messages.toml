@@ -23,6 +23,7 @@ operation_failed = 5
 invalid_state = 6
 invalid_argument = 7
 pairing_declined = 8
+not_paired = 9
 
 [enums.entry_kind]
 file = 0
@@ -128,6 +129,7 @@ response = [
     { name = "build", type = "u32" },
     { name = "title_id", type = "u64" },
     { name = "features", type = "u32" },
+    { name = "console_id", type = "bytes" },
 ]
 
 [operations.ping]
@@ -173,6 +175,26 @@ request = [
 response = [
     { name = "console_id", type = "bytes" },
 ]
+
+# A session, specified in docs/architecture.md. Every frame after the
+# session_proof reply is sealed.
+[operations.session_begin]
+type = 6
+request = [
+    { name = "pairing_id", type = "bytes" },
+    { name = "client_nonce", type = "bytes" },
+]
+response = [
+    { name = "console_nonce", type = "bytes" },
+    { name = "proof", type = "bytes" },
+]
+
+[operations.session_proof]
+type = 7
+request = [
+    { name = "proof", type = "bytes" },
+]
+response = []
 
 [operations.device_info]
 type = 16

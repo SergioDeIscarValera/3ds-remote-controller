@@ -35,6 +35,8 @@ typedef struct {
     uint32_t build;
     uint64_t title_id;
     uint32_t features;
+    /* Empty until the console has one; the bytes must outlive every server given it. */
+    rc3ds_span console_id;
 } rc3ds_identity;
 
 typedef struct {

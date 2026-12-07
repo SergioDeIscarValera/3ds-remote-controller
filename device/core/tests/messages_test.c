@@ -21,6 +21,10 @@ static const uint8_t GOLDEN_HELLO_RESPONSE[] = {
     0x00,
     0x00,
     0x00, /* features */
+    0x02,
+    0x00,
+    0xAD,
+    0x6E, /* console_id */
 };
 
 static void hello_response_matches_the_golden_bytes(void)
@@ -30,6 +34,7 @@ static void hello_response_matches_the_golden_bytes(void)
         .build = 42,
         .title_id = 0x000400000F3D5000,
         .features = 5,
+        .console_id = {(const uint8_t *)"\xad\x6e", 2},
     };
     uint8_t bytes[sizeof GOLDEN_HELLO_RESPONSE];
     size_t written = 0;

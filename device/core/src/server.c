@@ -80,6 +80,7 @@ static void handle_hello(const rc3ds_request *request)
         .build = identity->build,
         .title_id = identity->title_id,
         .features = identity->features,
+        .console_id = identity->console_id,
     };
     rc3ds_request_reply(request, &RC3DS_HELLO_RESPONSE_LAYOUT, &response);
 }
