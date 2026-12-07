@@ -208,3 +208,17 @@ response = []
 type = 128
 request = []
 response = []
+
+# The game's stdout and stderr, from a byte cursor. When older bytes were
+# overwritten, or the cursor belongs to an earlier run, start is where the
+# returned text begins.
+[operations.log_read]
+type = 129
+request = [
+    { name = "cursor", type = "u32" },
+]
+response = [
+    { name = "start", type = "u32" },
+    { name = "next", type = "u32" },
+    { name = "text", type = "rest" },
+]

@@ -179,6 +179,18 @@ const rc3ds_layout RC3DS_PROBE_STOP_REQUEST_LAYOUT = {RC3DS_TYPE_PROBE_STOP, 0, 
 
 const rc3ds_layout RC3DS_PROBE_STOP_RESPONSE_LAYOUT = {RC3DS_TYPE_PROBE_STOP, 0, NULL};
 
+static const rc3ds_field LOG_READ_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_log_read_request, cursor)},
+};
+const rc3ds_layout RC3DS_LOG_READ_REQUEST_LAYOUT = {RC3DS_TYPE_LOG_READ, 1, LOG_READ_REQUEST_FIELDS};
+
+static const rc3ds_field LOG_READ_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_log_read_response, start)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_log_read_response, next)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_log_read_response, text)},
+};
+const rc3ds_layout RC3DS_LOG_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_LOG_READ, 3, LOG_READ_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_ERROR_RESPONSE_LAYOUT,
@@ -220,4 +232,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT,
     &RC3DS_PROBE_STOP_REQUEST_LAYOUT,
     &RC3DS_PROBE_STOP_RESPONSE_LAYOUT,
+    &RC3DS_LOG_READ_REQUEST_LAYOUT,
+    &RC3DS_LOG_READ_RESPONSE_LAYOUT,
 };
