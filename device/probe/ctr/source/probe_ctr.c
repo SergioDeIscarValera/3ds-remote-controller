@@ -16,14 +16,16 @@
    gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
    the main thread's waits, so each frame's CPU time leaves them out.
 
-   Each call to aptMainLoop also hands over the frame on screen when a screenshot
-   is waiting for it, since no frame is being drawn there.
+   Each call to aptMainLoop also copies the values the game watches through
+   rc3ds_game.h, and hands over the frame on screen when a screenshot is waiting
+   for it, since no frame is being drawn there.
 
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
+#include "rc3ds/game_state.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
 #include "crash_ctr.h"
@@ -250,6 +252,7 @@ static void start(void)
         .crash = ctr_crash(),
         .metrics = ctr_metrics(),
         .memory = {ctr_memory_status, NULL},
+        .state = rc3ds_game_state(),
     };
     ctr_screens_init();
     rc3ds_probe_init(&probe.probe, &config);
@@ -274,6 +277,7 @@ static void start(void)
 bool __wrap_aptMainLoop(void)
 {
     ctr_metrics_frame();
+    rc3ds_state_frame(rc3ds_game_state());
     capture_output();
     if (!probe.started)
         start();

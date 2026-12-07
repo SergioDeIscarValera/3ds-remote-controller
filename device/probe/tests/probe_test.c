@@ -25,6 +25,7 @@ typedef struct {
     rc3ds_input input;
     rc3ds_crash crash;
     rc3ds_metrics metrics;
+    rc3ds_state state;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -97,6 +98,7 @@ static void start(fixture *test)
         .crash = &test->crash,
         .metrics = &test->metrics,
         .memory = {read_fake_memory, NULL},
+        .state = &test->state,
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -426,6 +428,77 @@ static void the_memory_comes_from_its_source(void)
     CHECK(memory.linear_size == 4 && memory.vram_free == 5);
 }
 
+static rc3ds_state_read_response read_state(fixture *test)
+{
+    rc3ds_state_read_response response = {0};
+    rc3ds_frame_header reply = exchange(test, RC3DS_TYPE_STATE_READ, NULL, NULL);
+    CHECK(decode_reply(test, &reply, &RC3DS_STATE_READ_RESPONSE_LAYOUT, &response));
+    return response;
+}
+
+static uint32_t little_endian_u16(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8;
+}
+
+/* Decodes the first state_value record of values, whose size its two text lengths give. */
+static bool next_value(rc3ds_span *values, rc3ds_state_value *value)
+{
+    if (values->length < 2)
+        return false;
+    uint32_t name_end = 2 + little_endian_u16(values->data);
+    if (values->length < name_end + 7)
+        return false;
+    uint32_t used = name_end + 7 + little_endian_u16(values->data + name_end + 5);
+    if (values->length < used ||
+        rc3ds_message_decode(&RC3DS_STATE_VALUE_LAYOUT, values->data, used, value) !=
+            RC3DS_MESSAGE_OK)
+        return false;
+    values->data += used;
+    values->length -= used;
+    return true;
+}
+
+static bool span_is(rc3ds_span span, const char *text)
+{
+    return span.length == strlen(text) && memcmp(span.data, text, span.length) == 0;
+}
+
+static void the_state_has_no_values_before_the_first_frame(void)
+{
+    static fixture test;
+    int32_t score = 3;
+    start(&test);
+    rc3ds_state_watch_value(&test.state, "score", RC3DS_STATE_KIND_I32, &score, 0);
+
+    rc3ds_state_read_response response = read_state(&test);
+
+    CHECK(response.frame == 0 && response.values.length == 0);
+}
+
+static void the_state_serves_each_value_by_name_from_the_last_frame(void)
+{
+    static fixture test;
+    int32_t score = -3;
+    char scene[] = "title";
+    rc3ds_state_value value = {0};
+    start(&test);
+    rc3ds_state_watch_value(&test.state, "score", RC3DS_STATE_KIND_I32, &score, 0);
+    rc3ds_state_watch_value(&test.state, "scene", RC3DS_STATE_KIND_TEXT, scene, sizeof scene);
+    rc3ds_state_frame(&test.state);
+    score = 12;
+    rc3ds_state_frame(&test.state);
+
+    rc3ds_state_read_response response = read_state(&test);
+
+    CHECK(response.frame == 1);
+    CHECK(next_value(&response.values, &value) && span_is(value.name, "score"));
+    CHECK(value.kind == RC3DS_STATE_KIND_I32 && value.number == 12 && value.text.length == 0);
+    CHECK(next_value(&response.values, &value) && span_is(value.name, "scene"));
+    CHECK(value.kind == RC3DS_STATE_KIND_TEXT && span_is(value.text, "title"));
+    CHECK(response.values.length == 0);
+}
+
 int main(void)
 {
     RUN(a_stop_request_is_answered_and_raises_the_flag);
@@ -442,5 +515,7 @@ int main(void)
     RUN(serves_the_frames_from_a_cursor);
     RUN(every_kept_frame_fits_in_one_reply);
     RUN(the_memory_comes_from_its_source);
+    RUN(the_state_has_no_values_before_the_first_frame);
+    RUN(the_state_serves_each_value_by_name_from_the_last_frame);
     return check_failures == 0 ? 0 : 1;
 }
