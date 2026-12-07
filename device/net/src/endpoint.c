@@ -102,10 +102,16 @@ static void accept_client(rc3ds_endpoint *endpoint)
     rc3ds_server_init(&endpoint->server, &server);
 }
 
+/* Resets the connection instead of closing it gracefully: the console's socket
+   service otherwise waits for the host to close its side before a title can exit. */
 static void drop_client(rc3ds_endpoint *endpoint)
 {
+    struct linger reset = {.l_onoff = 1, .l_linger = 0};
+
     if (endpoint->config.connection_closed != NULL)
         endpoint->config.connection_closed(endpoint->config.context);
+    setsockopt(endpoint->client, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
+    shutdown(endpoint->client, SHUT_RDWR);
     close_socket(&endpoint->client);
 }
 
