@@ -134,6 +134,34 @@ static void handle_input_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status);
 }
 
+_Static_assert(RC3DS_METRICS_FRAMES * 8u <= RC3DS_LOG_CAPACITY,
+               "every kept frame fits in one reply");
+
+static void handle_metrics_read(void *context, const rc3ds_request *request)
+{
+    rc3ds_probe *probe = context;
+    rc3ds_metrics_read_request read;
+    uint32_t start = 0;
+    size_t used = 0;
+
+    if (!rc3ds_request_decode(request, &RC3DS_METRICS_READ_REQUEST_LAYOUT, &read))
+        return;
+    uint32_t count = rc3ds_metrics_read(probe->config.metrics, read.cursor, probe->frames,
+                                        RC3DS_METRICS_FRAMES, &start);
+    for (uint32_t index = 0; index < count; index++) {
+        size_t written = 0;
+        rc3ds_message_encode(&RC3DS_FRAME_SAMPLE_LAYOUT, &probe->frames[index], probe->text + used,
+                             sizeof probe->text - used, &written);
+        used += written;
+    }
+    rc3ds_metrics_read_response response = {
+        .start = start,
+        .next = start + count,
+        .frames = {probe->text, (uint32_t)used},
+    };
+    rc3ds_request_reply(request, &RC3DS_METRICS_READ_RESPONSE_LAYOUT, &response);
+}
+
 static void handle_crash_report(void *context, const rc3ds_request *request)
 {
     const rc3ds_probe *probe = context;
@@ -157,6 +185,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[4] = (rc3ds_route){RC3DS_TYPE_INPUT_PLAY, handle_input_play, probe};
     probe->routes[5] = (rc3ds_route){RC3DS_TYPE_INPUT_STATUS, handle_input_status, probe};
     probe->routes[6] = (rc3ds_route){RC3DS_TYPE_CRASH_REPORT, handle_crash_report, probe};
+    probe->routes[7] = (rc3ds_route){RC3DS_TYPE_METRICS_READ, handle_metrics_read, probe};
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)

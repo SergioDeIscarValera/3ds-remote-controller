@@ -1,0 +1,152 @@
+#include "check.h"
+#include "rc3ds/metrics.h"
+
+/* A clock of one tick per microsecond keeps the expected values readable. */
+#define TICKS_PER_SECOND 1000000u
+
+static rc3ds_metrics metrics;
+static rc3ds_frame_sample out[RC3DS_METRICS_FRAMES];
+
+static uint32_t read_all(uint32_t cursor, uint32_t *start)
+{
+    return rc3ds_metrics_read(&metrics, cursor, out, RC3DS_METRICS_FRAMES, start);
+}
+
+static void frames(uint32_t count, uint64_t *now, uint64_t length)
+{
+    for (uint32_t index = 0; index < count; index++) {
+        rc3ds_metrics_frame(&metrics, *now);
+        *now += length;
+    }
+}
+
+static void the_first_mark_only_starts_a_frame(void)
+{
+    uint32_t start = 99;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 500);
+
+    CHECK(read_all(0, &start) == 0 && start == 0);
+}
+
+static void a_frame_is_the_time_between_marks_less_its_waits(void)
+{
+    uint32_t start = 99;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 1000);
+    rc3ds_metrics_wait_begin(&metrics, 3000);
+    rc3ds_metrics_wait_end(&metrics, 10000);
+    rc3ds_metrics_wait_begin(&metrics, 12000);
+    rc3ds_metrics_wait_end(&metrics, 15000);
+    rc3ds_metrics_frame(&metrics, 17700);
+
+    CHECK(read_all(0, &start) == 1 && start == 0);
+    CHECK(out[0].frame_us == 16700 && out[0].cpu_us == 6700);
+}
+
+static void a_wait_inside_a_wait_counts_once(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0);
+    rc3ds_metrics_wait_begin(&metrics, 1000);
+    rc3ds_metrics_wait_begin(&metrics, 2000);
+    rc3ds_metrics_wait_end(&metrics, 3000);
+    rc3ds_metrics_wait_end(&metrics, 5000);
+    rc3ds_metrics_wait_end(&metrics, 6000);
+    rc3ds_metrics_frame(&metrics, 10000);
+
+    CHECK(read_all(0, &start) == 1);
+    CHECK(out[0].frame_us == 10000 && out[0].cpu_us == 6000);
+}
+
+static void a_wait_across_frames_is_split_between_them(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0);
+    rc3ds_metrics_wait_begin(&metrics, 6000);
+    rc3ds_metrics_frame(&metrics, 10000);
+    rc3ds_metrics_wait_end(&metrics, 13000);
+    rc3ds_metrics_frame(&metrics, 20000);
+
+    CHECK(read_all(0, &start) == 2);
+    CHECK(out[0].frame_us == 10000 && out[0].cpu_us == 6000);
+    CHECK(out[1].frame_us == 10000 && out[1].cpu_us == 7000);
+}
+
+static void ticks_become_microseconds(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, 268111856u);
+
+    rc3ds_metrics_frame(&metrics, 0);
+    rc3ds_metrics_frame(&metrics, 268111856u / 60u);
+
+    CHECK(read_all(0, &start) == 1);
+    CHECK(out[0].frame_us == 16666 && out[0].cpu_us == 16666);
+}
+
+static void a_frame_too_long_to_count_is_kept_at_the_most(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0);
+    rc3ds_metrics_frame(&metrics, 5000000000ull);
+
+    CHECK(read_all(0, &start) == 1 && out[0].frame_us == UINT32_MAX);
+}
+
+static void reading_from_a_cursor_returns_the_frames_after_it(void)
+{
+    uint64_t now = 0;
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+    frames(1, &now, 100);
+    for (uint32_t frame = 0; frame < 5; frame++)
+        frames(1, &now, 100 + frame);
+
+    CHECK(read_all(3, &start) == 2 && start == 3);
+    CHECK(out[0].frame_us == 102 && out[1].frame_us == 103);
+    CHECK(rc3ds_metrics_read(&metrics, 0, out, 2, &start) == 2 && start == 0);
+    CHECK(out[1].frame_us == 100);
+}
+
+static void overwritten_frames_move_the_start_on(void)
+{
+    uint64_t now = 0;
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+    frames(RC3DS_METRICS_FRAMES + 11, &now, 10);
+
+    CHECK(read_all(0, &start) == RC3DS_METRICS_FRAMES && start == 10);
+}
+
+static void a_cursor_beyond_the_last_frame_reads_from_the_oldest(void)
+{
+    uint64_t now = 0;
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+    frames(4, &now, 10);
+
+    CHECK(read_all(5000, &start) == 3 && start == 0);
+}
+
+int main(void)
+{
+    RUN(the_first_mark_only_starts_a_frame);
+    RUN(a_frame_is_the_time_between_marks_less_its_waits);
+    RUN(a_wait_inside_a_wait_counts_once);
+    RUN(a_wait_across_frames_is_split_between_them);
+    RUN(ticks_become_microseconds);
+    RUN(a_frame_too_long_to_count_is_kept_at_the_most);
+    RUN(reading_from_a_cursor_returns_the_frames_after_it);
+    RUN(overwritten_frames_move_the_start_on);
+    RUN(a_cursor_beyond_the_last_frame_reads_from_the_oldest);
+    return check_failures == 0 ? 0 : 1;
+}
