@@ -156,7 +156,7 @@ A test drives the game from the host and checks what it shows, what it logs, the
 | Concern | How |
 |---|---|
 | State values | The game names the values a test may read: `rc3ds_watch_i32("score", &score)`, and the same for `u32`, `float`, `bool` and text. The calls come from `rc3ds_game.h`, a single header the game may copy into its tree; without `RC3DS_PROBE`, which `probe.mk` defines, they compile to nothing. The wrapped `aptMainLoop` copies every watched value at the start of each frame, on the game's thread, so a reading never mixes two frames. `state_read` returns the frame number and the copies. Up to 64 values, names up to 31 bytes, text up to 64 bytes |
-| Frame stepping | `frame_control` pauses the game, steps it a number of frames, or resumes it. The game stops at the start of the wrapped `aptMainLoop`, after the last frame was shown, and waits there for the next order. Input sequences are timed in scans, so a test that pauses, queues input and steps sees the same frames on every run. While paused the probe still serves screenshots, state, logs and stop. The HOME button and the lid wait until the game runs again. Paused time is a wait to the metrics and the frame that held it is marked, so it is left out of the summaries. The agent can launch a title paused before its first frame, through a flag in the launch argument |
+| Frame stepping | `frame_control` pauses the game, steps it a number of frames, or resumes it. The game stops at the start of the wrapped `aptMainLoop`, after the last frame was shown, and waits there for the next order. Input sequences are timed in scans, so a test that pauses, queues input and steps sees the same frames on every run. While paused the probe still serves screenshots, state, logs and stop. The HOME Menu still opens and returns, since the probe keeps running libctru's own loop while it holds. Paused time is a wait to the metrics and the frame that held it is marked, so it is left out of the summaries. The agent can launch a title paused before its first frame, through a flag in the launch argument |
 | Golden images | The host compares a screenshot with a PNG: a pixel differs when any channel differs by more than a tolerance, and the check fails when more pixels differ than allowed. Rectangles can be left out, for a clock or an animation. A failure writes the screenshot and a picture of the differences next to the golden. An update mode writes the golden instead. The PNG reader is pure Python, for 8-bit RGB and RGBA without interlacing, the form the host writes and image editors keep |
 | Scenarios | A TOML file lists the steps of one test: launch, input, wait a time or a number of frames, wait until a state value holds, pause and step, expect a state value, a screenshot, a log line or a metrics budget. The first step that fails ends the test, and the result carries its reason with the game's crash report, the last log lines and a screenshot. `rc3ds test` runs files or directories and can write JUnit XML for CI; `run_test` does the same for agents |
 | Hardware suite | pytest tests marked `hardware` run the whole loop on a console named by `RC3DS_HOST`: install, launch, logs, screenshots, input, crash, return, metrics, state, stepping and the demo's scenarios. CI runs the rest and skips them. The demo game gains watched values and a scene that holds still under stepping, so its goldens stay valid |
@@ -166,11 +166,12 @@ Frame stepping holds the game's thread at a point the probe already owns. The ri
 Pull requests, each validated on the console:
 
 1. State values: `rc3ds_game.h`, `state_read`, the simulator, `Probe.read_state` and `rc3ds state`
-2. Frame stepping: `frame_control`, paused frames in the metrics, screenshots while paused, launch paused, and `rc3ds pause`, `step` and `resume`
-3. Golden images: the PNG reader, the comparison and `rc3ds screenshot --expect`
-4. Scenarios: the file format, the runner and `rc3ds test`
-5. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation
-6. The hardware suite and the demo's scenarios
+2. Frame stepping: `frame_control`, paused frames in the metrics, screenshots while paused, and `rc3ds pause`, `step` and `resume`
+3. Launch paused, before the first frame
+4. Golden images: the PNG reader, the comparison and `rc3ds screenshot --expect`
+5. Scenarios: the file format, the runner and `rc3ds test`
+6. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation
+7. The hardware suite and the demo's scenarios
 
 ## Tool surface for agents
 
