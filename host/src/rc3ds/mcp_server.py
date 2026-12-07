@@ -1,8 +1,9 @@
-"""MCP server that lets AI agents drive a 3DS through the resident agent."""
+"""MCP server that lets AI agents drive a 3DS: the resident agent, and the game once it runs."""
 
 from __future__ import annotations
 
 import asyncio
+import codecs
 import posixpath
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
@@ -11,26 +12,34 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from rc3ds import cia, discovery, target
+from rc3ds import cia, crash, discovery, screens, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
+from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
+from rc3ds.probe import InputStalledError, Probe, Screen
 from rc3ds.protocol.errors import ProtocolError
-from rc3ds.protocol.messages import EntryKind
+from rc3ds.protocol.messages import EntryKind, HelloResponse, Role
 from rc3ds.target import TargetError
 
 CLIENT_NAME = "rc3ds-mcp"
+LOG_LIMIT = 256 * 1024
 INSTRUCTIONS = """\
 Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
 Consoles are found automatically; pass host only to choose among several.
 Build a .cia on this machine, then install_title with launch=true to run it.
 Files live on the SD card under absolute paths such as /3ds/game/log.txt.
-A console that cannot be found usually has the agent app closed or is asleep."""
+A console that cannot be found usually has the agent app closed or is asleep.
+
+A game built with the rc3ds probe answers in the agent's place while it runs:
+launch it with wait_for_game=true, then read_game_log, take_screenshot,
+play_input and crash_report work on it, and stop_game returns to the agent.
+A game that crashes waits 30 s for crash_report, then returns on its own."""
 
 Host = Annotated[
     str | None,
@@ -42,6 +51,27 @@ Host = Annotated[
 SdPath = Annotated[
     str,
     Field(description="absolute SD card path, such as /3ds/game/log.txt", pattern=r"^/"),
+]
+Steps = Annotated[
+    list[str],
+    Field(
+        min_length=1,
+        max_length=MAX_STEPS,
+        description=(
+            "each step is PART+PART...[:FRAMES]: a button (a b x y l r zl zr start select "
+            "up down left right), wait, touch=X,Y (0..319, 0..239) or circle=X,Y "
+            "(-156..156), held for FRAMES calls to hidScanInput, 1 by default; buttons "
+            "missing from the next step are released, so pressing one twice needs a wait "
+            'between: ["a", "wait", "a"]'
+        ),
+    ),
+]
+WaitForGame = Annotated[
+    bool,
+    Field(
+        description="once launched, wait until the game's probe answers; "
+        "only for games built with the probe"
+    ),
 ]
 TitleId = Annotated[
     str,
@@ -99,6 +129,23 @@ class FileTransfer(BaseModel):
     seconds: float
 
 
+class GameLog(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    next_cursor: int
+    lost_bytes: int
+
+
+class CrashSummary(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    crashed: bool
+    kind: str | None
+    message: str
+    report: str
+
+
 class DirectoryItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -115,16 +162,53 @@ def _hex(title_id: int) -> str:
 
 
 @asynccontextmanager
-async def _agent(host: str | None) -> AsyncIterator[tuple[str, Agent]]:
+async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]:
     try:
         console = await target.locate(host)
     except TargetError as error:
         raise ToolError(str(error)) from error
     try:
         async with await Connection.open(console.address, console.port) as connection:
-            yield console.address, Agent(connection, client_name=CLIENT_NAME)
-    except (RemoteError, ConnectionLostError, ProtocolError, OSError) as error:
+            yield console.address, connection
+    except (
+        RemoteError,
+        ConnectionLostError,
+        ProtocolError,
+        InputStalledError,
+        symbols.SymbolsError,
+        OSError,
+    ) as error:
         raise ToolError(f"{console.address}: {error or type(error).__name__}") from error
+
+
+@asynccontextmanager
+async def _agent(host: str | None) -> AsyncIterator[tuple[str, Agent]]:
+    async with _connection(host) as (address, connection):
+        yield address, Agent(connection, client_name=CLIENT_NAME)
+
+
+@asynccontextmanager
+async def _probe(host: str | None) -> AsyncIterator[tuple[str, Probe, HelloResponse]]:
+    async with _connection(host) as (address, connection):
+        probe = Probe(connection, client_name=CLIENT_NAME)
+        hello = await probe.hello()
+        if hello.role is not Role.PROBE:
+            raise ToolError(
+                f"{address} runs the agent, not a game built with the probe; "
+                "launch one with wait_for_game=true first"
+            )
+        yield address, probe, hello
+
+
+async def _wait_for(address: str, role: Role, title_id: int | None = None) -> str:
+    started = time.monotonic()
+    console = await discovery.wait_for(address, role, title_id=title_id)
+    if console is None:
+        raise ToolError(
+            f"no {role.name.lower()} answered at {address} in {discovery.RETURN_TIMEOUT:g} s"
+        )
+    elapsed = time.monotonic() - started
+    return f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s"
 
 
 @asynccontextmanager
@@ -188,6 +272,7 @@ async def install_title(
     cia_path: Annotated[str, Field(description="path of a .cia file on this machine")],
     ctx: Context,
     launch: Annotated[bool, Field(description="start the title once installed")] = False,
+    wait_for_game: WaitForGame = False,
     host: Host = None,
 ) -> InstallResult:
     """Install a CIA on the console, replacing any installed title with the same id."""
@@ -197,10 +282,12 @@ async def install_title(
     except (OSError, cia.CiaError) as error:
         raise ToolError(f"{cia_path}: {error}") from error
 
-    async with _progress(ctx) as report, _agent(host) as (_, agent):
+    async with _progress(ctx) as report, _agent(host) as (address, agent):
         installed = await agent.install(data, report)
         if launch:
             await agent.launch(identifier)
+    if launch and wait_for_game:
+        await _wait_for(address, Role.PROBE, identifier)
     return InstallResult(
         title_id=_hex(identifier),
         size_bytes=installed.size,
@@ -212,11 +299,17 @@ async def install_title(
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
-async def launch_title(title_id: TitleId, host: Host = None) -> str:
-    """Start an installed title. The agent closes, so later calls fail until it returns."""
-    async with _agent(host) as (_, agent):
-        await agent.launch(int(title_id, 16))
-    return f"launched {int(title_id, 16):016X}"
+async def launch_title(
+    title_id: TitleId, wait_for_game: WaitForGame = False, host: Host = None
+) -> str:
+    """Start an installed title. The agent closes; it returns when the game ends."""
+    identifier = int(title_id, 16)
+    async with _agent(host) as (address, agent):
+        await agent.launch(identifier)
+    launched = f"launched {identifier:016X}"
+    if not wait_for_game:
+        return launched
+    return f"{launched}; {await _wait_for(address, Role.PROBE, identifier)}"
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
@@ -318,6 +411,158 @@ async def create_directory(sd_path: SdPath, host: Host = None) -> str:
     async with _agent(host) as (_, agent):
         await agent.create_directory(sd_path)
     return f"created {sd_path}"
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+async def stop_game(
+    wait: Annotated[
+        bool, Field(description="return once the agent answers again, about 3 s later")
+    ] = True,
+    host: Host = None,
+) -> str:
+    """End the running game: it leaves its main loop, runs its cleanup and returns to the agent."""
+    async with _probe(host) as (address, probe, hello):
+        await probe.stop()
+    stopped = f"stopped {hello.title_id:016X}"
+    if not wait:
+        return stopped
+    return f"{stopped}; {await _wait_for(address, Role.AGENT)}"
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True))
+async def read_game_log(
+    cursor: Annotated[
+        int,
+        Field(ge=0, description="where to start: 0, or next_cursor from the previous call"),
+    ] = 0,
+    host: Host = None,
+) -> GameLog:
+    """The running game's stdout and stderr from cursor on, as UTF-8.
+
+    Pass next_cursor back to read only what is new. lost_bytes counts output
+    overwritten before it was read; the probe keeps the most recent output only.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    parts: list[str] = []
+    lost = 0
+    read = 0
+    async with _probe(host) as (_, probe, _):
+        while read < LOG_LIMIT:
+            chunk = await probe.read_log(cursor)
+            lost += max(chunk.start - cursor, 0)
+            if not chunk.text:
+                break
+            parts.append(decoder.decode(chunk.text))
+            read += len(chunk.text)
+            cursor = chunk.next
+    pending, _ = decoder.getstate()
+    return GameLog(text="".join(parts), next_cursor=cursor - len(pending), lost_bytes=lost)
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
+async def take_screenshot(
+    screen: Annotated[
+        Screen, Field(description="both stacks the bottom screen under the top one")
+    ] = "both",
+    save_to: Annotated[
+        str | None, Field(description="also write the PNG to this file on this machine")
+    ] = None,
+    host: Host = None,
+) -> list[TextContent | Image]:
+    """What the running game shows, as a PNG."""
+    async with _probe(host) as (_, probe, _):
+        return await _screenshot(probe, screen, save_to)
+
+
+async def _screenshot(
+    probe: Probe, screen: Screen, save_to: str | None
+) -> list[TextContent | Image]:
+    started = time.monotonic()
+    shot = await probe.screenshot()
+    image = shot.image(screen)
+    data = screens.png(image)
+    shown = "both screens" if screen == "both" else f"the {screen} screen"
+    lines = [f"{shown}, {image.width}x{image.height}, in {time.monotonic() - started:.2f} s"]
+    if save_to is not None:
+        path = Path(save_to).expanduser()
+        try:
+            path.write_bytes(data)
+        except OSError as error:
+            raise ToolError(f"{save_to}: {error}") from error
+        lines.append(f"saved to {path}")
+    if not shot.between_frames:
+        lines.append("the game did not reach its main loop in time; a frame may be half drawn")
+    return [TextContent(type="text", text="\n".join(lines)), Image(data=data, format="png")]
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def play_input(
+    steps: Steps,
+    wait: Annotated[
+        bool, Field(description="return once every step has played, not as soon as they start")
+    ] = True,
+    screenshot: Annotated[
+        bool, Field(description="once the steps have played, take a screenshot of both screens")
+    ] = False,
+    host: Host = None,
+) -> list[TextContent | Image]:
+    """Press buttons, touch the bottom screen and move the circle pad in the running game.
+
+    The steps replace any still playing. The real buttons keep working alongside them.
+    """
+    try:
+        parsed = parse_steps(steps)
+    except InputSyntaxError as error:
+        raise ToolError(str(error)) from error
+    async with _probe(host) as (_, probe, _):
+        started = time.monotonic()
+        await probe.play_input(parsed)
+        if not wait and not screenshot:
+            return [TextContent(type="text", text=f"playing {describe_steps(parsed)}")]
+        await probe.wait_for_input()
+        played = f"played {describe_steps(parsed)}, in {time.monotonic() - started:.2f} s"
+        result: list[TextContent | Image] = [TextContent(type="text", text=played)]
+        if screenshot:
+            result.extend(await _screenshot(probe, "both", None))
+    return result
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True))
+async def crash_report(
+    elf: Annotated[
+        str | None,
+        Field(
+            description="the game's ELF on this machine, to name the source lines; "
+            "needs arm-none-eabi-addr2line from devkitARM"
+        ),
+    ] = None,
+    host: Host = None,
+) -> CrashSummary:
+    """How the running game crashed, if it did: kind, registers, stack and, with its ELF, lines.
+
+    A crashed game waits 30 s for this, then returns to the agent; stop_game ends the wait.
+    """
+    try:
+        game = None if elf is None else symbols.Elf.read(Path(elf).expanduser())
+    except symbols.SymbolsError as error:
+        raise ToolError(str(error)) from error
+    async with _probe(host) as (_, probe, _):
+        report = await probe.crash_report()
+    if report is None:
+        return CrashSummary(crashed=False, kind=None, message="", report="the game has not crashed")
+    found = None
+    if game is not None:
+        path = game.path
+        try:
+            found = crash.symbolicate(report, game, lambda wanted: symbols.locate(path, wanted))
+        except symbols.SymbolsError as error:
+            raise ToolError(str(error)) from error
+    return CrashSummary(
+        crashed=True,
+        kind=report.kind.name.lower(),
+        message=report.message,
+        report=crash.describe(report, found),
+    )
 
 
 def main() -> None:

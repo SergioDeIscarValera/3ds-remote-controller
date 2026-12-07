@@ -22,6 +22,11 @@ TOOLS = {
     "list_directory",
     "delete_path",
     "create_directory",
+    "stop_game",
+    "read_game_log",
+    "take_screenshot",
+    "play_input",
+    "crash_report",
 }
 
 

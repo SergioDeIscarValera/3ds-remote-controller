@@ -4,7 +4,7 @@ Build, deploy, run, observe and test Nintendo 3DS homebrew on a real console ove
 
 ## Status
 
-Early development. The console agent, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state, and move files on the SD card. The in-game probe (logs, screenshots, input, metrics) comes next.
+Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, and return to the agent. Metrics come next.
 
 ## Usage
 
@@ -27,6 +27,25 @@ uv run rc3ds push assets.bin /3ds/game/
 uv run rc3ds ls /3ds/game
 uv run rc3ds pull /3ds/game/log.txt
 ```
+
+To observe and drive a game, build it with the probe: add one line at the end of its devkitPro Makefile. Its source does not change.
+
+```make
+include path/to/3ds-remote-controller/device/probe/probe.mk
+```
+
+While the game runs, it answers in the agent's place:
+
+```sh
+uv run rc3ds launch 000400000F3D5B00 --wait
+uv run rc3ds logs --follow
+uv run rc3ds screenshot shot.png
+uv run rc3ds input a:3 wait touch=160,120 --screenshot after.png
+uv run rc3ds crash --elf game.elf
+uv run rc3ds stop
+```
+
+A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. `--elf` needs `arm-none-eabi-addr2line` from devkitARM. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
 
 To give Claude Code the same operations as MCP tools:
 
