@@ -30,6 +30,7 @@ TOOLS = {
     "game_metrics",
     "game_state",
     "step_frames",
+    "run_test",
 }
 
 

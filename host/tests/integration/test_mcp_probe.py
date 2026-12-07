@@ -425,3 +425,70 @@ async def test_step_frames_refuses_a_step_of_no_frames(
 
     assert result.is_error
     assert complaint in text(result)
+
+
+async def test_run_test_runs_scenarios_and_says_why_one_failed(game: str, tmp_path: Path) -> None:
+    folder = tmp_path / "scenarios"
+    folder.mkdir()
+    (folder / "a-holds.toml").write_text('[[steps]]\nuntil = "speed == 1.5"\n')
+    (folder / "b-fails.toml").write_text('name = "too fast"\n[[steps]]\nexpect = "speed > 2"\n')
+    results = tmp_path / "out"
+
+    result = await call(
+        "run_test", {"paths": [str(folder)], "artifacts": str(results), "host": game}
+    )
+
+    assert not result.is_error, text(result)
+    data = result.structured_content
+    assert data is not None
+    assert (data["passed"], data["failed"]) == (1, 1)
+    passed, failed = data["scenarios"]
+    assert passed == {
+        "name": "a-holds",
+        "file": str(folder / "a-holds.toml"),
+        "passed": True,
+        "seconds": passed["seconds"],
+        "failed_step": None,
+        "failed_action": None,
+        "reason": None,
+        "crash": None,
+        "screenshot": None,
+        "last_output": "",
+        "notes": [],
+    }
+    assert failed["name"] == "too fast"
+    assert (failed["failed_step"], failed["failed_action"]) == (1, "expect speed > 2")
+    assert failed["reason"].endswith("speed > 2 does not hold: speed is 1.5")
+    assert failed["screenshot"] == str(results / "b-fails.failure.png")
+    assert failed["last_output"].startswith("probe simulator ready")
+
+
+async def test_run_test_records_golden_images_when_asked(game: str, tmp_path: Path) -> None:
+    (tmp_path / "top.toml").write_text('[[steps]]\nscreenshot = "top.png"\nscreen = "top"\n')
+
+    result = await call(
+        "run_test", {"paths": [str(tmp_path)], "update_goldens": True, "host": game}
+    )
+
+    assert result.structured_content is not None
+    assert result.structured_content["scenarios"][0]["notes"] == [
+        f"recorded {tmp_path / 'top.png'} (400x240)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("make", "complaint"),
+    [
+        (lambda folder: folder / "nowhere.toml", "no such file or directory"),
+        (lambda folder: folder, "holds no .toml scenario"),
+    ],
+)
+async def test_run_test_refuses_scenarios_it_cannot_find(
+    game: str, tmp_path: Path, make: object, complaint: str
+) -> None:
+    path = make(tmp_path)  # type: ignore[operator]
+
+    result = await call("run_test", {"paths": [str(path)], "host": game})
+
+    assert result.is_error
+    assert complaint in text(result)

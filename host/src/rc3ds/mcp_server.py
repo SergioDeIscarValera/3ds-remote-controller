@@ -22,6 +22,8 @@ from rc3ds import (
     crash,
     discovery,
     metrics,
+    runner,
+    scenario,
     screens,
     state,
     symbols,
@@ -61,7 +63,8 @@ A game that crashes waits 30 s for crash_report, then returns on its own.
 game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets.
 game_state reads the values the game watches through rc3ds_game.h. step_frames
 pauses the game, steps it frame by frame and resumes it; input played while it
-holds lands on the frames it steps, the same way on every run."""
+holds lands on the frames it steps, the same way on every run. run_test runs
+scenario files, TOML tests of steps that drive the game and check it."""
 
 Host = Annotated[
     str | None,
@@ -233,6 +236,31 @@ class FrameStatus(BaseModel):
 
     frame: int
     held: bool
+
+
+class ScenarioResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    file: str
+    passed: bool
+    seconds: float
+    failed_step: int | None
+    failed_action: str | None
+    reason: str | None
+    crash: str | None
+    screenshot: str | None
+    last_output: str
+    notes: list[str]
+
+
+class TestRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    passed: int
+    failed: int
+    seconds: float
+    scenarios: list[ScenarioResult]
 
 
 class DirectoryItem(BaseModel):
@@ -809,6 +837,76 @@ async def step_frames(
         else:
             status = await probe.step(frames)
     return FrameStatus(frame=status.frame, held=action != "resume")
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+async def run_test(
+    paths: Annotated[
+        list[str],
+        Field(
+            min_length=1,
+            description="scenario .toml files on this machine, or directories of them; "
+            "see docs/scenarios.md for the format",
+        ),
+    ],
+    ctx: Context,
+    update_goldens: Annotated[
+        bool,
+        Field(
+            description="record the golden image of each screenshot step that is missing or "
+            "does not match, instead of failing"
+        ),
+    ] = False,
+    artifacts: Annotated[
+        str,
+        Field(description="directory on this machine for the screenshot of a failed scenario"),
+    ] = "rc3ds-results",
+    host: Host = None,
+) -> TestRun:
+    """Run scenarios on the console: each launches, drives and checks the game with steps such
+    as input, step, until, expect, log, metrics and screenshot, and stops at its first step
+    that fails, with the reason, the game's crash report, a screenshot and its last output."""
+    try:
+        scenarios = scenario.load_all(Path(path).expanduser() for path in paths)
+        console = await target.locate(host)
+    except (scenario.ScenarioError, TargetError) as error:
+        raise ToolError(str(error)) from error
+    tests = runner.Runner(
+        console.address,
+        console.port,
+        Path(artifacts).expanduser(),
+        update_goldens=update_goldens,
+    )
+    started = time.monotonic()
+    results = []
+    for done, each in enumerate(scenarios):
+        await ctx.report_progress(done, len(scenarios), each.name)
+        results.append(await tests.run(each))
+    return TestRun(
+        passed=sum(result.passed for result in results),
+        failed=sum(not result.passed for result in results),
+        seconds=round(time.monotonic() - started, 3),
+        scenarios=[_scenario_result(result) for result in results],
+    )
+
+
+def _scenario_result(result: runner.Result) -> ScenarioResult:
+    failure = result.failure
+    return ScenarioResult(
+        name=result.scenario.name,
+        file=str(result.scenario.path),
+        passed=result.passed,
+        seconds=round(result.seconds, 3),
+        failed_step=None if failure is None else failure.step,
+        failed_action=None if failure is None else failure.action,
+        reason=None if failure is None else failure.reason,
+        crash=None if failure is None else failure.crash,
+        screenshot=None
+        if failure is None or failure.screenshot is None
+        else str(failure.screenshot),
+        last_output="" if failure is None else failure.log,
+        notes=list(result.notes),
+    )
 
 
 def main() -> None:
