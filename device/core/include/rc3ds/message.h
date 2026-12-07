@@ -13,6 +13,7 @@ typedef enum {
     RC3DS_FIELD_U64,
     RC3DS_FIELD_I32,
     RC3DS_FIELD_TEXT,
+    RC3DS_FIELD_BYTES,
     RC3DS_FIELD_REST,
 } rc3ds_field_type;
 

@@ -125,6 +125,7 @@ static rc3ds_message_status encode_field(writer *out, rc3ds_field_type type, con
 
     switch (type) {
     case RC3DS_FIELD_TEXT:
+    case RC3DS_FIELD_BYTES:
         memcpy(&span, field, sizeof span);
         if (span.length > RC3DS_TEXT_MAX_LENGTH)
             return RC3DS_MESSAGE_TEXT_TOO_LONG;
@@ -149,6 +150,7 @@ static rc3ds_message_status decode_field(reader *in, rc3ds_field_type type, void
 
     switch (type) {
     case RC3DS_FIELD_TEXT:
+    case RC3DS_FIELD_BYTES:
         if (!read_little_endian(in, &value, TEXT_LENGTH_PREFIX_SIZE))
             return RC3DS_MESSAGE_TRUNCATED;
         if (value > RC3DS_TEXT_MAX_LENGTH)

@@ -183,12 +183,32 @@ Version 0.1.0 is the first a person outside the project can install and trust on
 | Pairing | On first contact the host and the agent exchange X25519 public keys. Both show a six-digit code taken from a hash of the exchange, and the person presses A on the console when the codes match, B otherwise. That stops a man in the middle, who would make the codes differ. A shared key derived from the exchange is kept on the SD card by the agent and in `~/.config/rc3ds/` by the host, under the console's id |
 | Sessions | After `hello` the client and the console each prove the shared key: each sends a random nonce and answers the other's with an HMAC. Every later frame is sealed with ChaCha20-Poly1305 under keys derived for that session, with the frame's sequence number as nonce, so a frame cannot be read, altered, replayed or reordered. `hello`, `pair` and discovery stay plain |
 | The probe | A game launched by the agent reads the shared keys from the SD card, so the probe accepts the same hosts. A game started from the HOME Menu does too |
-| Refusal | An unpaired host gets `hello` and `pair` answered and every other request refused with `not_paired`. `rc3ds unpair` forgets a console on the host; holding L+R+START on the agent's screen forgets every host on the console |
+| Refusal | An unpaired host gets `hello` and `pair` answered and every other request refused with `not_paired`. `rc3ds unpair` forgets a console on the host; holding L, R and START on the agent's screen forgets every host on the console |
 | Crypto | Monocypher, one C file, vendored at a pinned release with its checksum checked in CI: X25519, BLAKE2b, ChaCha20-Poly1305. The same code runs on the console, in the simulator and in the C tests, which check it against the published test vectors. The host uses Python's `cryptography` and checks the same vectors. The console's randomness comes from `PS_GenerateRandomBytes` |
 | Self-update | When the agent installs its own title, it launches itself again once the reply is sent, as the spike did 50 times, and the host waits for the new build |
 | Soak | A script repeats install, launch, input, screenshot, crash and stop for an hour and records failures and timings in `research.md` |
 | Skills and plugin | A Claude Code plugin registers `rc3ds-mcp` and ships skills: build and deploy, test a game with scenarios, debug a crash, measure performance. A marketplace manifest lets others install it |
 | Release | `release/0.1.0` from `develop`: version, changelog, the agent and demo CIAs as GitHub release assets, then a tag on `main` |
+
+### Pairing exchange
+
+1. The host makes an X25519 key pair for this pairing and sends `pair_begin`: its name and a commitment, the BLAKE2b hash of `rc3ds pair commitment` and its public key.
+2. The agent makes its own key pair and answers with its public key. One pairing runs at a time; another `pair_begin` meanwhile is refused with `invalid_state`.
+3. The host sends `pair_finish` with its public key. The agent refuses it with `invalid_argument` unless it hashes to the commitment.
+4. Both compute the code: the BLAKE2b hash of `rc3ds pair code`, the host's public key and the console's, whose first 8 bytes are read as a little-endian number modulo 1,000,000 and shown as two groups of three digits.
+5. The agent shows the host's name and the code, and waits up to 60 s. A accepts, B declines. The reply to `pair_finish` waits for the answer: on A it carries the console's id; on B or after 60 s the request fails with `pairing_declined`.
+6. The host asks the person at the same time whether the console shows the same code, and keeps the pairing only when both sides accept.
+
+The commitment is what makes six digits enough. The host's key is fixed before the console's is known, and the console's is sent before the host's is revealed, so a man in the middle cannot search for keys that give both sides the same code: he matches by chance, one time in a million. Asking on the host too stops him from telling the host the console accepted.
+
+Both sides derive the pairing key as the BLAKE2b hash, keyed with the X25519 shared secret, of `rc3ds pair key` and both public keys, and the pairing id as the first 16 bytes of the BLAKE2b hash of `rc3ds pair id` and the key. Hashes are 32 bytes long unless said otherwise. A shared secret of all zeros, which a key of low order gives, ends the exchange with `invalid_argument`. The private keys are then wiped.
+
+| Side | Keeps |
+|---|---|
+| Agent | `sdmc:/3ds/rc3ds/console.id`: 16 random bytes made on first start. `sdmc:/3ds/rc3ds/pairings`: up to 16 records of pairing id, key and host name; a seventeenth pairing replaces the oldest |
+| Host | `$XDG_CONFIG_HOME/rc3ds/pairings.json`, mode 0600: per console id, the pairing id, key, console name and date |
+
+`rc3ds pair` runs the exchange; `rc3ds unpair` drops the host's record. Holding L and R, then START, for 2 s on the agent's screen deletes `pairings`. The simulator answers as `RC3DS_SIMULATOR_PAIRING` says: `accept`, the default, `decline` or `wait`. Sessions, in the next pull request, use the pairing id and key.
 
 The risk was the cost of sealing every frame on the console's ARM11. Measured in the first pull request, ChaCha20-Poly1305 runs at 6 MB/s there: the largest compressed screenshot, 190 KB, takes 32 ms, at most 7% of its round trip. Every frame is sealed. The figures are in [research](research.md#sealing-cost).
 

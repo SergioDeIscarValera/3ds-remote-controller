@@ -14,10 +14,18 @@
 
 #define SOC_BUFFER_SIZE 0x100000
 #define CONSOLE_NAME_CAPACITY 32
+#define FORGET_KEYS (KEY_L | KEY_R | KEY_START)
+#define FORGET_HOLD_MS 2000
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
 #endif
+
+typedef struct {
+    bool asking;
+    u64 forget_held_since;
+    bool forgot;
+} pairing_screen;
 
 typedef struct {
     ctr_platform_state platform_state;
@@ -27,6 +35,7 @@ typedef struct {
     rc3ds_file_system files;
     rc3ds_agent agent;
     rc3ds_endpoint endpoint;
+    pairing_screen pairing;
 } application;
 
 static u8 console_name[CONSOLE_NAME_CAPACITY];
@@ -85,7 +94,51 @@ static void print_banner(const application *app, bool listening)
                app->endpoint.card.name.data);
     else
         printf("discovery is off\n");
-    printf("START exits\n\n");
+    printf("START exits\n");
+    printf("Hold L and R, then START, for 2 s\nto forget every paired host\n\n");
+}
+
+static void attend_pairing(application *app, u32 down)
+{
+    rc3ds_pairing_service *pairing = &app->agent.pairing;
+    const char *host;
+    uint32_t code;
+    bool asking = rc3ds_pairing_question(pairing, &host, &code);
+
+    if (asking && !app->pairing.asking)
+        printf("\nPair with \"%s\"?\nCode  %03lu %03lu\nA if the host shows the same code,\n"
+               "B if not\n",
+               host, (unsigned long)(code / 1000), (unsigned long)(code % 1000));
+    if (asking && (down & (KEY_A | KEY_B))) {
+        bool accepted = (down & KEY_A) != 0;
+        rc3ds_pairing_answer(pairing, accepted);
+        printf(accepted ? "paired\n\n" : "declined\n\n");
+        asking = false;
+    } else if (!asking && app->pairing.asking) {
+        printf("pairing ended without an answer\n\n");
+    }
+    app->pairing.asking = asking;
+    rc3ds_pairing_tick(pairing);
+}
+
+static void forget_on_hold(application *app, u32 held)
+{
+    pairing_screen *screen = &app->pairing;
+    if ((held & FORGET_KEYS) != FORGET_KEYS) {
+        screen->forget_held_since = 0;
+        screen->forgot = false;
+        return;
+    }
+    if (screen->forget_held_since == 0)
+        screen->forget_held_since = osGetTime();
+    if (screen->forgot || osGetTime() - screen->forget_held_since < FORGET_HOLD_MS)
+        return;
+    screen->forgot = true;
+    rc3ds_platform_result result = rc3ds_pairing_forget_all(&app->agent.pairing);
+    if (result == RC3DS_PLATFORM_OK)
+        printf("forgot every host\n\n");
+    else
+        printf("no host to forget (%08lx)\n\n", (unsigned long)result);
 }
 
 static void run(application *app, bool listening)
@@ -94,14 +147,18 @@ static void run(application *app, bool listening)
 
     while (aptMainLoop() && !app->platform_state.launch_pending) {
         hidScanInput();
-        if (hidKeysDown() & KEY_START)
+        u32 down = hidKeysDown();
+        u32 held = hidKeysHeld();
+        if ((down & KEY_START) && (held & (KEY_L | KEY_R)) == 0)
             break;
+        forget_on_hold(app, held);
         if (listening)
             rc3ds_endpoint_step(&app->endpoint, 0);
         if (rc3ds_endpoint_connected(&app->endpoint) != connected) {
             connected = !connected;
             printf(connected ? "client connected\n" : "client disconnected\n");
         }
+        attend_pairing(app, down);
         gspWaitForVBlank();
     }
 }

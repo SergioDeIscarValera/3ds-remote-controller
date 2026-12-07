@@ -19,11 +19,14 @@ Result ctr_platform_start(void)
         result = ptmuInit();
     if (R_SUCCEEDED(result))
         result = mcuHwcInit();
+    if (R_SUCCEEDED(result))
+        result = psInit();
     return result;
 }
 
 void ctr_platform_stop(void)
 {
+    psExit();
     mcuHwcExit();
     ptmuExit();
     amExit();
@@ -34,6 +37,13 @@ static uint32_t now_ms(void *context)
 {
     (void)context;
     return (uint32_t)osGetTime();
+}
+
+static void random_bytes(void *context, uint8_t *out, size_t size)
+{
+    (void)context;
+    if (R_FAILED(PS_GenerateRandomBytes(out, size)))
+        svcBreak(USERBREAK_PANIC);
 }
 
 static rc3ds_platform_result device_info(void *context, rc3ds_device_info *info)
@@ -114,6 +124,7 @@ rc3ds_platform ctr_platform(ctr_platform_state *state)
     return (rc3ds_platform){
         .context = state,
         .now_ms = now_ms,
+        .random = random_bytes,
         .device_info = device_info,
         .install_begin = install_begin,
         .install_write = install_write,

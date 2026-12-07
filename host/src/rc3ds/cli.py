@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import codecs
 import posixpath
+import socket
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -18,6 +19,7 @@ from rc3ds import (
     golden,
     junit,
     metrics,
+    pairing,
     runner,
     scenario,
     screens,
@@ -127,6 +129,53 @@ async def _bootstrap(arguments: argparse.Namespace) -> None:
             raise TimeoutError(
                 f"nobody downloaded {arguments.file.name} in {arguments.timeout:g} s"
             )
+
+
+async def _confirm_code(code: str) -> bool:
+    print(f"The console should now show the code {code}.", flush=True)
+    try:
+        answer = await asyncio.to_thread(
+            input, f"Press A on the console if it shows {code}, B if not. Same code here? [y/N] "
+        )
+    except EOFError:
+        return False
+    return answer.strip().lower() in {"y", "yes"}
+
+
+async def _pair(connection: Connection, arguments: argparse.Namespace) -> None:
+    console: target.Target = arguments.console
+    name = console.name or console.address
+    print(f"pairing this host as {arguments.name!r} with {name}", flush=True)
+    paired = await pairing.pair(
+        connection, arguments.name, _confirm_code, address=console.address, name=name
+    )
+    store = pairing.PairingStore()
+    store.keep(paired)
+    print(f"paired with console {paired.console_id}; the key is kept in {store.path}")
+
+
+def _pairings(arguments: argparse.Namespace) -> None:
+    pairings = pairing.PairingStore().load()
+    if not pairings:
+        print("no console is paired with this host")
+    for paired in pairings.values():
+        print(f"{paired.console_id}  {paired.name}  {paired.address}  {paired.paired_at}")
+
+
+def _unpair(arguments: argparse.Namespace) -> None:
+    store = pairing.PairingStore()
+    if arguments.all:
+        print(f"forgot {store.forget_all()} console(s)")
+        return
+    if arguments.console_id is None:
+        raise pairing.PairingError("name a console id from rc3ds pairings, or pass --all")
+    prefix = arguments.console_id.lower()
+    matches = [paired for key, paired in store.load().items() if key.startswith(prefix)]
+    if len(matches) != 1:
+        found = "no paired console" if not matches else f"{len(matches)} paired consoles"
+        raise pairing.PairingError(f"{found} with an id starting {arguments.console_id!r}")
+    store.forget(matches[0].console_id)
+    print(f"forgot {matches[0].name} ({matches[0].console_id}); the console keeps its own record")
 
 
 async def _info(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -528,6 +577,22 @@ def _parser() -> argparse.ArgumentParser:
         "--timeout", type=float, default=600, help="seconds to wait (default: %(default)s)"
     )
 
+    paired = commands.add_parser(
+        "pair", help="pair this host with the console; the person there accepts with A"
+    )
+    paired.add_argument(
+        "--name",
+        default=socket.gethostname(),
+        help="name the console shows for this host (default: %(default)s)",
+    )
+    paired.set_defaults(run=_pair)
+
+    commands.add_parser("pairings", help="list the consoles this host is paired with")
+
+    unpaired = commands.add_parser("unpair", help="forget a console this host is paired with")
+    unpaired.add_argument("console_id", nargs="?", help="its id, or the start of it")
+    unpaired.add_argument("--all", action="store_true", help="forget every console")
+
     commands.add_parser("info", help="show the console and agent state").set_defaults(run=_info)
 
     install = commands.add_parser("install", help="install a CIA")
@@ -783,7 +848,14 @@ async def _run(arguments: argparse.Namespace) -> None:
     if arguments.command == "test":
         await _test(arguments)
         return
+    if arguments.command == "pairings":
+        _pairings(arguments)
+        return
+    if arguments.command == "unpair":
+        _unpair(arguments)
+        return
     console = await target.locate(arguments.host)
+    arguments.console = console
     if console.name is not None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
     async with await Connection.open(console.address, console.port) as connection:
@@ -811,6 +883,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         golden.GoldenError,
         scenario.ScenarioError,
         ScenariosFailedError,
+        pairing.PairingError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

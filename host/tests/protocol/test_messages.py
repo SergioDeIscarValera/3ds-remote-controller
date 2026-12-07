@@ -41,6 +41,8 @@ def values_for(field: Field) -> st.SearchStrategy[Any]:
         return st.lists(records_of(field.record), max_size=4).map(tuple)
     if field.wire_type is FieldType.TEXT:
         return st.text(max_size=TEXT_MAX_LENGTH // MAX_BYTES_PER_CHARACTER)
+    if field.wire_type is FieldType.BYTES:
+        return st.binary(max_size=TEXT_MAX_LENGTH)
     if field.wire_type is FieldType.REST:
         return st.binary(max_size=256)
     return st.integers(*INTEGER_RANGES[field.wire_type])

@@ -12,6 +12,8 @@ enum {
     RC3DS_TYPE_HELLO = 1,
     RC3DS_TYPE_PING = 2,
     RC3DS_TYPE_DISCOVER = 3,
+    RC3DS_TYPE_PAIR_BEGIN = 4,
+    RC3DS_TYPE_PAIR_FINISH = 5,
     RC3DS_TYPE_DEVICE_INFO = 16,
     RC3DS_TYPE_INSTALL_BEGIN = 32,
     RC3DS_TYPE_INSTALL_CHUNK = 33,
@@ -53,6 +55,7 @@ enum {
     RC3DS_ERROR_CODE_OPERATION_FAILED = 5,
     RC3DS_ERROR_CODE_INVALID_STATE = 6,
     RC3DS_ERROR_CODE_INVALID_ARGUMENT = 7,
+    RC3DS_ERROR_CODE_PAIRING_DECLINED = 8,
 };
 
 enum {
@@ -159,6 +162,23 @@ typedef struct {
     uint16_t port;
     rc3ds_span name;
 } rc3ds_discover_response;
+
+typedef struct {
+    rc3ds_span host;
+    rc3ds_span commitment;
+} rc3ds_pair_begin_request;
+
+typedef struct {
+    rc3ds_span console_public;
+} rc3ds_pair_begin_response;
+
+typedef struct {
+    rc3ds_span host_public;
+} rc3ds_pair_finish_request;
+
+typedef struct {
+    rc3ds_span console_id;
+} rc3ds_pair_finish_response;
 
 typedef struct {
     uint8_t model;
@@ -353,6 +373,10 @@ extern const rc3ds_layout RC3DS_PING_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PING_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_DISCOVER_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_DISCOVER_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_PAIR_BEGIN_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_PAIR_BEGIN_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_PAIR_FINISH_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_PAIR_FINISH_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_DEVICE_INFO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_DEVICE_INFO_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT;
@@ -406,7 +430,7 @@ extern const rc3ds_layout RC3DS_STATE_READ_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_CONTROL_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 63
+#define RC3DS_LAYOUT_COUNT 67
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

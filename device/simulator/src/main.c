@@ -8,9 +8,11 @@
 
 #include <netinet/in.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 
-enum { SIMULATOR_BUILD = 0, SD_MODE = 0755 };
+enum { SIMULATOR_BUILD = 0, SD_MODE = 0755, STEP_MS = 50 };
 
 #define NAME "simulator"
 
@@ -24,6 +26,24 @@ static const rc3ds_identity IDENTITY = {
 static void connection_closed(void *context)
 {
     rc3ds_agent_connection_closed(context);
+}
+
+/* RC3DS_SIMULATOR_PAIRING says what the person at the simulated console does when asked to
+   pair: accept, the default, decline, or wait, which lets the minute run out. */
+static void answer_pairing(rc3ds_pairing_service *pairing, const char *answer)
+{
+    const char *host;
+    uint32_t code;
+    if (!rc3ds_pairing_question(pairing, &host, &code))
+        return;
+    if (strcmp(answer, "wait") != 0) {
+        bool accepted = strcmp(answer, "decline") != 0;
+        printf("pairing with \"%s\", code %06u: %s\n", host, (unsigned)code,
+               accepted ? "accepted" : "declined");
+        fflush(stdout);
+        rc3ds_pairing_answer(pairing, accepted);
+    }
+    rc3ds_pairing_tick(pairing);
 }
 
 int main(int argc, char **argv)
@@ -61,6 +81,9 @@ int main(int argc, char **argv)
     printf("listening on 127.0.0.1:%u\n", rc3ds_endpoint_port(&endpoint));
     fflush(stdout);
 
-    for (;;)
-        rc3ds_endpoint_step(&endpoint, -1);
+    const char *pairing_answer = getenv("RC3DS_SIMULATOR_PAIRING");
+    for (;;) {
+        rc3ds_endpoint_step(&endpoint, STEP_MS);
+        answer_pairing(&agent.pairing, pairing_answer != NULL ? pairing_answer : "accept");
+    }
 }

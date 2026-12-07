@@ -174,6 +174,15 @@ class Rendering(unittest.TestCase):
         self.assertIn('Field("role", FieldType.U8, Role),', source)
         self.assertIn("    role: Role\n    label: str\n", source)
 
+    def test_bytes_are_a_span_in_c_and_bytes_in_python(self) -> None:
+        fields = [{"name": "key", "type": "bytes"}]
+        schema = schema_with(demo={"type": 5, "response": fields})
+        self.assertIn("    rc3ds_span key;\n", generate.render_c_header(schema))
+        self.assertIn("{RC3DS_FIELD_BYTES, offsetof(", generate.render_c_source(schema))
+        python = generate.render_python(schema)
+        self.assertIn('Field("key", FieldType.BYTES)', python)
+        self.assertIn("    key: bytes\n", python)
+
     def test_c_registry_lists_every_layout(self) -> None:
         schema = schema_with(ping={**PING, "response": []})
         self.assertIn("#define RC3DS_LAYOUT_COUNT 2\n", generate.render_c_header(schema))

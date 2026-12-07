@@ -55,6 +55,13 @@ static uint32_t fake_now(void *context)
     return fake->clock_ms;
 }
 
+static void fake_random(void *context, uint8_t *out, size_t size)
+{
+    (void)context;
+    for (size_t index = 0; index < size; index++)
+        out[index] = (uint8_t)(index + 1);
+}
+
 static rc3ds_platform_result fake_device_info(void *context, rc3ds_device_info *info)
 {
     fake_platform *fake = context;
@@ -144,6 +151,7 @@ static void start(fixture *test)
     test->platform = (rc3ds_platform){
         .context = &test->fake,
         .now_ms = fake_now,
+        .random = fake_random,
         .device_info = fake_device_info,
         .install_begin = fake_install_begin,
         .install_write = fake_install_write,

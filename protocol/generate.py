@@ -31,9 +31,10 @@ C_TYPES = {
     "u64": "uint64_t",
     "i32": "int32_t",
     "text": "rc3ds_span",
+    "bytes": "rc3ds_span",
     "rest": "rc3ds_span",
 }
-PYTHON_TYPES = {"text": "str", "rest": "bytes"}
+PYTHON_TYPES = {"text": "str", "bytes": "bytes", "rest": "bytes"}
 ENUM_CARRIERS = {"u8", "u16", "u32"}
 PYTHON_TABLE_PREFIX = "    FIELDS: ClassVar[tuple[Field, ...]] = "
 PYTHON_LINE_LENGTH = 100

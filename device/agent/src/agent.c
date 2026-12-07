@@ -157,7 +157,8 @@ static void handle_title_launch(void *context, const rc3ds_request *request)
         rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_STATE, "an install is in progress");
         return;
     }
-    rc3ds_platform_result result = platform->title_launch(platform->context, launch.title_id, launch.paused != 0);
+    rc3ds_platform_result result =
+        platform->title_launch(platform->context, launch.title_id, launch.paused != 0);
     if (result != RC3DS_PLATFORM_OK)
         rc3ds_request_fail_platform(request, result, "could not launch the title");
     else
@@ -194,13 +195,18 @@ void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
     agent->platform = platform;
     agent->install = (rc3ds_install){0};
     rc3ds_file_service_init(&agent->files, files);
-    memcpy(agent->routes, routes, sizeof routes);
-    memcpy(agent->routes + RC3DS_AGENT_OWN_ROUTE_COUNT, agent->files.routes,
-           sizeof agent->files.routes);
+    rc3ds_pairing_init(&agent->pairing, platform, files);
+    rc3ds_route *next = agent->routes;
+    memcpy(next, routes, sizeof routes);
+    next += RC3DS_AGENT_OWN_ROUTE_COUNT;
+    memcpy(next, agent->files.routes, sizeof agent->files.routes);
+    next += RC3DS_FILE_ROUTE_COUNT;
+    memcpy(next, agent->pairing.routes, sizeof agent->pairing.routes);
 }
 
 void rc3ds_agent_connection_closed(rc3ds_agent *agent)
 {
     abandon_install(agent);
     rc3ds_file_service_connection_closed(&agent->files);
+    rc3ds_pairing_connection_closed(&agent->pairing);
 }

@@ -1,3 +1,4 @@
+import os
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,12 +19,19 @@ def simulator_state(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _spawn(binary: Path, state: Path) -> Iterator[subprocess.Popen[str]]:
+@pytest.fixture
+def simulator_pairing() -> str:
+    """What the simulated person does when asked to pair; parametrize to change it."""
+    return "accept"
+
+
+def _spawn(binary: Path, state: Path, pairing: str = "accept") -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
         [str(binary), "0", str(state)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        env={**os.environ, "RC3DS_SIMULATOR_PAIRING": pairing},
     )
     try:
         yield process
@@ -41,9 +49,9 @@ def _listening_port(process: subprocess.Popen[str]) -> int:
 
 @pytest.fixture
 def simulator_process(
-    simulator_binary: Path, simulator_state: Path
+    simulator_binary: Path, simulator_state: Path, simulator_pairing: str
 ) -> Iterator[subprocess.Popen[str]]:
-    yield from _spawn(simulator_binary, simulator_state)
+    yield from _spawn(simulator_binary, simulator_state, simulator_pairing)
 
 
 @pytest.fixture
