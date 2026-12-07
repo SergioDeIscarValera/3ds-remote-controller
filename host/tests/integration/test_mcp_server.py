@@ -278,6 +278,7 @@ async def test_list_directory_gives_kinds_and_sizes_by_name(host: str, sd: Path)
     assert not result.is_error, text(result)
     assert result.structured_content == {
         "result": [
+            {"name": "3ds", "kind": "directory", "size_bytes": 0},
             {"name": "A", "kind": "directory", "size_bytes": 0},
             {"name": "b.bin", "kind": "file", "size_bytes": 1234},
         ]
@@ -292,7 +293,7 @@ async def test_create_directory_and_delete_path_change_the_card(host: str, sd: P
 
     assert not created.is_error
     assert not deleted.is_error
-    assert [path.name for path in sd.iterdir()] == ["saves"]
+    assert sorted(path.name for path in sd.iterdir()) == ["3ds", "saves"]
 
 
 async def test_a_relative_sd_path_is_refused(host: str) -> None:

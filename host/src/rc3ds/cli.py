@@ -23,6 +23,7 @@ from rc3ds import (
     runner,
     scenario,
     screens,
+    session,
     state,
     symbols,
     target,
@@ -858,7 +859,11 @@ async def _run(arguments: argparse.Namespace) -> None:
     arguments.console = console
     if console.name is not None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
-    async with await Connection.open(console.address, console.port) as connection:
+    if arguments.command == "pair":
+        opening = Connection.open(console.address, console.port)
+    else:
+        opening = session.connect(console.address, console.port, CLIENT_NAME)
+    async with await opening as connection:
         command: Command = arguments.run
         await command(connection, arguments)
 

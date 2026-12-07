@@ -10,7 +10,8 @@
 #define RC3DS_ENDPOINT_READ_CHUNK_SIZE 0x4000u
 #define RC3DS_ENDPOINT_ANNOUNCE_INTERVAL_MS 2000u
 
-/* What a device serves and where. The callbacks receive context; any may be NULL. */
+/* What a device serves and where. The callbacks receive context; any but the security's
+   may be NULL. */
 typedef struct {
     uint32_t bind_address; /* host byte order, such as INADDR_ANY or INADDR_LOOPBACK */
     uint16_t port;         /* 0 chooses a free TCP port whose UDP twin is also free */
@@ -40,8 +41,9 @@ typedef struct {
     uint8_t datagram[RC3DS_DISCOVERY_DATAGRAM_SIZE];
 } rc3ds_endpoint;
 
-/* Returns false when nothing listens. With a fixed port, discovery may still be
-   off when its UDP socket could not be bound; see rc3ds_endpoint_discoverable. */
+/* Returns false when nothing listens, or when the configuration cannot hold sessions: an
+   endpoint never serves in clear. With a fixed port, discovery may still be off when its
+   UDP socket could not be bound; see rc3ds_endpoint_discoverable. */
 bool rc3ds_endpoint_open(rc3ds_endpoint *endpoint, const rc3ds_endpoint_config *config);
 
 /* Waits up to timeout_ms, or forever when negative, then handles what arrived. */

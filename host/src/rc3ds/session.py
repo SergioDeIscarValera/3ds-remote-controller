@@ -99,6 +99,19 @@ class Session:
         return payload
 
 
+async def connect(
+    host: str, port: int, client: str, store: PairingStore | None = None
+) -> Connection:
+    """Opens a connection sealed with this host's pairing, or closes it again."""
+    connection = await Connection.open(host, port)
+    try:
+        await begin(connection, client, store)
+    except BaseException:
+        await connection.close()
+        raise
+    return connection
+
+
 async def begin(
     connection: Connection, client: str, store: PairingStore | None = None
 ) -> HelloResponse:

@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery, golden, metrics, state, symbols
-from rc3ds.connection import Connection
+from rc3ds import cli, connection, crash, discovery, golden, metrics, session, state, symbols
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
 from rc3ds.probe import FrameStalledError, InputStalledError, Probe
@@ -51,7 +50,7 @@ def pretend_the_console_comes_back_as(
 
 
 async def test_the_probe_says_it_is_a_probe(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         hello = await Probe(connection).hello()
 
     assert hello.role is Role.PROBE
@@ -123,7 +122,7 @@ def test_launch_can_wait_for_the_games_probe(
 
 
 async def test_the_log_reads_from_a_cursor(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         first = await probe.read_log()
         await asyncio.sleep(0.35)
@@ -206,7 +205,7 @@ def png_size(path: Path) -> tuple[int, int]:
 async def test_a_screenshot_shows_both_screens_upright(
     probe_port: int, encoding: ScreenshotEncoding
 ) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         shot = await Probe(connection).screenshot(encoding)
 
     assert (shot.top.width, shot.top.height) == (400, 240)
@@ -370,7 +369,7 @@ def test_screenshot_options_that_cannot_be_read_stop_the_command(
 
 
 async def test_screenshots_in_a_row_each_show_the_screens(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         shots = [await probe.screenshot() for _ in range(3)]
 
@@ -393,7 +392,7 @@ async def scans_reported(probe: Probe) -> list[tuple[int, int, int, int, int, in
 
 
 async def test_played_steps_reach_the_game_for_their_frames(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.play_input(parse_steps(["a:3", "wait", "a+b:2"]))
         await probe.wait_for_input()
@@ -407,7 +406,7 @@ async def test_played_steps_reach_the_game_for_their_frames(probe_port: int) -> 
 
 
 async def test_the_state_read_after_input_has_played_shows_it(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         seen = []
         for _ in range(20):
@@ -419,7 +418,7 @@ async def test_the_state_read_after_input_has_played_shows_it(probe_port: int) -
 
 
 async def test_touch_and_circle_steps_move_them(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.play_input(parse_steps(["touch=160,120", "circle=0,156"]))
         await probe.wait_for_input()
@@ -440,7 +439,7 @@ async def test_a_game_that_reads_no_input_is_reported(
         return InputStatusResponse(remaining_frames=5, scans=40)
 
     monkeypatch.setattr(Probe, "input_status", frozen_status)
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
             await Probe(connection).wait_for_input(stall_seconds=0.1)
 
@@ -476,7 +475,7 @@ def test_input_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixt
 
 
 async def crash_the_game(port: int, button: str) -> CrashReportResponse | None:
-    async with await Connection.open("127.0.0.1", port) as connection:
+    async with await session.connect("127.0.0.1", port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.play_input(parse_steps([button]))
         await probe.wait_for_input()
@@ -484,7 +483,7 @@ async def crash_the_game(port: int, button: str) -> CrashReportResponse | None:
 
 
 async def test_a_game_that_has_not_crashed_reports_nothing(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         assert await Probe(connection).crash_report() is None
 
 
@@ -581,7 +580,7 @@ def test_crash_with_an_unreadable_elf_fails_before_asking(
 
 
 async def test_the_game_times_its_frames_from_a_cursor(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await asyncio.sleep(0.2)
         first = await probe.read_metrics()
@@ -599,7 +598,7 @@ async def test_the_game_times_its_frames_from_a_cursor(probe_port: int) -> None:
 
 
 async def test_busy_work_shows_as_cpu_time(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.play_input(parse_steps(["x"]))
         await probe.wait_for_input()
@@ -673,7 +672,7 @@ def test_metrics_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFi
 
 
 async def test_the_game_reports_its_memory(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         memory = await Probe(connection).memory_status()
 
     assert memory.heap_used == 577_384
@@ -730,7 +729,7 @@ def test_metrics_fails_budgets_without_frames(
 
 
 async def read_state(port: int) -> state.State:
-    async with await Connection.open("127.0.0.1", port) as connection:
+    async with await session.connect("127.0.0.1", port, "rc3ds tests") as connection:
         return state.read(await Probe(connection).read_state())
 
 
@@ -751,7 +750,7 @@ async def test_the_game_serves_the_values_it_watches(probe_port: int) -> None:
 
 
 async def test_the_values_follow_the_game(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.play_input(parse_steps(["a", "wait", "a", "x", "wait"]))
         await probe.wait_for_input()
@@ -795,7 +794,7 @@ def test_state_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixt
 
 
 async def test_a_paused_game_holds_its_frame_and_state(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         held = await probe.pause()
         await asyncio.sleep(0.2)
@@ -812,7 +811,7 @@ async def test_a_paused_game_holds_its_frame_and_state(probe_port: int) -> None:
 
 
 async def test_a_step_runs_exactly_its_frames(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         start = (await probe.pause()).frame
         one = await probe.step()
@@ -828,7 +827,7 @@ async def test_a_step_runs_exactly_its_frames(probe_port: int) -> None:
 async def test_input_played_while_held_waits_for_the_frames_that_read_it(
     probe_port: int,
 ) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.pause()
         await probe.play_input(parse_steps(["a", "wait", "a"]))
@@ -848,7 +847,7 @@ async def test_input_played_while_held_waits_for_the_frames_that_read_it(
 async def test_a_held_game_still_answers_and_stops(
     probe_port: int, probe_process: subprocess.Popen[str]
 ) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.pause()
         shot = await probe.screenshot()
@@ -861,19 +860,19 @@ async def test_a_held_game_still_answers_and_stops(
 async def test_a_game_that_starts_no_frame_stalls_the_step(probe_port: int) -> None:
     await crash_the_game(probe_port, "y")
 
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(FrameStalledError, match=r"started no frame for 0\.3 s"):
             await Probe(connection).step(2, stall_seconds=0.3)
 
 
 async def test_a_step_of_no_frames_is_refused_before_sending(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(ValueError, match="a step runs 1 to"):
             await Probe(connection).step(0)
 
 
 async def test_the_held_frame_is_left_out_of_the_metrics(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await asyncio.sleep(0.1)
         await probe.pause()
@@ -926,7 +925,7 @@ def test_input_to_a_paused_game_is_queued_for_its_steps(
 
 
 async def test_a_game_reaches_its_main_loop_once_it_ran_a_frame(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.wait_for_main_loop()
         watched = state.read(await probe.read_state())
@@ -935,7 +934,7 @@ async def test_a_game_reaches_its_main_loop_once_it_ran_a_frame(probe_port: int)
 
 
 async def test_a_held_game_is_in_its_main_loop(probe_port: int) -> None:
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         probe = Probe(connection)
         await probe.pause()
 
@@ -949,7 +948,7 @@ async def test_a_game_still_loading_is_waited_for_then_given_up_on(
         return FrameControlResponse(held=0, frame=0, to_run=0xFFFFFFFF)
 
     monkeypatch.setattr(Probe, "frame_control", loading)
-    async with await Connection.open("127.0.0.1", probe_port) as connection:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         started = time.monotonic()
         with pytest.raises(FrameStalledError, match=r"did not reach its main loop in 0\.2 s"):
             await Probe(connection).wait_for_main_loop(timeout=0.2)

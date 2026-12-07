@@ -206,6 +206,8 @@ bool rc3ds_endpoint_open(rc3ds_endpoint *endpoint, const rc3ds_endpoint_config *
     endpoint->discovery = NO_SOCKET;
     endpoint->client = NO_SOCKET;
     endpoint->next_announce_ms = 0;
+    if (config->security.find_key == NULL || config->security.random == NULL)
+        return false;
     if (!open_sockets(endpoint))
         return false;
     endpoint->card = (rc3ds_discover_response){

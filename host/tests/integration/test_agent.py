@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from rc3ds import session
 from rc3ds.agent import INSTALL_CHUNK_SIZE, Agent
 from rc3ds.connection import Connection, RemoteError
 from rc3ds.protocol.messages import ErrorCode, InstallBeginRequest, InstallBeginResponse, Role
@@ -26,7 +27,7 @@ async def wait_for_event(state: Path, event: str) -> None:
 
 @pytest.fixture
 async def connection(simulator_port: int) -> AsyncIterator[Connection]:
-    async with await Connection.open("127.0.0.1", simulator_port) as opened:
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as opened:
         yield opened
 
 
@@ -117,11 +118,11 @@ async def test_the_agent_recovers_after_a_refused_install(
 async def test_a_dropped_connection_abandons_the_install(
     simulator_port: int, simulator_state: Path
 ) -> None:
-    async with await Connection.open("127.0.0.1", simulator_port) as first:
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as first:
         await first.request(InstallBeginRequest(100), InstallBeginResponse)
 
     await wait_for_event(simulator_state, "abort")
-    async with await Connection.open("127.0.0.1", simulator_port) as second:
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as second:
         await Agent(second).install(b"after the drop")
 
     assert events(simulator_state) == ["abort", "install 14"]

@@ -3,12 +3,14 @@
 #include "arguments.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
+#include "rc3ds/keys.h"
 #include "rc3ds/probe.h"
 #include "rc3ds_game.h"
 #include "test_screens.h"
 
 #include <netinet/in.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -39,11 +41,15 @@
    "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as
    "scene" until A is first pressed, then "playing". Paused or stepped, it holds
    at the start of a frame and goes on serving. */
-static const rc3ds_identity IDENTITY = {
-    .role = RC3DS_ROLE_PROBE,
-    .build = 0,
-    .title_id = 0x000400000F3D5B00,
-};
+enum { SD_PATH_CAPACITY = 512 };
+
+static void random_bytes(uint8_t *out, size_t size)
+{
+    FILE *source = fopen("/dev/urandom", "rb");
+    if (source == NULL || fread(out, 1, size, source) != size)
+        abort();
+    fclose(source);
+}
 
 static void record(const char *directory, const char *event)
 {
@@ -157,8 +163,8 @@ static void crash(rc3ds_crash *crash, uint8_t kind, const char *message)
         for (uint32_t byte = 0; byte < 4; byte++)
             stack[word * 4 + byte] = (uint8_t)(value >> (8 * byte));
     }
-    rc3ds_crash_record(crash, kind, 0, kind == RC3DS_CRASH_KIND_DATA_ABORT ? 0x805 : 0,
-                       &registers, message, stack, sizeof stack);
+    rc3ds_crash_record(crash, kind, 0, kind == RC3DS_CRASH_KIND_DATA_ABORT ? 0x805 : 0, &registers,
+                       message, stack, sizeof stack);
 }
 
 static void crash_on_request(const rc3ds_input *input, rc3ds_crash *crashes)
@@ -182,6 +188,8 @@ int main(int argc, char **argv)
     static game values = {.speed = 1.5f, .scene = "title"};
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
+    static rc3ds_keys keys;
+    char sd[SD_PATH_CAPACITY];
     uint16_t port;
     const char *directory;
     if (!simulator_arguments(argc, argv, &port, &directory))
@@ -204,10 +212,18 @@ int main(int argc, char **argv)
     };
     watch(&values);
     rc3ds_probe_init(&probe, &probe_config);
+    snprintf(sd, sizeof sd, "%s/sd", directory);
+    rc3ds_keys_init(&keys, sd, random_bytes);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
         .port = port,
-        .identity = IDENTITY,
+        .identity =
+            {
+                .role = RC3DS_ROLE_PROBE,
+                .title_id = 0x000400000F3D5B00,
+                .console_id = rc3ds_keys_console_id(&keys),
+            },
+        .security = rc3ds_keys_security(&keys),
         .routes = probe.routes,
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {(const uint8_t *)NAME, sizeof NAME - 1},

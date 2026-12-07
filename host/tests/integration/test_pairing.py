@@ -9,13 +9,24 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, pairing
+from rc3ds import cli, pairing, session
 from rc3ds.connection import Connection, RemoteError
 from rc3ds.pairing import Pairing, PairingError, PairingStore
-from rc3ds.protocol.messages import ErrorCode, PairBeginRequest, PairBeginResponse
+from rc3ds.protocol.messages import (
+    ErrorCode,
+    PairBeginRequest,
+    PairBeginResponse,
+    PingRequest,
+    PingResponse,
+)
 
 PAIRINGS_HEADER = 6
 RECORD_SIZE = 16 + 32 + 1 + 32
+
+
+@pytest.fixture
+def paired_host() -> None:
+    """Pairing starts from a console that knows no host yet."""
 
 
 def _console_records(state: Path) -> list[tuple[str, str, str]]:
@@ -74,6 +85,19 @@ def test_pairing_twice_keeps_one_console_id_and_two_keys(
         first.pairing_id,
         second.pairing_id,
     ]
+
+
+def test_a_new_pairing_opens_a_session_while_the_console_keeps_running(
+    simulator_port: int, tmp_path: Path
+) -> None:
+    store = PairingStore(tmp_path / "pairings.json")
+    store.keep(asyncio.run(_pair(simulator_port, _answering(True, []))))
+
+    async def ping() -> int:
+        async with await session.connect("127.0.0.1", simulator_port, "laptop", store) as sealed:
+            return (await sealed.request(PingRequest(token=9), PingResponse)).token
+
+    assert asyncio.run(ping()) == 9
 
 
 @pytest.mark.parametrize("simulator_pairing", ["decline"])

@@ -22,9 +22,11 @@ from rc3ds import (
     crash,
     discovery,
     metrics,
+    pairing,
     runner,
     scenario,
     screens,
+    session,
     state,
     symbols,
     target,
@@ -285,9 +287,10 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
     except TargetError as error:
         raise ToolError(str(error)) from error
     try:
-        async with await Connection.open(console.address, console.port) as connection:
+        async with await session.connect(console.address, console.port, CLIENT_NAME) as connection:
             yield console.address, connection
     except (
+        pairing.PairingError,
         RemoteError,
         ConnectionLostError,
         ProtocolError,
@@ -879,9 +882,12 @@ async def run_test(
     )
     started = time.monotonic()
     results = []
-    for done, each in enumerate(scenarios):
-        await ctx.report_progress(done, len(scenarios), each.name)
-        results.append(await tests.run(each))
+    try:
+        for done, each in enumerate(scenarios):
+            await ctx.report_progress(done, len(scenarios), each.name)
+            results.append(await tests.run(each))
+    except pairing.PairingError as error:
+        raise ToolError(str(error)) from error
     return TestRun(
         passed=sum(result.passed for result in results),
         failed=sum(not result.passed for result in results),

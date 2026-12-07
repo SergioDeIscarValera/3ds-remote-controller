@@ -110,7 +110,6 @@ def test_push_copies_a_file_to_the_card(
 ) -> None:
     local = tmp_path / "notes.txt"
     local.write_bytes(b"remember the milk")
-    (simulator_state / "sd" / "3ds").mkdir()
 
     assert run(simulator_port, "push", str(local), "/3ds/") == 0
     assert run(simulator_port, "push", str(local), "/renamed.txt") == 0
@@ -145,6 +144,7 @@ def test_ls_lists_directories_first_then_files_with_their_sizes(
     assert run(simulator_port, "ls") == 0
 
     assert capsys.readouterr().out.splitlines() == [
+        "            3ds/",
         "            Nintendo 3DS/",
         "         0  a.txt",
         "      1234  b.bin",
@@ -160,7 +160,7 @@ def test_mkdir_and_rm_change_the_card(
     assert run(simulator_port, "mkdir", "/saves") == 0
     assert run(simulator_port, "rm", "/old.bin") == 0
 
-    assert [path.name for path in sd.iterdir()] == ["saves"]
+    assert sorted(path.name for path in sd.iterdir()) == ["3ds", "saves"]
     assert (sd / "saves").is_dir()
     assert capsys.readouterr().out.splitlines() == ["created /saves", "deleted /old.bin"]
 
