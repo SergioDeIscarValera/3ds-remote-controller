@@ -52,6 +52,14 @@ class CrashKind(IntEnum):
     ABORT = 6
 
 
+class StateKind(IntEnum):
+    I32 = 0
+    U32 = 1
+    F32 = 2
+    BOOL = 3
+    TEXT = 4
+
+
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -95,6 +103,21 @@ class FrameSample(Record):
     frame_us: int
     cpu_us: int
     gpu_us: int
+
+
+@dataclass(frozen=True, slots=True)
+class StateValue(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("name", FieldType.TEXT),
+        Field("kind", FieldType.U8, StateKind),
+        Field("number", FieldType.U32),
+        Field("text", FieldType.TEXT),
+    )
+
+    name: str
+    kind: StateKind
+    number: int
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -651,3 +674,21 @@ class MemoryStatusResponse(Message):
     linear_free: int
     linear_size: int
     vram_free: int
+
+
+@dataclass(frozen=True, slots=True)
+class StateReadRequest(Message):
+    TYPE: ClassVar[int] = 137
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class StateReadResponse(Message):
+    TYPE: ClassVar[int] = 137
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("frame", FieldType.U32),
+        Field("values", FieldType.REST, record=StateValue),
+    )
+
+    frame: int
+    values: tuple[StateValue, ...]

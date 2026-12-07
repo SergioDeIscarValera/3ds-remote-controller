@@ -79,6 +79,24 @@ fields = [
     { name = "gpu_us", type = "u32" },
 ]
 
+# How the game holds a value it lets the host read.
+[enums.state_kind]
+i32 = 0
+u32 = 1
+f32 = 2
+bool = 3
+text = 4
+
+# A value the game watches, as it was at the start of a frame. number holds
+# i32, u32, bool as 0 or 1, and f32 as its IEEE 754 bits; text holds text.
+[records.state_value]
+fields = [
+    { name = "name", type = "text" },
+    { name = "kind", type = "u8", enum = "state_kind" },
+    { name = "number", type = "u32" },
+    { name = "text", type = "text" },
+]
+
 [operations.error]
 type = 0
 response = [
@@ -384,4 +402,14 @@ response = [
     { name = "linear_free", type = "u32" },
     { name = "linear_size", type = "u32" },
     { name = "vram_free", type = "u32" },
+]
+
+# The values the game watches, copied at the start of the frame after frame
+# frames ended. No values and frame 0 until the first copy.
+[operations.state_read]
+type = 137
+request = []
+response = [
+    { name = "frame", type = "u32" },
+    { name = "values", type = "rest", record = "state_value" },
 ]
