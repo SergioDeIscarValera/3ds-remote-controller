@@ -16,6 +16,7 @@ typedef struct {
     const char *directory;
     FILE *install;
     size_t install_size;
+    uint64_t launched; /* the last title launched, until the simulator takes note */
 } posix_platform_state;
 
 rc3ds_platform posix_platform(posix_platform_state *state);

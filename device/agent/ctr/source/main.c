@@ -181,7 +181,7 @@ int main(void)
     app.sd = (rc3ds_stdio_files){.root = "sdmc:"};
     app.files = rc3ds_stdio_file_system(&app.sd);
     app.files.directories = ctr_directory_reader(&app.directory);
-    rc3ds_agent_init(&app.agent, &app.platform, &app.files);
+    rc3ds_agent_init(&app.agent, &app.platform, &app.files, rc3ds_own_title_id());
     bool listening = open_endpoint(&app);
     print_banner(&app, listening);
 

@@ -126,7 +126,9 @@ static rc3ds_platform_result title_launch(void *context, uint64_t title_id, bool
 {
     if (title_id == 0)
         return POSIX_PLATFORM_REFUSAL;
-    record(context, "launch %016" PRIx64 "%s", title_id, paused ? " paused" : "");
+    posix_platform_state *state = context;
+    record(state, "launch %016" PRIx64 "%s", title_id, paused ? " paused" : "");
+    state->launched = title_id;
     return RC3DS_PLATFORM_OK;
 }
 

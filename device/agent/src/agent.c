@@ -75,6 +75,7 @@ static void handle_install_begin(void *context, const rc3ds_request *request)
     agent->install = (rc3ds_install){
         .active = true,
         .announced_size = begin.size,
+        .title_id = begin.title_id,
         .started_ms = platform->now_ms(platform->context),
     };
     rc3ds_request_reply(request, &RC3DS_INSTALL_BEGIN_RESPONSE_LAYOUT, NULL);
@@ -107,6 +108,15 @@ static void handle_install_chunk(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_INSTALL_CHUNK_RESPONSE_LAYOUT, &response);
 }
 
+/* The new build takes over once this reply is out, as a launch of any other title would. */
+static bool relaunch_after_updating_itself(const rc3ds_agent *agent)
+{
+    const rc3ds_platform *platform = agent->platform;
+    return agent->install.title_id == agent->own_title_id &&
+           platform->title_launch(platform->context, agent->own_title_id, false) ==
+               RC3DS_PLATFORM_OK;
+}
+
 static void handle_install_finish(void *context, const rc3ds_request *request)
 {
     rc3ds_agent *agent = context;
@@ -133,6 +143,7 @@ static void handle_install_finish(void *context, const rc3ds_request *request)
     rc3ds_install_finish_response response = {
         .write_ms = written_at - agent->install.started_ms,
         .finish_ms = platform->now_ms(platform->context) - written_at,
+        .relaunching = relaunch_after_updating_itself(agent),
     };
     rc3ds_request_reply(request, &RC3DS_INSTALL_FINISH_RESPONSE_LAYOUT, &response);
 }
@@ -180,7 +191,7 @@ static void handle_title_delete(void *context, const rc3ds_request *request)
 }
 
 void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
-                      const rc3ds_file_system *files)
+                      const rc3ds_file_system *files, uint64_t own_title_id)
 {
     const rc3ds_route routes[RC3DS_AGENT_OWN_ROUTE_COUNT] = {
         {RC3DS_TYPE_DEVICE_INFO, handle_device_info, agent},
@@ -193,6 +204,7 @@ void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
     };
 
     agent->platform = platform;
+    agent->own_title_id = own_title_id;
     agent->install = (rc3ds_install){0};
     rc3ds_file_service_init(&agent->files, files);
     rc3ds_pairing_init(&agent->pairing, platform, files);
