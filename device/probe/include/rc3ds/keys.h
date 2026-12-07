@@ -9,7 +9,8 @@
 
 #define RC3DS_KEYS_ROOT_CAPACITY 512
 
-typedef void (*rc3ds_random_source)(uint8_t *out, size_t size);
+/* Called with the keys as context, like every rc3ds_security callback. */
+typedef void (*rc3ds_random_source)(void *context, uint8_t *out, size_t size);
 
 /* The console's id and its pairings, as the agent keeps them on the SD card. */
 typedef struct {

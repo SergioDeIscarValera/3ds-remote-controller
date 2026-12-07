@@ -193,8 +193,9 @@ static void stop_randomness(void)
     probe.randomness_up = false;
 }
 
-static void random_bytes(uint8_t *out, size_t size)
+static void random_bytes(void *context, uint8_t *out, size_t size)
 {
+    (void)context;
     if (R_FAILED(PS_GenerateRandomBytes(out, size)))
         svcBreak(USERBREAK_PANIC);
 }

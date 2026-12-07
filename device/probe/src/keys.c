@@ -50,12 +50,7 @@ static bool find_key(void *context, const uint8_t id[RC3DS_PAIRING_ID_SIZE],
     return found != NULL;
 }
 
-static void random_bytes(void *context, uint8_t *out, size_t size)
-{
-    ((const rc3ds_keys *)context)->random(out, size);
-}
-
 rc3ds_security rc3ds_keys_security(rc3ds_keys *keys)
 {
-    return (rc3ds_security){keys, find_key, random_bytes};
+    return (rc3ds_security){keys, find_key, keys->random};
 }

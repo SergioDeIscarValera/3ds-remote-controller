@@ -11,8 +11,9 @@
 
 static char root[64];
 
-static void counting_random(uint8_t *out, size_t size)
+static void counting_random(void *context, uint8_t *out, size_t size)
 {
+    (void)context;
     for (size_t index = 0; index < size; index++)
         out[index] = (uint8_t)(index + 1);
 }

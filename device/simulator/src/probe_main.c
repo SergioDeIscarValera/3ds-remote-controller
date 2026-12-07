@@ -43,8 +43,9 @@
    at the start of a frame and goes on serving. */
 enum { SD_PATH_CAPACITY = 512 };
 
-static void random_bytes(uint8_t *out, size_t size)
+static void random_bytes(void *context, uint8_t *out, size_t size)
 {
+    (void)context;
     FILE *source = fopen("/dev/urandom", "rb");
     if (source == NULL || fread(out, 1, size, source) != size)
         abort();
