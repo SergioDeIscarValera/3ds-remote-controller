@@ -456,6 +456,7 @@ async def test_the_game_times_its_frames_from_a_cursor(probe_port: int) -> None:
     frame_times = sorted(frame.frame_us for frame in first.frames)
     assert 5_000 <= frame_times[len(frame_times) // 2] <= 50_000
     assert all(frame.cpu_us <= frame.frame_us for frame in first.frames)
+    assert {frame.gpu_us for frame in first.frames} == {1000}
 
 
 async def test_busy_work_shows_as_cpu_time(probe_port: int) -> None:
@@ -482,7 +483,8 @@ def test_metrics_summarises_the_frames_kept(
     assert re.fullmatch(r"\d+ frames over \d+\.\d\d s, \d+ late \(.*\)", lines[0])
     assert lines[3].startswith("frame ")
     assert lines[4].startswith("cpu ")
-    assert lines[6] == "longest frames:"
+    assert lines[5] == "gpu       1.00     1.00     1.00     1.00"
+    assert lines[7] == "longest frames:"
 
 
 def test_metrics_can_time_the_seconds_to_come(
@@ -522,3 +524,12 @@ def test_metrics_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFi
     assert run(simulator_port, "metrics") == 1
 
     assert "not a game that links the probe" in capsys.readouterr().err
+
+
+async def test_the_game_reports_its_memory(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        memory = await Probe(connection).memory_status()
+
+    assert memory.heap_used == 577_384
+    assert memory.linear_size == 32 << 20
+    assert memory.vram_free == 5_715_456

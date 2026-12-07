@@ -1,7 +1,15 @@
 import pytest
 
-from rc3ds.metrics import LATE_US, REFRESH_US, Spread, describe, spread, summarize
-from rc3ds.protocol.messages import FrameSample
+from rc3ds.metrics import (
+    LATE_US,
+    REFRESH_US,
+    Spread,
+    describe,
+    describe_memory,
+    spread,
+    summarize,
+)
+from rc3ds.protocol.messages import FrameSample, MemoryStatusResponse
 
 
 def test_percentiles_take_the_nearest_rank() -> None:
@@ -39,7 +47,7 @@ def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
 
 
 def test_the_description_names_counts_percentiles_and_the_longest_frames() -> None:
-    frames = [FrameSample(16_713, 230, 0), FrameSample(23_080, 6_550, 0)]
+    frames = [FrameSample(16_713, 230, 0), FrameSample(23_080, 6_550, 13_580)]
 
     lines = describe(summarize(7, frames)).splitlines()
 
@@ -49,12 +57,37 @@ def test_the_description_names_counts_percentiles_and_the_longest_frames() -> No
         "           p50      p95      p99      max  ms",
         "frame    16.71    23.08    23.08    23.08",
         "cpu       0.23     6.55     6.55     6.55",
+        "gpu       0.00    13.58    13.58    13.58",
         "",
         "longest frames:",
-        "  #8  23.08 ms, cpu 6.55 ms",
-        "  #7  16.71 ms, cpu 0.23 ms",
+        "  #8  23.08 ms, cpu 6.55 ms, gpu 13.58 ms",
+        "  #7  16.71 ms, cpu 0.23 ms, gpu 0.00 ms",
     ]
 
 
 def test_one_frame_is_said_in_the_singular() -> None:
     assert describe(summarize(0, [FrameSample(1000, 10, 0)])).startswith("1 frame over")
+
+
+def test_memory_reads_in_kibibytes_and_mebibytes() -> None:
+    memory = MemoryStatusResponse(
+        heap_used=577_384,
+        heap_size=24 << 20,
+        linear_free=31_941_632,
+        linear_size=32 << 20,
+        vram_free=5_715_456,
+    )
+
+    assert describe_memory(memory).splitlines() == [
+        "heap  564 KiB in use of 24.0 MiB",
+        "linear  30.5 MiB free of 32.0 MiB",
+        "VRAM  5.5 MiB free",
+    ]
+
+
+def test_no_free_vram_says_what_it_can_mean() -> None:
+    memory = MemoryStatusResponse(0, 1 << 20, 0, 1 << 20, 0)
+
+    assert describe_memory(memory).splitlines()[-1] == (
+        "VRAM  none allocated through libctru, or none free"
+    )

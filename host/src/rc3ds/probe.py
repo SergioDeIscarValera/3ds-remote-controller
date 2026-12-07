@@ -22,6 +22,8 @@ from rc3ds.protocol.messages import (
     InputStep,
     LogReadRequest,
     LogReadResponse,
+    MemoryStatusRequest,
+    MemoryStatusResponse,
     MetricsReadRequest,
     MetricsReadResponse,
     PixelFormat,
@@ -91,6 +93,9 @@ class Probe:
         next is the cursor for the frames that follow.
         """
         return await self._connection.request(MetricsReadRequest(cursor), MetricsReadResponse)
+
+    async def memory_status(self) -> MemoryStatusResponse:
+        return await self._connection.request(MemoryStatusRequest(), MemoryStatusResponse)
 
     async def play_input(self, steps: Sequence[InputStep]) -> None:
         """Replaces any input still playing; no steps stops it."""
