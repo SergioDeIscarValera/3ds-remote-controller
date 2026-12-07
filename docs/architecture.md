@@ -210,6 +210,27 @@ Both sides derive the pairing key as the BLAKE2b hash, keyed with the X25519 sha
 
 `rc3ds pair` runs the exchange; `rc3ds unpair` drops the host's record. Holding L and R, then START, for 2 s on the agent's screen deletes `pairings`. The simulator answers as `RC3DS_SIMULATOR_PAIRING` says: `accept`, the default, `decline` or `wait`. Sessions, in the next pull request, use the pairing id and key.
 
+### Sessions
+
+1. The client sends `hello` as before. The reply now carries the console's id, which the host uses to find its pairing.
+2. The client sends `session_begin` with the pairing id and 16 random bytes, its nonce. The console looks the id up in `pairings`; an unknown id fails with `not_paired`. Otherwise it answers with its own 16-byte nonce and its proof.
+3. The client checks the console's proof and sends `session_proof` with its own. A wrong proof fails with `not_paired` and closes the connection. Otherwise the console replies, still plain, and from the next frame on both sides seal.
+
+Every value below is a BLAKE2b hash keyed with the pairing key, of a label, the pairing id, the client's nonce and the console's nonce, in that order:
+
+| Value | Label |
+|---|---|
+| Console's proof | `rc3ds console proof` |
+| Client's proof | `rc3ds client proof` |
+| Key for frames from the client | `rc3ds client to console` |
+| Key for frames from the console | `rc3ds console to client` |
+
+A sealed frame keeps its 16-byte header in clear and authenticates it as associated data. Its payload is the message sealed with ChaCha20-Poly1305 followed by the 16-byte tag, and the header's payload length counts both, so a frame may carry up to 65,552 bytes. The nonce is four zero bytes, then the frame's sequence number in that direction as 8 little-endian bytes, starting at 0. A frame that does not open closes the connection, without a reply. Fresh nonces on both sides make the keys new for every session, so a sequence number never repeats under one key.
+
+Before a session, the agent and the probe answer `hello`, `pair_begin`, `pair_finish`, `session_begin` and `session_proof`, and refuse anything else with `not_paired`. Discovery stays plain. The host never sends anything else without a session: `rc3ds pair` is its only plain command.
+
+The probe reads `console.id` when the game starts and `pairings` at each `session_begin`, so a host paired after the game started is accepted. It takes its nonces from `PS_GenerateRandomBytes`, which it starts itself.
+
 The risk was the cost of sealing every frame on the console's ARM11. Measured in the first pull request, ChaCha20-Poly1305 runs at 6 MB/s there: the largest compressed screenshot, 190 KB, takes 32 ms, at most 7% of its round trip. Every frame is sealed. The figures are in [research](research.md#sealing-cost).
 
 Pull requests, each validated on the console:
