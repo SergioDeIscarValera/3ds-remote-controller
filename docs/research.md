@@ -170,6 +170,17 @@ Builds 123 and 124, driven from the host on the same Wi-Fi network.
 - `rename` on the console does not replace an existing file. A write goes to `<path>.rc3ds-part`, and committing it removes the old file first.
 - File transfers reach about half to two thirds of the raw TCP rates measured above. Whether the SD card or the agent loop takes the rest is not measured yet.
 
+### First install
+
+Build 135 of the agent, served by `rc3ds bootstrap` from the host and installed by FBI's Remote Install, Scan QR Code, over build 124.
+
+| Step | Result |
+|---|---|
+| QR code from `--qr`, shown on another screen | scanned by the console's camera |
+| Download | one GET from 192.168.1.64, served whole |
+| Install | FBI replaced the installed agent without asking |
+| Agent opened from the HOME Menu | answered `rc3ds info` with build 135 |
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.

@@ -1,3 +1,6 @@
+import threading
+import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -228,3 +231,72 @@ def test_discover_with_nothing_found_fails(
     assert cli.main(["discover"]) == 1
 
     assert "no console answered" in capsys.readouterr().err
+
+
+def test_bootstrap_serves_the_cia_behind_a_qr_code_until_it_is_downloaded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = tmp_path / "agent.cia"
+    title.write_bytes(build_cia())
+    image = tmp_path / "qr.png"
+    exit_codes: list[int] = []
+    arguments = [
+        "bootstrap",
+        str(title),
+        "--address",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--qr",
+        str(image),
+    ]
+    serving = threading.Thread(target=lambda: exit_codes.append(cli.main(arguments)))
+    serving.start()
+
+    output = ""
+    deadline = time.monotonic() + 10
+    while "http://" not in output and time.monotonic() < deadline:
+        time.sleep(0.05)
+        output += capsys.readouterr().out
+    url = output.split(" at ", 1)[1].split()[0]
+    with urllib.request.urlopen(url, timeout=5) as response:
+        assert response.read() == title.read_bytes()
+    serving.join(timeout=10)
+    output += capsys.readouterr().out
+
+    assert exit_codes == [0]
+    assert f"({TITLE_ID:016X})" in output
+    assert "127.0.0.1 downloaded agent.cia" in output
+    assert image.read_bytes().startswith(b"\x89PNG")
+
+
+def test_bootstrap_gives_up_after_its_timeout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = tmp_path / "agent.cia"
+    title.write_bytes(build_cia())
+
+    arguments = [
+        "bootstrap",
+        str(title),
+        "--address",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--timeout",
+        "0.2",
+    ]
+    assert cli.main(arguments) == 1
+
+    assert "nobody downloaded agent.cia in 0.2 s" in capsys.readouterr().err
+
+
+def test_bootstrap_refuses_a_file_that_is_not_a_cia(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = tmp_path / "notes.txt"
+    notes.write_bytes(b"x" * 0x3000)
+
+    assert cli.main(["bootstrap", str(notes), "--address", "127.0.0.1", "--port", "0"]) == 1
+
+    assert "not a CIA" in capsys.readouterr().err

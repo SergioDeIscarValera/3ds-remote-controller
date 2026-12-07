@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
-from rc3ds import cia, discovery, target
+from rc3ds import bootstrap, cia, discovery, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -69,6 +69,27 @@ async def _discover(arguments: argparse.Namespace) -> None:
         raise TargetError("no console answered")
     for console in consoles:
         print(_card(console))
+
+
+async def _bootstrap(arguments: argparse.Namespace) -> None:
+    data = arguments.file.read_bytes()
+    identifier = cia.title_id(data)
+    address = arguments.address or bootstrap.local_address()
+
+    def served(client: str) -> None:
+        print(f"{client} downloaded {arguments.file.name}; FBI installs it now", flush=True)
+
+    with bootstrap.CiaServer(data, arguments.file.name, address, arguments.port, served) as server:
+        code = bootstrap.qr_code(server.url)
+        if arguments.qr is not None:
+            code.save(arguments.qr, scale=10, border=4)
+        code.terminal(out=sys.stdout, compact=True)
+        print(f"serving {arguments.file.name} ({identifier:016X}) at {server.url}")
+        print("on the console: FBI, Remote Install, Scan QR Code", flush=True)
+        if not await asyncio.to_thread(server.wait, arguments.timeout):
+            raise TimeoutError(
+                f"nobody downloaded {arguments.file.name} in {arguments.timeout:g} s"
+            )
 
 
 async def _info(agent: Agent, arguments: argparse.Namespace) -> None:
@@ -157,6 +178,21 @@ def _parser() -> argparse.ArgumentParser:
         help="seconds to listen (default: %(default)s)",
     )
 
+    first_install = commands.add_parser(
+        "bootstrap", help="serve a CIA for FBI to install from a QR code, such as the agent itself"
+    )
+    first_install.add_argument("file", type=Path)
+    first_install.add_argument(
+        "--address", help="address the console reaches this machine on (default: found by route)"
+    )
+    first_install.add_argument(
+        "--port", type=int, default=bootstrap.DEFAULT_PORT, help="HTTP port (default: %(default)s)"
+    )
+    first_install.add_argument("--qr", type=Path, help="also save the QR code as a PNG image")
+    first_install.add_argument(
+        "--timeout", type=float, default=600, help="seconds to wait (default: %(default)s)"
+    )
+
     commands.add_parser("info", help="show the console and agent state").set_defaults(run=_info)
 
     install = commands.add_parser("install", help="install a CIA")
@@ -201,6 +237,9 @@ def _parser() -> argparse.ArgumentParser:
 async def _run(arguments: argparse.Namespace) -> None:
     if arguments.command == "discover":
         await _discover(arguments)
+        return
+    if arguments.command == "bootstrap":
+        await _bootstrap(arguments)
         return
     console = await target.locate(arguments.host)
     if console.name is not None:
