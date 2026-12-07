@@ -10,7 +10,18 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import get_args
 
-from rc3ds import bootstrap, cia, crash, discovery, metrics, screens, state, symbols, target
+from rc3ds import (
+    bootstrap,
+    cia,
+    crash,
+    discovery,
+    golden,
+    metrics,
+    screens,
+    state,
+    symbols,
+    target,
+)
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -40,6 +51,7 @@ LOG_POLL_SECONDS = 0.25
 METRICS_MAX_SECONDS = 15.0
 _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
+MOST_CHANNEL_DIFFERENCE = 255
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 
@@ -186,25 +198,49 @@ async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
         print("rc3ds: the game ended", file=sys.stderr)
 
 
-async def _save_screenshot(probe: Probe, file: Path, screen: Screen) -> None:
+async def _capture(probe: Probe, screen: Screen) -> tuple[screens.Image, float]:
     started = time.monotonic()
     shot = await probe.screenshot()
-    image = shot.image(screen)
-    file.write_bytes(screens.png(image))
-    elapsed = time.monotonic() - started
-    shown = "both screens" if screen == "both" else f"the {screen} screen"
-    print(f"saved {shown} to {file} ({image.width}x{image.height}) in {elapsed:.2f} s")
     if not shot.between_frames:
         print(
             "rc3ds: the game did not reach its main loop in time; the image may show a frame "
             "half drawn",
             file=sys.stderr,
         )
+    return shot.image(screen), time.monotonic() - started
+
+
+def _save(image: screens.Image, file: Path, screen: Screen, elapsed: float) -> None:
+    file.write_bytes(screens.png(image))
+    shown = "both screens" if screen == "both" else f"the {screen} screen"
+    print(f"saved {shown} to {file} ({image.width}x{image.height}) in {elapsed:.2f} s")
+
+
+async def _save_screenshot(probe: Probe, file: Path, screen: Screen) -> None:
+    image, elapsed = await _capture(probe, screen)
+    _save(image, file, screen, elapsed)
+
+
+def _expectation(arguments: argparse.Namespace) -> golden.Expectation | None:
+    if arguments.expect is None:
+        if arguments.tolerance or arguments.allowance or arguments.ignore or arguments.update:
+            raise golden.GoldenError(
+                "--tolerance, --max-different, --ignore and --update need --expect GOLDEN"
+            )
+        return None
+    return golden.Expectation(
+        arguments.expect, arguments.tolerance, arguments.allowance, tuple(arguments.ignore)
+    )
 
 
 async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> None:
+    expectation = _expectation(arguments)
     await _require_probe(connection)
-    await _save_screenshot(Probe(connection), arguments.file, arguments.screen)
+    image, elapsed = await _capture(Probe(connection), arguments.screen)
+    if expectation is None or arguments.file is not None:
+        _save(image, arguments.file or SCREENSHOT_FILE, arguments.screen, elapsed)
+    if expectation is not None:
+        print(golden.check(image, expectation, update=arguments.update))
 
 
 async def _metrics(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -289,6 +325,28 @@ def _budget(text: str) -> metrics.Budget:
     try:
         return metrics.parse_budget(text)
     except metrics.BudgetSyntaxError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _tolerance(text: str) -> int:
+    if not text.isdecimal() or int(text) > MOST_CHANNEL_DIFFERENCE:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a channel difference from 0 to {MOST_CHANNEL_DIFFERENCE}"
+        )
+    return int(text)
+
+
+def _allowance(text: str) -> golden.Allowance:
+    try:
+        return golden.parse_allowance(text)
+    except golden.GoldenError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _region(text: str) -> golden.Region:
+    try:
+        return golden.parse_region(text)
+    except golden.GoldenError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
@@ -465,15 +523,55 @@ def _parser() -> argparse.ArgumentParser:
     )
     logs.set_defaults(run=_logs)
 
-    screenshot = commands.add_parser("screenshot", help="save what the running game shows")
+    screenshot = commands.add_parser(
+        "screenshot", help="save what the running game shows, or check it against a golden image"
+    )
     screenshot.add_argument(
-        "file", nargs="?", type=Path, default=SCREENSHOT_FILE, help="PNG file to write"
+        "file",
+        nargs="?",
+        type=Path,
+        help=f"PNG file to write; {SCREENSHOT_FILE} unless --expect is given",
     )
     screenshot.add_argument(
         "--screen",
         choices=get_args(Screen),
         default="both",
         help="both stacks the bottom screen under the top one",
+    )
+    screenshot.add_argument(
+        "--expect",
+        type=Path,
+        metavar="GOLDEN",
+        help="fail unless the screenshot matches this PNG; a mismatch leaves GOLDEN's name "
+        "with .actual.png and .diff.png beside it",
+    )
+    screenshot.add_argument(
+        "--tolerance",
+        type=_tolerance,
+        default=0,
+        metavar="N",
+        help="how far each channel may differ, 0 to 255; 0 by default",
+    )
+    screenshot.add_argument(
+        "--max-different",
+        dest="allowance",
+        type=_allowance,
+        metavar="N|P%",
+        help="how many pixels may differ past the tolerance, as a count or a share; none by "
+        "default",
+    )
+    screenshot.add_argument(
+        "--ignore",
+        type=_region,
+        action="append",
+        default=[],
+        metavar="X,Y,W,H",
+        help="a region left out of the comparison, such as a clock; may be repeated",
+    )
+    screenshot.add_argument(
+        "--update",
+        action="store_true",
+        help="record the screenshot as the golden image when it is missing or does not match",
     )
     screenshot.set_defaults(run=_screenshot)
 
@@ -651,6 +749,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         symbols.SymbolsError,
         BudgetError,
         state.StateError,
+        golden.GoldenError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)
