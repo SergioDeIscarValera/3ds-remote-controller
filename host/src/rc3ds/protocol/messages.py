@@ -22,6 +22,7 @@ class ErrorCode(IntEnum):
     OPERATION_FAILED = 5
     INVALID_STATE = 6
     INVALID_ARGUMENT = 7
+    PAIRING_DECLINED = 8
 
 
 class EntryKind(IntEnum):
@@ -205,6 +206,42 @@ class DiscoverResponse(Message):
     title_id: int
     port: int
     name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PairBeginRequest(Message):
+    TYPE: ClassVar[int] = 4
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("host", FieldType.TEXT),
+        Field("commitment", FieldType.BYTES),
+    )
+
+    host: str
+    commitment: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class PairBeginResponse(Message):
+    TYPE: ClassVar[int] = 4
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("console_public", FieldType.BYTES),)
+
+    console_public: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class PairFinishRequest(Message):
+    TYPE: ClassVar[int] = 5
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("host_public", FieldType.BYTES),)
+
+    host_public: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class PairFinishResponse(Message):
+    TYPE: ClassVar[int] = 5
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("console_id", FieldType.BYTES),)
+
+    console_id: bytes
 
 
 @dataclass(frozen=True, slots=True)

@@ -22,6 +22,7 @@ not_a_request = 4
 operation_failed = 5
 invalid_state = 6
 invalid_argument = 7
+pairing_declined = 8
 
 [enums.entry_kind]
 file = 0
@@ -149,6 +150,28 @@ response = [
     { name = "title_id", type = "u64" },
     { name = "port", type = "u16" },
     { name = "name", type = "text" },
+]
+
+# Pairing, specified in docs/architecture.md. commitment is the BLAKE2b hash
+# of "rc3ds pair commitment" and host_public; the console answers pair_finish
+# once the person accepts, or fails it with pairing_declined.
+[operations.pair_begin]
+type = 4
+request = [
+    { name = "host", type = "text" },
+    { name = "commitment", type = "bytes" },
+]
+response = [
+    { name = "console_public", type = "bytes" },
+]
+
+[operations.pair_finish]
+type = 5
+request = [
+    { name = "host_public", type = "bytes" },
+]
+response = [
+    { name = "console_id", type = "bytes" },
 ]
 
 [operations.device_info]
