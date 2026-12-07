@@ -178,9 +178,10 @@ static void handle_title_delete(void *context, const rc3ds_request *request)
         rc3ds_request_reply(request, &RC3DS_TITLE_DELETE_RESPONSE_LAYOUT, NULL);
 }
 
-void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform)
+void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
+                      const rc3ds_file_system *files)
 {
-    const rc3ds_route routes[RC3DS_AGENT_ROUTE_COUNT] = {
+    const rc3ds_route routes[RC3DS_AGENT_OWN_ROUTE_COUNT] = {
         {RC3DS_TYPE_DEVICE_INFO, handle_device_info, agent},
         {RC3DS_TYPE_INSTALL_BEGIN, handle_install_begin, agent},
         {RC3DS_TYPE_INSTALL_CHUNK, handle_install_chunk, agent},
@@ -192,10 +193,14 @@ void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform)
 
     agent->platform = platform;
     agent->install = (rc3ds_install){0};
+    rc3ds_file_service_init(&agent->files, files);
     memcpy(agent->routes, routes, sizeof routes);
+    memcpy(agent->routes + RC3DS_AGENT_OWN_ROUTE_COUNT, agent->files.routes,
+           sizeof agent->files.routes);
 }
 
 void rc3ds_agent_connection_closed(rc3ds_agent *agent)
 {
     abandon_install(agent);
+    rc3ds_file_service_connection_closed(&agent->files);
 }

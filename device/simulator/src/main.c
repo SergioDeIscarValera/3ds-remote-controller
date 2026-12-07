@@ -4,6 +4,7 @@
 #include "rc3ds/agent.h"
 #include "rc3ds/discovery.h"
 #include "rc3ds/messages.h"
+#include "stdio_file_system.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -12,9 +13,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
-enum { READ_CHUNK_SIZE = 4096, SIMULATOR_BUILD = 0, NO_SOCKET = -1, PORT_ATTEMPTS = 16 };
+enum {
+    READ_CHUNK_SIZE = 4096,
+    SIMULATOR_BUILD = 0,
+    NO_SOCKET = -1,
+    PORT_ATTEMPTS = 16,
+    SD_MODE = 0755
+};
 
 #define NAME "simulator"
 
@@ -190,7 +198,12 @@ int main(int argc, char **argv)
 
     posix_platform_state state = {.directory = argc == 3 ? argv[2] : "."};
     rc3ds_platform platform = posix_platform(&state);
-    rc3ds_agent_init(&sim.agent, &platform);
+    static char sd_root[RC3DS_STDIO_ROOT_MAX_LENGTH];
+    snprintf(sd_root, sizeof sd_root, "%s/sd", state.directory);
+    mkdir(sd_root, SD_MODE);
+    static rc3ds_stdio_files sd = {.root = sd_root};
+    rc3ds_file_system files = rc3ds_stdio_file_system(&sd);
+    rc3ds_agent_init(&sim.agent, &platform, &files);
 
     if (!open_sockets(&sim, port)) {
         perror("listen");

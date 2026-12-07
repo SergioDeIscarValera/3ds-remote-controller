@@ -157,11 +157,15 @@ static fixture *start(void)
         .write_finish = fake_write_finish,
         .write_abort = fake_write_abort,
         .read = fake_read,
-        .list_open = fake_list_open,
-        .list_next = fake_list_next,
-        .list_close = fake_list_close,
         .remove = fake_change,
         .make_directory = fake_change,
+        .directories =
+            {
+                .context = &test.fake,
+                .open = fake_list_open,
+                .next = fake_list_next,
+                .close = fake_list_close,
+            },
     };
     rc3ds_file_service_init(&test.service, &test.files);
     rc3ds_server_config config = {

@@ -23,6 +23,8 @@ typedef struct {
     size_t written_size;
     uint64_t launched;
     uint64_t deleted;
+    int file_writes_begun;
+    int file_writes_abandoned;
 } fake_platform;
 
 typedef struct {
@@ -34,6 +36,7 @@ typedef struct {
 typedef struct {
     fake_platform fake;
     rc3ds_platform platform;
+    rc3ds_file_system files;
     rc3ds_agent agent;
     rc3ds_server server;
     sink written;
@@ -108,6 +111,18 @@ static rc3ds_platform_result fake_title_launch(void *context, uint64_t title_id)
     return fake->title_result;
 }
 
+static rc3ds_platform_result fake_file_write_begin(void *context, const char *path)
+{
+    (void)path;
+    ((fake_platform *)context)->file_writes_begun++;
+    return RC3DS_PLATFORM_OK;
+}
+
+static void fake_file_write_abort(void *context)
+{
+    ((fake_platform *)context)->file_writes_abandoned++;
+}
+
 static bool write_to_sink(void *context, const uint8_t *data, size_t size)
 {
     sink *out = context;
@@ -135,7 +150,12 @@ static void start(fixture *test)
         .title_delete = fake_title_delete,
         .title_launch = fake_title_launch,
     };
-    rc3ds_agent_init(&test->agent, &test->platform);
+    test->files = (rc3ds_file_system){
+        .context = &test->fake,
+        .write_begin = fake_file_write_begin,
+        .write_abort = fake_file_write_abort,
+    };
+    rc3ds_agent_init(&test->agent, &test->platform, &test->files);
     rc3ds_server_config config = {
         .routes = test->agent.routes,
         .route_count = RC3DS_AGENT_ROUTE_COUNT,
@@ -387,6 +407,19 @@ static void refuses_to_launch_during_an_install(void)
     CHECK(test.fake.launched == 0);
 }
 
+static void serves_files_and_abandons_a_file_write_on_close(void)
+{
+    fixture test;
+    rc3ds_file_write_begin_request request = {.path = {(const uint8_t *)"/f", 2}, .size = 4};
+    start(&test);
+
+    response reply = call(&test, &RC3DS_FILE_WRITE_BEGIN_REQUEST_LAYOUT, &request);
+    rc3ds_agent_connection_closed(&test.agent);
+
+    CHECK(is_empty_reply(&reply, RC3DS_TYPE_FILE_WRITE_BEGIN));
+    CHECK(test.fake.file_writes_begun == 1 && test.fake.file_writes_abandoned == 1);
+}
+
 int main(void)
 {
     RUN(reports_the_device_state);
@@ -400,5 +433,6 @@ int main(void)
     RUN(a_dropped_connection_abandons_the_install);
     RUN(launches_and_deletes_titles);
     RUN(refuses_to_launch_during_an_install);
+    RUN(serves_files_and_abandons_a_file_write_on_close);
     return check_failures == 0 ? 0 : 1;
 }

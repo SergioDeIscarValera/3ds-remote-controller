@@ -149,15 +149,15 @@ static uint32_t name_length(const rc3ds_entry_info *entry)
 /* Returns true when the listing reached its end, false when the buffer filled up first. */
 static bool collect_entries(rc3ds_file_service *service, uint32_t start, size_t *used)
 {
-    const rc3ds_file_system *files = service->files;
+    const rc3ds_directory_reader *directories = &service->files->directories;
     const size_t capacity = sizeof service->buffer - LISTING_HEADER_SIZE;
     rc3ds_entry_info entry;
 
     for (uint32_t skipped = 0; skipped < start; skipped++) {
-        if (!files->list_next(files->context, &entry))
+        if (!directories->next(directories->context, &entry))
             return true;
     }
-    while (files->list_next(files->context, &entry)) {
+    while (directories->next(directories->context, &entry)) {
         rc3ds_directory_entry record = {
             .kind = entry.kind,
             .size = entry.size,
@@ -182,13 +182,14 @@ static void handle_list(void *context, const rc3ds_request *request)
     if (!rc3ds_request_decode(request, &RC3DS_DIRECTORY_LIST_REQUEST_LAYOUT, &list) ||
         !require_path(request, list.path, path))
         return;
-    rc3ds_platform_result result = service->files->list_open(service->files->context, path);
+    const rc3ds_directory_reader *directories = &service->files->directories;
+    rc3ds_platform_result result = directories->open(directories->context, path);
     if (result != RC3DS_PLATFORM_OK) {
         rc3ds_request_fail_platform(request, result, "could not open the directory");
         return;
     }
     bool complete = collect_entries(service, list.start, &used);
-    service->files->list_close(service->files->context);
+    directories->close(directories->context);
 
     rc3ds_directory_list_response response = {
         .complete = complete,
