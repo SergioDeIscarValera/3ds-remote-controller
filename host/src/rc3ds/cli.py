@@ -14,7 +14,7 @@ from rc3ds import bootstrap, cia, crash, discovery, screens, symbols, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
-from rc3ds.input import MAX_STEPS, InputSyntaxError, parse_step
+from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
 from rc3ds.probe import InputStalledError, Probe, Screen
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
@@ -209,10 +209,6 @@ async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
     print(crash.describe(report, found))
 
 
-def _count(number: int, thing: str) -> str:
-    return f"{number} {thing}" if number == 1 else f"{number} {thing}s"
-
-
 def _input_step(text: str) -> InputStep:
     try:
         return parse_step(text)
@@ -228,7 +224,7 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     probe = Probe(connection)
     started = time.monotonic()
     await probe.play_input(steps)
-    played = f"{_count(len(steps), 'step')}, {_count(sum(step.frames for step in steps), 'frame')}"
+    played = describe_steps(steps)
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
         return

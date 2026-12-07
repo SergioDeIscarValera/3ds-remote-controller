@@ -1,6 +1,6 @@
 import pytest
 
-from rc3ds.input import KEY_TOUCH, InputSyntaxError, parse_step, parse_steps
+from rc3ds.input import KEY_TOUCH, InputSyntaxError, describe_steps, parse_step, parse_steps
 from rc3ds.protocol.messages import InputStep
 
 A, B, START, UP = 1, 2, 8, 64
@@ -51,3 +51,8 @@ def test_at_most_512_steps_play_at_once() -> None:
     assert len(parse_steps(["a"] * 512)) == 512
     with pytest.raises(InputSyntaxError, match="at most 512 steps, not 513"):
         parse_steps(["a"] * 513)
+
+
+def test_steps_and_frames_are_counted_in_the_singular_and_the_plural() -> None:
+    assert describe_steps(parse_steps(["a"])) == "1 step, 1 frame"
+    assert describe_steps(parse_steps(["a:3", "wait"])) == "2 steps, 4 frames"

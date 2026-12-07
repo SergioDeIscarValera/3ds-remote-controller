@@ -8,7 +8,7 @@ from the next step are released, so pressing one twice needs a wait between.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from rc3ds.protocol.messages import InputStep
 
@@ -38,6 +38,15 @@ MAX_STEPS = 512
 
 class InputSyntaxError(ValueError):
     """A step that cannot be read."""
+
+
+def describe_steps(steps: Sequence[InputStep]) -> str:
+    """How many steps and frames, such as "1 step, 3 frames"."""
+    return f"{_count(len(steps), 'step')}, {_count(sum(step.frames for step in steps), 'frame')}"
+
+
+def _count(number: int, thing: str) -> str:
+    return f"{number} {thing}" if number == 1 else f"{number} {thing}s"
 
 
 def parse_steps(texts: Iterable[str]) -> list[InputStep]:
