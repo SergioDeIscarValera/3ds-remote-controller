@@ -136,7 +136,7 @@ static void handle_input_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status);
 }
 
-_Static_assert(RC3DS_METRICS_FRAMES * 12u <= RC3DS_LOG_CAPACITY,
+_Static_assert(RC3DS_METRICS_FRAMES * 13u <= RC3DS_LOG_CAPACITY,
                "every kept frame fits in one reply");
 
 static void handle_metrics_read(void *context, const rc3ds_request *request)

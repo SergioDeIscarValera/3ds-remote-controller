@@ -30,9 +30,9 @@ def test_nothing_has_no_spread() -> None:
 
 def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
     frames = [
-        FrameSample(REFRESH_US, 100, 0),
-        FrameSample(LATE_US, 100, 0),
-        FrameSample(LATE_US + 1, 9, 0),
+        FrameSample(REFRESH_US, 100, 0, 0),
+        FrameSample(LATE_US, 100, 0, 0),
+        FrameSample(LATE_US + 1, 9, 0, 0),
     ]
 
     summary = summarize(40, frames)
@@ -44,7 +44,7 @@ def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
 
 
 def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
-    frames = [FrameSample(length, 0, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
+    frames = [FrameSample(length, 0, 0, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
 
     summary = summarize(100, frames)
 
@@ -52,7 +52,7 @@ def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
 
 
 def test_the_description_names_counts_percentiles_and_the_longest_frames() -> None:
-    frames = [FrameSample(16_713, 230, 0), FrameSample(23_080, 6_550, 13_580)]
+    frames = [FrameSample(16_713, 230, 0, 0), FrameSample(23_080, 6_550, 13_580, 0)]
 
     lines = describe(summarize(7, frames)).splitlines()
 
@@ -71,7 +71,7 @@ def test_the_description_names_counts_percentiles_and_the_longest_frames() -> No
 
 
 def test_one_frame_is_said_in_the_singular() -> None:
-    assert describe(summarize(0, [FrameSample(1000, 10, 0)])).startswith("1 frame over")
+    assert describe(summarize(0, [FrameSample(1000, 10, 0, 0)])).startswith("1 frame over")
 
 
 def test_memory_reads_in_kibibytes_and_mebibytes() -> None:
@@ -104,9 +104,9 @@ MEMORY = MemoryStatusResponse(
 SUMMARY = summarize(
     0,
     [
-        FrameSample(16_713, 300, 7_000),
-        FrameSample(23_000, 6_500, 13_600),
-        FrameSample(16_700, 200, 0),
+        FrameSample(16_713, 300, 7_000, 0),
+        FrameSample(23_000, 6_500, 13_600, 0),
+        FrameSample(16_700, 200, 0, 0),
     ],
 )
 
@@ -180,7 +180,7 @@ def test_each_budget_is_reported_with_what_was_measured() -> None:
 
 
 def test_a_time_just_over_its_budget_does_not_read_as_equal() -> None:
-    summary = summarize(0, [FrameSample(16_801, 0, 0)])
+    summary = summarize(0, [FrameSample(16_801, 0, 0, 0)])
 
     report, failed = describe_budgets([parse_budget("frame.max<=16.8ms")], summary, MEMORY)
 

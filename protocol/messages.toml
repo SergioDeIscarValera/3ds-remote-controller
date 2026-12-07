@@ -72,11 +72,14 @@ fields = [
     { name = "frames", type = "u16" },
 ]
 
+# held is 1 when the game was held for stepping during the frame, whose
+# times then say nothing about the game.
 [records.frame_sample]
 fields = [
     { name = "frame_us", type = "u32" },
     { name = "cpu_us", type = "u32" },
     { name = "gpu_us", type = "u32" },
+    { name = "held", type = "u8" },
 ]
 
 # How the game holds a value it lets the host read.
@@ -96,6 +99,14 @@ fields = [
     { name = "number", type = "u32" },
     { name = "text", type = "text" },
 ]
+
+# status: changes nothing. run: the game runs freely. pause: it holds at the
+# start of its next frame. step: it runs frames frames, then holds.
+[enums.frame_action]
+status = 0
+run = 1
+pause = 2
+step = 3
 
 [operations.error]
 type = 0
@@ -412,4 +423,19 @@ request = []
 response = [
     { name = "frame", type = "u32" },
     { name = "values", type = "rest", record = "state_value" },
+]
+
+# frame: the frames that ended before the current one started. held: the game
+# waits at the start of that frame. to_run: the frames it may still start
+# before it holds, 0xFFFFFFFF while it runs freely.
+[operations.frame_control]
+type = 138
+request = [
+    { name = "action", type = "u8", enum = "frame_action" },
+    { name = "frames", type = "u32" },
+]
+response = [
+    { name = "held", type = "u8" },
+    { name = "frame", type = "u32" },
+    { name = "to_run", type = "u32" },
 ]
