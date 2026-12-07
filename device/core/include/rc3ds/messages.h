@@ -34,6 +34,7 @@ enum {
     RC3DS_TYPE_INPUT_PLAY = 132,
     RC3DS_TYPE_INPUT_STATUS = 133,
     RC3DS_TYPE_CRASH_REPORT = 134,
+    RC3DS_TYPE_METRICS_READ = 135,
 };
 
 enum {
@@ -93,6 +94,11 @@ typedef struct {
     int32_t circle_y;
     uint16_t frames;
 } rc3ds_input_step;
+
+typedef struct {
+    uint32_t frame_us;
+    uint32_t cpu_us;
+} rc3ds_frame_sample;
 
 typedef struct {
     uint16_t code;
@@ -274,8 +280,19 @@ typedef struct {
     rc3ds_span stack;
 } rc3ds_crash_report_response;
 
+typedef struct {
+    uint32_t cursor;
+} rc3ds_metrics_read_request;
+
+typedef struct {
+    uint32_t start;
+    uint32_t next;
+    rc3ds_span frames;
+} rc3ds_metrics_read_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
+extern const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
@@ -327,8 +344,10 @@ extern const rc3ds_layout RC3DS_INPUT_STATUS_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STATUS_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_CRASH_REPORT_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_CRASH_REPORT_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_METRICS_READ_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_METRICS_READ_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 53
+#define RC3DS_LAYOUT_COUNT 56
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

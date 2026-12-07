@@ -72,6 +72,12 @@ fields = [
     { name = "frames", type = "u16" },
 ]
 
+[records.frame_sample]
+fields = [
+    { name = "frame_us", type = "u32" },
+    { name = "cpu_us", type = "u32" },
+]
+
 [operations.error]
 type = 0
 response = [
@@ -346,4 +352,21 @@ response = [
     { name = "cpsr", type = "u32" },
     { name = "message", type = "text" },
     { name = "stack", type = "rest" },
+]
+
+# The game's frames from cursor on, oldest first, as many as the probe keeps:
+# the last 1024. frame_us is the time between two calls to aptMainLoop; cpu_us
+# is that time less what the game's main thread spent waiting for the GPU, the
+# display or the system. A frame is numbered by how many came before it; start
+# is later than cursor when older frames were overwritten, and is the oldest
+# kept frame when cursor lies beyond the last.
+[operations.metrics_read]
+type = 135
+request = [
+    { name = "cursor", type = "u32" },
+]
+response = [
+    { name = "start", type = "u32" },
+    { name = "next", type = "u32" },
+    { name = "frames", type = "rest", record = "frame_sample" },
 ]

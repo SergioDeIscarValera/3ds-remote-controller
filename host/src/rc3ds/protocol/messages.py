@@ -85,6 +85,17 @@ class InputStep(Record):
 
 
 @dataclass(frozen=True, slots=True)
+class FrameSample(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("frame_us", FieldType.U32),
+        Field("cpu_us", FieldType.U32),
+    )
+
+    frame_us: int
+    cpu_us: int
+
+
+@dataclass(frozen=True, slots=True)
 class ErrorResponse(Message):
     TYPE: ClassVar[int] = 0
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -592,3 +603,25 @@ class CrashReportResponse(Message):
     cpsr: int
     message: str
     stack: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class MetricsReadRequest(Message):
+    TYPE: ClassVar[int] = 135
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("cursor", FieldType.U32),)
+
+    cursor: int
+
+
+@dataclass(frozen=True, slots=True)
+class MetricsReadResponse(Message):
+    TYPE: ClassVar[int] = 135
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("start", FieldType.U32),
+        Field("next", FieldType.U32),
+        Field("frames", FieldType.REST, record=FrameSample),
+    )
+
+    start: int
+    next: int
+    frames: tuple[FrameSample, ...]
