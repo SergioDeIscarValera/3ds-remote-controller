@@ -120,6 +120,7 @@ async def _launch(connection: Connection, arguments: argparse.Namespace) -> None
     await Agent(connection).launch(arguments.title)
     print(f"launched {arguments.title:016X}", flush=True)
     if arguments.wait:
+        await connection.close()
         await _wait_for(connection.peer_address, Role.PROBE, started, arguments.title)
 
 
@@ -131,6 +132,7 @@ async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
     await Probe(connection).stop()
     print(f"stopped {hello.title_id:016X}", flush=True)
     if arguments.wait:
+        await connection.close()
         await _wait_for(connection.peer_address, Role.AGENT, started)
 
 
