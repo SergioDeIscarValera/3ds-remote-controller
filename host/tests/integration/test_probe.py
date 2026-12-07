@@ -1,4 +1,7 @@
+import asyncio
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -102,3 +105,45 @@ def test_launch_can_wait_for_the_games_probe(
 
     assert waited == [("127.0.0.1", Role.PROBE, GAME)]
     assert "probe build 3 answered after" in capsys.readouterr().out
+
+
+async def test_the_log_reads_from_a_cursor(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        first = await probe.read_log()
+        await asyncio.sleep(0.35)
+        later = await probe.read_log(first.next)
+
+    assert first.start == 0
+    assert first.text.startswith(b"probe simulator ready\n")
+    assert later.start == first.next
+    assert later.next == first.next + len(later.text)
+    assert b"tick " in later.text
+
+
+def test_logs_prints_the_output_so_far(probe_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(probe_port, "logs") == 0
+
+    assert capsys.readouterr().out.startswith("probe simulator ready\n")
+
+
+def test_logs_follow_prints_until_the_game_ends(
+    probe_port: int, probe_process: subprocess.Popen[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_codes: list[int] = []
+    following = threading.Thread(target=lambda: exit_codes.append(run(probe_port, "logs", "-f")))
+    following.start()
+    time.sleep(0.6)
+    probe_process.terminate()
+    following.join(timeout=10)
+
+    captured = capsys.readouterr()
+    assert exit_codes == [0]
+    assert "tick 3\n" in captured.out
+    assert "the game ended" in captured.err
+
+
+def test_logs_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(simulator_port, "logs") == 1
+
+    assert "not a game that links the probe" in capsys.readouterr().err
