@@ -42,6 +42,16 @@ class ScreenshotEncoding(IntEnum):
     LZ4_DELTA = 1
 
 
+class CrashKind(IntEnum):
+    NONE = 0
+    PREFETCH_ABORT = 1
+    DATA_ABORT = 2
+    UNDEFINED_INSTRUCTION = 3
+    VFP = 4
+    ASSERTION = 5
+    ABORT = 6
+
+
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -524,3 +534,61 @@ class InputStatusResponse(Message):
 
     remaining_frames: int
     scans: int
+
+
+@dataclass(frozen=True, slots=True)
+class CrashReportRequest(Message):
+    TYPE: ClassVar[int] = 134
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CrashReportResponse(Message):
+    TYPE: ClassVar[int] = 134
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("kind", FieldType.U8, CrashKind),
+        Field("fault_address", FieldType.U32),
+        Field("status", FieldType.U32),
+        Field("r0", FieldType.U32),
+        Field("r1", FieldType.U32),
+        Field("r2", FieldType.U32),
+        Field("r3", FieldType.U32),
+        Field("r4", FieldType.U32),
+        Field("r5", FieldType.U32),
+        Field("r6", FieldType.U32),
+        Field("r7", FieldType.U32),
+        Field("r8", FieldType.U32),
+        Field("r9", FieldType.U32),
+        Field("r10", FieldType.U32),
+        Field("r11", FieldType.U32),
+        Field("r12", FieldType.U32),
+        Field("sp", FieldType.U32),
+        Field("lr", FieldType.U32),
+        Field("pc", FieldType.U32),
+        Field("cpsr", FieldType.U32),
+        Field("message", FieldType.TEXT),
+        Field("stack", FieldType.REST),
+    )
+
+    kind: CrashKind
+    fault_address: int
+    status: int
+    r0: int
+    r1: int
+    r2: int
+    r3: int
+    r4: int
+    r5: int
+    r6: int
+    r7: int
+    r8: int
+    r9: int
+    r10: int
+    r11: int
+    r12: int
+    sp: int
+    lr: int
+    pc: int
+    cpsr: int
+    message: str
+    stack: bytes

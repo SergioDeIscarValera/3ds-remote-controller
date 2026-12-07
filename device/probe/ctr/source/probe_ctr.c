@@ -10,6 +10,9 @@
    to the real one. A game that reads the C-stick or HID shared memory directly
    sees only the real input there.
 
+   __assert_func and abort, in crash_ctr.c, record the failure for the host before
+   the game leaves, as CPU exceptions are.
+
    Each call to aptMainLoop also hands over the frame on screen when a screenshot
    is waiting for it, since no frame is being drawn there.
 
@@ -20,6 +23,7 @@
 #include "rc3ds/endpoint.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
+#include "crash_ctr.h"
 #include "input_ctr.h"
 #include "screens_ctr.h"
 
@@ -224,14 +228,22 @@ static void shut_down(void)
     stop_sockets();
 }
 
+/* A crashed game leaves at once when nobody can read its report. */
+static bool leave_after_crash(void)
+{
+    return !probe.running || rc3ds_probe_stop_requested(&probe.probe);
+}
+
 static void start(void)
 {
     probe.started = true;
+    ctr_crash_watch(leave_after_crash);
     return_to_the_agent_on_exit();
     rc3ds_probe_config config = {
         .log = &output.log,
         .screens = {ctr_screens_capture, NULL},
         .input = ctr_input(),
+        .crash = ctr_crash(),
     };
     ctr_screens_init();
     rc3ds_probe_init(&probe.probe, &config);

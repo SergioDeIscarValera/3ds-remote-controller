@@ -9,7 +9,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
-from rc3ds import bootstrap, cia, discovery, screens, target
+from rc3ds import bootstrap, cia, crash, discovery, screens, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
@@ -199,6 +199,15 @@ async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> 
     await _save_screenshot(Probe(connection), arguments.file, arguments.screen)
 
 
+async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    report = await Probe(connection).crash_report()
+    if report is None:
+        print("the game has not crashed")
+        return
+    print(crash.describe(report))
+
+
 def _count(number: int, thing: str) -> str:
     return f"{number} {thing}" if number == 1 else f"{number} {thing}s"
 
@@ -376,6 +385,15 @@ def _parser() -> argparse.ArgumentParser:
         "--screenshot", type=Path, metavar="FILE", help="save both screens once the steps played"
     )
     play.set_defaults(run=_input)
+
+    commands.add_parser(
+        "crash",
+        help="show how the running game crashed, if it did",
+        description=(
+            "A game that crashes waits 30 s for this before it returns to the agent; "
+            "rc3ds stop ends the wait sooner."
+        ),
+    ).set_defaults(run=_crash)
 
     stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
     stop.add_argument(

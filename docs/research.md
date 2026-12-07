@@ -124,6 +124,17 @@ An earlier run stopped at cycle 16: the host script used a 5 s socket timeout an
 
 With `threadOnException` registered on the main thread, a write to address 0, a jump to an unmapped address and an undefined instruction each reached the handler with the exception type, fault address and full register set. The handler left with `longjmp` into the main loop and the process went on serving requests. `arm-none-eabi-addr2line` mapped each reported `pc` to the faulting source line.
 
+The probe demo, build 180, crashed on request: SELECT wrote to address 0, Y failed an `assert`.
+
+| Crash | Result |
+|---|---|
+| Write to address 0 | `rc3ds crash` 0.4 s after the input: data abort, fault address 0, status `0x805` (a write); `pc` mapped to the store, `main.c:15`, and `lr` to its caller in `main` |
+| The same, with nobody reading | the agent answered again 34.1 s after the crash: the 30 s wait, then the usual return |
+| Failed `assert` | the message with file, line and function; `pc` on the `bl` to `__assert_func`, which `addr2line` maps to `main.c:17` |
+| `rc3ds stop` after a crash | the agent answered after 2.9 s |
+
+The exception handler leaves with `exit`, so the game's `atexit` functions run, the probe's among them, and `aptExit` jumps to the agent. A crash inside a function that holds a lock the exit path needs, such as `malloc`'s, would stop that return; the console then needs a button press as before.
+
 ### Frame capture
 
 A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.

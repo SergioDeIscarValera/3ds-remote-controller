@@ -13,12 +13,19 @@
 #define NAME "simulator"
 #define TICK_MS 100
 #define SCAN_MS 10
+#define KEY_SELECT (1u << 2)
+#define KEY_Y (1u << 11)
+#define CODE_ADDRESS 0x00100000u
+#define STACK_ADDRESS 0x0FFFFF00u
+#define STACK_WORDS 16u
 
 /* A game that links the probe. Its output is "probe simulator ready" and then
    "tick N" every 100 ms. It reads input every 10 ms, with no real input, and
    writes "scan N keys K touch X,Y circle X,Y" whenever what it reads changes.
-   Its screens show the test pattern, and it records "stop" in events.log and
-   exits when stopped. */
+   SELECT makes it crash as a data abort at address 0 and Y as a failed
+   assertion; a crashed simulator stops ticking and reading input but keeps
+   serving. Its screens show the test pattern, and it records "stop" in
+   events.log and exits when stopped. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
     .build = 0,
@@ -66,10 +73,43 @@ static void scan_input(rc3ds_input *input, rc3ds_log *log)
     say(log, line);
 }
 
+/* Registers and a stack as a real crash in the code at CODE_ADDRESS would leave
+   them: every fourth stack word is a return address into that code. */
+static void crash(rc3ds_crash *crash, uint8_t kind, const char *message)
+{
+    rc3ds_registers registers = {
+        .sp = STACK_ADDRESS,
+        .lr = CODE_ADDRESS + 0x1A4,
+        .pc = CODE_ADDRESS + 0x2C8,
+        .cpsr = 0x60000010u,
+    };
+    for (uint32_t index = 0; index < 13; index++)
+        registers.r[index] = index * 0x11111111u;
+    uint8_t stack[STACK_WORDS * 4];
+    for (uint32_t word = 0; word < STACK_WORDS; word++) {
+        uint32_t value = word % 4 == 3 ? CODE_ADDRESS + 0x100 * word : word;
+        for (uint32_t byte = 0; byte < 4; byte++)
+            stack[word * 4 + byte] = (uint8_t)(value >> (8 * byte));
+    }
+    rc3ds_crash_record(crash, kind, 0, kind == RC3DS_CRASH_KIND_DATA_ABORT ? 0x805 : 0,
+                       &registers, message, stack, sizeof stack);
+}
+
+static void crash_on_request(const rc3ds_input *input, rc3ds_crash *crashes)
+{
+    uint32_t pressed = rc3ds_input_down(input);
+    if (pressed & KEY_SELECT)
+        crash(crashes, RC3DS_CRASH_KIND_DATA_ABORT, NULL);
+    else if (pressed & KEY_Y)
+        crash(crashes, RC3DS_CRASH_KIND_ASSERTION,
+              "assertion \"tick < 3\" failed: file \"probe_main.c\", line 1");
+}
+
 int main(int argc, char **argv)
 {
     static rc3ds_log log;
     static rc3ds_input input;
+    static rc3ds_crash crashes;
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     uint16_t port;
@@ -79,10 +119,12 @@ int main(int argc, char **argv)
 
     rc3ds_log_init(&log);
     rc3ds_input_init(&input, (rc3ds_lock){NULL, NULL, NULL});
+    rc3ds_crash_init(&crashes);
     rc3ds_probe_config probe_config = {
         .log = &log,
         .screens = {test_screens_capture, NULL},
         .input = &input,
+        .crash = &crashes,
     };
     rc3ds_probe_init(&probe, &probe_config);
     rc3ds_endpoint_config config = {
@@ -105,8 +147,11 @@ int main(int argc, char **argv)
     uint64_t next_scan = now_ms() + SCAN_MS;
     for (unsigned tick = 1; !rc3ds_probe_stop_requested(&probe);) {
         rc3ds_endpoint_step(&endpoint, SCAN_MS);
+        if (rc3ds_crash_happened(&crashes))
+            continue;
         if (now_ms() >= next_scan) {
             scan_input(&input, &log);
+            crash_on_request(&input, &crashes);
             next_scan += SCAN_MS;
         }
         if (now_ms() >= next_tick) {

@@ -49,6 +49,15 @@ fields = [
     { name = "name", type = "text" },
 ]
 
+[enums.crash_kind]
+none = 0
+prefetch_abort = 1
+data_abort = 2
+undefined_instruction = 3
+vfp = 4
+assertion = 5
+abort = 6
+
 # One step of input the game sees on top of the real one, for frames calls to
 # hidScanInput. keys are libctru's KEY_* bits. KEY_TOUCH touches the bottom
 # screen at touch_x, touch_y. A circle pad position other than 0, 0 replaces
@@ -304,4 +313,37 @@ request = []
 response = [
     { name = "remaining_frames", type = "u32" },
     { name = "scans", type = "u32" },
+]
+
+# How the game crashed, once it has. The game then waits for probe_stop, or
+# 30 s, before it returns to the agent. For a CPU exception fault_address and
+# status are the fault address and status registers and the registers are the
+# faulting thread's; for an assertion or an abort pc is the caller and message
+# says what failed. stack is up to 1 KiB from sp.
+[operations.crash_report]
+type = 134
+request = []
+response = [
+    { name = "kind", type = "u8", enum = "crash_kind" },
+    { name = "fault_address", type = "u32" },
+    { name = "status", type = "u32" },
+    { name = "r0", type = "u32" },
+    { name = "r1", type = "u32" },
+    { name = "r2", type = "u32" },
+    { name = "r3", type = "u32" },
+    { name = "r4", type = "u32" },
+    { name = "r5", type = "u32" },
+    { name = "r6", type = "u32" },
+    { name = "r7", type = "u32" },
+    { name = "r8", type = "u32" },
+    { name = "r9", type = "u32" },
+    { name = "r10", type = "u32" },
+    { name = "r11", type = "u32" },
+    { name = "r12", type = "u32" },
+    { name = "sp", type = "u32" },
+    { name = "lr", type = "u32" },
+    { name = "pc", type = "u32" },
+    { name = "cpsr", type = "u32" },
+    { name = "message", type = "text" },
+    { name = "stack", type = "rest" },
 ]

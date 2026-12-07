@@ -10,6 +10,9 @@ from rc3ds.connection import Connection
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import MAX_PAYLOAD
 from rc3ds.protocol.messages import (
+    CrashKind,
+    CrashReportRequest,
+    CrashReportResponse,
     HelloResponse,
     InputPlayRequest,
     InputPlayResponse,
@@ -93,6 +96,15 @@ class Probe:
             status = await self.input_status()
             if status.scans != scans:
                 scans, progressed = status.scans, time.monotonic()
+
+    async def crash_report(self) -> CrashReportResponse | None:
+        """The game's first crash, or None while it has not crashed.
+
+        A crashed game waits for the host to read this, then leaves after a
+        stop or 30 s.
+        """
+        report = await self._connection.request(CrashReportRequest(), CrashReportResponse)
+        return None if report.kind is CrashKind.NONE else report
 
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA

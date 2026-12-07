@@ -33,6 +33,7 @@ enum {
     RC3DS_TYPE_SCREENSHOT_READ = 131,
     RC3DS_TYPE_INPUT_PLAY = 132,
     RC3DS_TYPE_INPUT_STATUS = 133,
+    RC3DS_TYPE_CRASH_REPORT = 134,
 };
 
 enum {
@@ -66,6 +67,16 @@ enum {
 enum {
     RC3DS_SCREENSHOT_ENCODING_RAW = 0,
     RC3DS_SCREENSHOT_ENCODING_LZ4_DELTA = 1,
+};
+
+enum {
+    RC3DS_CRASH_KIND_NONE = 0,
+    RC3DS_CRASH_KIND_PREFETCH_ABORT = 1,
+    RC3DS_CRASH_KIND_DATA_ABORT = 2,
+    RC3DS_CRASH_KIND_UNDEFINED_INSTRUCTION = 3,
+    RC3DS_CRASH_KIND_VFP = 4,
+    RC3DS_CRASH_KIND_ASSERTION = 5,
+    RC3DS_CRASH_KIND_ABORT = 6,
 };
 
 typedef struct {
@@ -238,6 +249,31 @@ typedef struct {
     uint32_t scans;
 } rc3ds_input_status_response;
 
+typedef struct {
+    uint8_t kind;
+    uint32_t fault_address;
+    uint32_t status;
+    uint32_t r0;
+    uint32_t r1;
+    uint32_t r2;
+    uint32_t r3;
+    uint32_t r4;
+    uint32_t r5;
+    uint32_t r6;
+    uint32_t r7;
+    uint32_t r8;
+    uint32_t r9;
+    uint32_t r10;
+    uint32_t r11;
+    uint32_t r12;
+    uint32_t sp;
+    uint32_t lr;
+    uint32_t pc;
+    uint32_t cpsr;
+    rc3ds_span message;
+    rc3ds_span stack;
+} rc3ds_crash_report_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
@@ -289,8 +325,10 @@ extern const rc3ds_layout RC3DS_INPUT_PLAY_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_PLAY_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STATUS_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STATUS_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_CRASH_REPORT_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_CRASH_REPORT_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 51
+#define RC3DS_LAYOUT_COUNT 53
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif
