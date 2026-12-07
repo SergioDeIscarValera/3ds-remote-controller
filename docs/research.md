@@ -207,6 +207,17 @@ The `spike/metrics` branch measured each frame from the wrapped `aptMainLoop`. C
 - **Probe cost.** The probe's wrappers cost 50 µs a frame in `gpusprites` and 89 µs in the demo. Of that, the perf log query took 37 and 78 µs.
 - **Memory.** `mallinfo` reported 577 KiB of heap in use in the demo and 581 KiB in `gpusprites`. `linearSpaceFree` was 31.9 MB and 30.6 MB. `vramSpaceFree` was 0 in the demo, which allocates no VRAM, and 5.7 MB in `gpusprites`. `osGetMemRegionUsed(MEMREGION_APPLICATION)` read 64 MiB in both.
 
+`rc3ds metrics` against the probe's own timing, build 200, each figure from the frames of 3 or 4 s:
+
+| Scene | Frame p50 / p99 / max | CPU p50 / p99 | Late frames |
+|---|---|---|---|
+| Probe demo | 16.71 / 16.73 / 16.74 ms | 0.23 / 0.48 ms | 0 of 249 |
+| Probe demo, X: 5 ms of busy work per frame | 16.71 / 16.74 / 16.74 ms | 5.22 / 5.45 ms | 0 of 189 |
+| `gpusprites`, 384 sprites, with its console lines | 16.71 / 16.91 / 17.20 ms | 4.41 / 4.85 ms | 0 of 189 |
+| `gpusprites`, 768 sprites, with its console lines | 17.19 / 22.91 / 23.08 ms | 6.18 / 6.66 ms | 12 of 181 |
+
+At 768 sprites the longest frames came every 19 frames: #865, #884, #903 and #922.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.

@@ -12,7 +12,8 @@ LIBS    := $(RC3DS_PROBE_LIBRARY) $(LIBS)
 LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleInit \
            -Wl,--wrap=hidScanInput,--wrap=hidKeysHeld,--wrap=hidKeysDown,--wrap=hidKeysUp \
            -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \
-           -Wl,--wrap=hidSetRepeatParameters,--wrap=__assert_func,--wrap=abort
+           -Wl,--wrap=hidSetRepeatParameters,--wrap=__assert_func,--wrap=abort \
+           -Wl,--wrap=gspWaitForEvent,--wrap=gspWaitForAnyEvent,--wrap=gxCmdQueueWait
 
 # The library's own Makefile decides whether it is out of date; its recipe here also
 # keeps devkitPro's generic %.a rule away from it.

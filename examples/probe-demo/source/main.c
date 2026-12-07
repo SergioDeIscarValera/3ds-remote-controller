@@ -6,6 +6,19 @@
 #include <stdio.h>
 
 #define FRAMES_PER_SECOND 60
+#define BUSY_TICKS (SYSCLOCK_ARM11 / 200)
+
+/* Spends 5 ms of CPU each frame while on, so the probe's metrics have a load to show. */
+static void spend_cpu(bool *busy)
+{
+    if (hidKeysDown() & KEY_X)
+        *busy = !*busy;
+    if (!*busy)
+        return;
+    u64 until = svcGetSystemTick() + BUSY_TICKS;
+    while (svcGetSystemTick() < until)
+        ;
+}
 
 /* Crashes the way games do, so the probe has something to report. */
 static void crash_on_request(u32 frame)
@@ -36,15 +49,17 @@ static void report_input(u32 frame)
 int main(void)
 {
     u32 frame = 0;
+    bool busy = false;
 
     gfxInitDefault();
     consoleInit(GFX_TOP, NULL);
-    printf("rc3ds probe demo\n\nSTART exits, SELECT crashes, Y fails an assert\n\n");
+    printf("rc3ds probe demo\n\nSTART exits, SELECT crashes, Y fails an assert,\nX adds 5 ms of CPU work per frame\n\n");
 
     while (aptMainLoop()) {
         hidScanInput();
         report_input(frame);
         crash_on_request(frame);
+        spend_cpu(&busy);
         if (hidKeysDown() & KEY_START)
             break;
         if (++frame % FRAMES_PER_SECOND == 0)

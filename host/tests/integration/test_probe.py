@@ -19,6 +19,7 @@ from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportResponse,
     InputStatusResponse,
+    MetricsReadResponse,
     Role,
     ScreenshotEncoding,
 )
@@ -438,3 +439,86 @@ def test_crash_with_an_unreadable_elf_fails_before_asking(
     assert run(probe_port, "crash", "--elf", str(tmp_path / "missing.elf")) == 1
 
     assert "cannot read" in capsys.readouterr().err
+
+
+async def test_the_game_times_its_frames_from_a_cursor(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await asyncio.sleep(0.2)
+        first = await probe.read_metrics()
+        await asyncio.sleep(0.1)
+        later = await probe.read_metrics(first.next)
+
+    assert first.start == 0
+    assert len(first.frames) == first.next >= 5
+    assert later.start == first.next
+    assert later.next == later.start + len(later.frames)
+    frame_times = sorted(frame.frame_us for frame in first.frames)
+    assert 5_000 <= frame_times[len(frame_times) // 2] <= 50_000
+    assert all(frame.cpu_us <= frame.frame_us for frame in first.frames)
+
+
+async def test_busy_work_shows_as_cpu_time(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["x"]))
+        await probe.wait_for_input()
+        cursor = (await probe.read_metrics(0xFFFFFFFF)).next
+        await asyncio.sleep(0.2)
+        busy = await probe.read_metrics(cursor)
+
+    assert len(busy.frames) >= 5
+    assert sorted(frame.cpu_us for frame in busy.frames)[len(busy.frames) // 2] >= 3_000
+
+
+def test_metrics_summarises_the_frames_kept(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    time.sleep(0.2)
+
+    assert run(probe_port, "metrics") == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"\d+ frames over \d+\.\d\d s, \d+ late \(.*\)", lines[0])
+    assert lines[3].startswith("frame ")
+    assert lines[4].startswith("cpu ")
+    assert lines[6] == "longest frames:"
+
+
+def test_metrics_can_time_the_seconds_to_come(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "metrics", "--seconds", "0.3") == 0
+
+    frames = int(capsys.readouterr().out.split()[0])
+    assert 10 <= frames <= 60
+
+
+@pytest.mark.parametrize("seconds", ["0", "-1", "16", "soon"])
+def test_metrics_refuses_seconds_out_of_reach(
+    seconds: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["metrics", "--seconds", seconds])
+
+    assert exit_.value.code == 2
+    assert "--seconds" in capsys.readouterr().err
+
+
+def test_metrics_says_when_no_frame_was_timed(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
+        return MetricsReadResponse(start=0, next=0, frames=())
+
+    monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
+
+    assert run(probe_port, "metrics") == 0
+
+    assert capsys.readouterr().out.startswith("no frames timed yet")
+
+
+def test_metrics_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(simulator_port, "metrics") == 1
+
+    assert "not a game that links the probe" in capsys.readouterr().err

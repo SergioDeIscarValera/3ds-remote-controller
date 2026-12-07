@@ -13,6 +13,9 @@
    __assert_func and abort, in crash_ctr.c, record the failure for the host before
    the game leaves, as CPU exceptions are.
 
+   gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
+   the main thread's waits, so each frame's CPU time leaves them out.
+
    Each call to aptMainLoop also hands over the frame on screen when a screenshot
    is waiting for it, since no frame is being drawn there.
 
@@ -25,6 +28,7 @@
 #include "rc3ds/probe.h"
 #include "crash_ctr.h"
 #include "input_ctr.h"
+#include "metrics_ctr.h"
 #include "screens_ctr.h"
 
 #include <3ds.h>
@@ -244,6 +248,7 @@ static void start(void)
         .screens = {ctr_screens_capture, NULL},
         .input = ctr_input(),
         .crash = ctr_crash(),
+        .metrics = ctr_metrics(),
     };
     ctr_screens_init();
     rc3ds_probe_init(&probe.probe, &config);
@@ -267,11 +272,14 @@ static void start(void)
 
 bool __wrap_aptMainLoop(void)
 {
+    ctr_metrics_frame();
     capture_output();
     if (!probe.started)
         start();
     ctr_screens_between_frames();
+    ctr_metrics_wait_begin();
     bool keep_running = __real_aptMainLoop();
+    ctr_metrics_wait_end();
     return keep_running && !(probe.running && rc3ds_probe_stop_requested(&probe.probe));
 }
 

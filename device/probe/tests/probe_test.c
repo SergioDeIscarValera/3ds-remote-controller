@@ -6,7 +6,7 @@
 
 #include <string.h>
 
-enum { SINK_CAPACITY = 1024, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10 };
+enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10, SAMPLE_SIZE = 8 };
 
 typedef struct {
     uint8_t bytes[SINK_CAPACITY];
@@ -24,6 +24,7 @@ typedef struct {
     fake_screens screens;
     rc3ds_input input;
     rc3ds_crash crash;
+    rc3ds_metrics metrics;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -76,11 +77,13 @@ static void start(fixture *test)
     rc3ds_log_init(&test->log);
     rc3ds_input_init(&test->input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&test->crash);
+    rc3ds_metrics_init(&test->metrics, 1000000u);
     rc3ds_probe_config probe = {
         .log = &test->log,
         .screens = {capture_fake_screens, &test->screens},
         .input = &test->input,
         .crash = &test->crash,
+        .metrics = &test->metrics,
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -347,6 +350,56 @@ static void the_crash_report_says_none_then_the_crash(void)
     CHECK(report.stack.length == 2 && report.stack.data[1] == 0xBB);
 }
 
+static rc3ds_metrics_read_response read_metrics(fixture *test, uint32_t cursor)
+{
+    rc3ds_metrics_read_request request = {.cursor = cursor};
+    rc3ds_metrics_read_response response = {0};
+    rc3ds_frame_header reply =
+        exchange(test, RC3DS_TYPE_METRICS_READ, &RC3DS_METRICS_READ_REQUEST_LAYOUT, &request);
+    CHECK(decode_reply(test, &reply, &RC3DS_METRICS_READ_RESPONSE_LAYOUT, &response));
+    return response;
+}
+
+static rc3ds_frame_sample sample_at(rc3ds_span frames, uint32_t index)
+{
+    rc3ds_frame_sample sample = {0};
+    CHECK(rc3ds_message_decode(&RC3DS_FRAME_SAMPLE_LAYOUT, frames.data + index * SAMPLE_SIZE,
+                               SAMPLE_SIZE, &sample) == RC3DS_MESSAGE_OK);
+    return sample;
+}
+
+static void serves_the_frames_from_a_cursor(void)
+{
+    static fixture test;
+    start(&test);
+    for (uint64_t now = 0; now <= 3000; now += 1000) {
+        rc3ds_metrics_frame(&test.metrics, now);
+        rc3ds_metrics_wait_begin(&test.metrics, now + 100);
+        rc3ds_metrics_wait_end(&test.metrics, now + 400);
+    }
+
+    rc3ds_metrics_read_response response = read_metrics(&test, 1);
+
+    CHECK(response.start == 1 && response.next == 3);
+    CHECK(response.frames.length == 2 * SAMPLE_SIZE);
+    rc3ds_frame_sample second = sample_at(response.frames, 0);
+    CHECK(second.frame_us == 1000 && second.cpu_us == 700);
+}
+
+static void every_kept_frame_fits_in_one_reply(void)
+{
+    static fixture test;
+    start(&test);
+    for (uint64_t frame = 0; frame <= RC3DS_METRICS_FRAMES + 5; frame++)
+        rc3ds_metrics_frame(&test.metrics, frame * 16713);
+
+    rc3ds_metrics_read_response response = read_metrics(&test, 0);
+
+    CHECK(response.start == 5 && response.next == RC3DS_METRICS_FRAMES + 5);
+    CHECK(response.frames.length == RC3DS_METRICS_FRAMES * SAMPLE_SIZE);
+    CHECK(sample_at(response.frames, RC3DS_METRICS_FRAMES - 1).frame_us == 16713);
+}
+
 int main(void)
 {
     RUN(a_stop_request_is_answered_and_raises_the_flag);
@@ -360,5 +413,7 @@ int main(void)
     RUN(played_input_shows_in_the_status_until_the_game_scans_it);
     RUN(input_that_cannot_play_is_refused_with_the_reason);
     RUN(the_crash_report_says_none_then_the_crash);
+    RUN(serves_the_frames_from_a_cursor);
+    RUN(every_kept_frame_fits_in_one_reply);
     return check_failures == 0 ? 0 : 1;
 }

@@ -22,6 +22,8 @@ from rc3ds.protocol.messages import (
     InputStep,
     LogReadRequest,
     LogReadResponse,
+    MetricsReadRequest,
+    MetricsReadResponse,
     PixelFormat,
     ProbeStopRequest,
     ProbeStopResponse,
@@ -81,6 +83,14 @@ class Probe:
         when cursor belongs to an earlier run of the game.
         """
         return await self._connection.request(LogReadRequest(cursor), LogReadResponse)
+
+    async def read_metrics(self, cursor: int = 0) -> MetricsReadResponse:
+        """The frames the game timed from cursor on, up to the last 1024.
+
+        start is later than cursor when older frames were overwritten, and
+        next is the cursor for the frames that follow.
+        """
+        return await self._connection.request(MetricsReadRequest(cursor), MetricsReadResponse)
 
     async def play_input(self, steps: Sequence[InputStep]) -> None:
         """Replaces any input still playing; no steps stops it."""
