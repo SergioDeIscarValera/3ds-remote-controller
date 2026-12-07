@@ -68,7 +68,15 @@ rc3ds_watch_text("scene", scene, sizeof scene);
 A scenario is a test written as a TOML file of steps: launch, input, step, wait for a value or a log line, then check values, screens and frame times. `rc3ds test` runs scenario files or directories, reports the step that failed with the game's crash report, a screenshot and its last output, and can write JUnit XML. See [Scenarios](docs/scenarios.md).
 
 ```sh
-uv run rc3ds test scenarios --junit results/rc3ds.xml
+uv run rc3ds test ../examples/probe-demo/scenarios --junit results/rc3ds.xml
+```
+
+The tests marked `hardware` run the whole loop on a console with the probe demo, its scenarios included. They need the agent app open on the console named by `RC3DS_HOST`; the other tests do not run them.
+
+```sh
+make -C examples/probe-demo cia
+cd host
+RC3DS_HOST=192.168.1.64 uv run pytest -m hardware
 ```
 
 To give Claude Code the same operations as MCP tools:
