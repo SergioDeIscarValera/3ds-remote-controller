@@ -190,6 +190,23 @@ The probe demo, build 172, printed every key it saw pressed or released, with th
 
 When no step moved the circle pad, the game read its real resting position, -5,-8.
 
+### Metrics
+
+The `spike/metrics` branch measured each frame from the wrapped `aptMainLoop`. CPU time was the frame minus the time in `gspWaitForEvent`, `gspWaitForAnyEvent`, `gxCmdQueueWait` and `aptMainLoop` itself. GPU time was the change in the P3D entry of `GSPGPU_GetPerfLog`. Each figure is the median of 120 frames.
+
+| Scene | Frame | CPU | GPU | citro3d's own CPU and GPU |
+|---|---|---|---|---|
+| Probe demo | 16,713 µs | 274 µs | 0 | |
+| Probe demo with a 5 ms busy loop each frame | 16,713 µs | 5,288 µs | 0 | |
+| `gpusprites`, 384 sprites | 16,712 µs | 1,987 µs | 6,435 µs | 1,323 µs, 7,184 µs |
+| `gpusprites`, 768 sprites | 16,708 µs | 3,728 µs | 12,839 µs | 2,641 µs, 13,938 µs |
+| `gpusprites`, 768 sprites, with its 4 console lines per frame | 17,523 µs; 72 of 120 frames over 17.5 ms | 6,685 µs | 13,439 µs | 2,662 µs, 14,125 µs |
+
+- **CPU.** The busy loop added 5,014 µs to CPU time, for 5,000 µs spent. citro3d counts only the time between `C3D_FrameBegin` and `C3D_FrameEnd`; the gap to the probe's figure grew with the sprite count, the sprite movement the example does outside that span. The bottom-screen console text cost about 3 ms of CPU per frame, enough to push 768 sprites past the frame.
+- **GPU.** The perf log reads 5 to 11 % below citro3d's drawing time.
+- **Probe cost.** The probe's wrappers cost 50 µs a frame in `gpusprites` and 89 µs in the demo. Of that, the perf log query took 37 and 78 µs.
+- **Memory.** `mallinfo` reported 577 KiB of heap in use in the demo and 581 KiB in `gpusprites`. `linearSpaceFree` was 31.9 MB and 30.6 MB. `vramSpaceFree` was 0 in the demo, which allocates no VRAM, and 5.7 MB in `gpusprites`. `osGetMemRegionUsed(MEMREGION_APPLICATION)` read 64 MiB in both.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.

@@ -127,6 +127,28 @@ Pull requests, each validated on the console with a sample game that links the p
 5. Crash reports and symbolication
 6. MCP tools for the above, and documentation
 
+## Metrics
+
+The probe measures the game from inside, every frame, and keeps the last frames in memory for the host to read. Nothing is sent unless the host asks.
+
+| Measure | How | Source |
+|---|---|---|
+| Frame time | Interval between calls to the wrapped `aptMainLoop`, with `svcGetSystemTick` at 268 MHz | `os.h` |
+| CPU time of the main thread | The frame time minus the time spent in the wrapped waits: `gspWaitForEvent`, `gspWaitForAnyEvent` and `gxCmdQueueWait`. `gspWaitForVBlank` is `gspWaitForEvent`, and citro3d waits through all three. The kernel gives no CPU time per thread | `gspgpu.h`, `svc.h`, symbols of `libcitro3d.a` |
+| GPU time | Difference of `totalDurationUs` of the P3D entry of `GSPGPU_GetPerfLog` between frames, after `GSPGPU_SetPerfLogMode(true)` | `gspgpu.h` |
+| Memory | Heap in use from `mallinfo`, `linearSpaceFree` and `vramSpaceFree`, read when asked. `osGetMemRegionUsed(MEMREGION_APPLICATION)` is left out: libctru takes the whole region at start, so it always reads 64 MiB | `linear.h`, `vram.h`, [measured](research.md#metrics) |
+| Probe cost | Time inside the probe's own wrappers per frame, measured the same way | |
+
+The [spike](research.md#metrics) checked each source on the console. CPU time followed a known 5 ms load to within 14 µs. The GPU time read 5 to 11 % below citro3d's own figure. The probe then cost 50 to 89 µs a frame, most of it the perf log query, under the 1 % budget. The perf log is therefore read every frame, and the measures are always on.
+
+Pull requests, each validated on the console:
+
+1. Spike, on the `spike/metrics` branch: done, see [research.md](research.md#metrics)
+2. Frame and CPU time: a ring of the last 1024 frames, `metrics_read`, and `rc3ds metrics` with percentiles, the longest frames and the frames over 16.7 ms
+3. GPU time and memory
+4. Budget assertions: `rc3ds metrics --assert` fails when a percentile or a memory figure is over its limit, for scripts and CI
+5. The `metrics` MCP tool, and documentation
+
 ## Tool surface for agents
 
 Few task-level tools, each returning a short structured result:
@@ -168,7 +190,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 
 | Metric | Measured baseline | Budget |
 |---|---|---|
-| Probe cost per frame when idle | not measured yet | under 1% of a 16.7 ms frame, no allocation |
+| Probe cost per frame when idle | 50 to 89 µs with the metrics spike, 37 to 78 µs of it the GPU perf log query | under 1% of a 16.7 ms frame, no allocation |
 | Probe memory, excluding the socket buffer | not measured yet | under 256 KiB |
 | Top screen screenshot, request to image on the host | 430 ms uncompressed; both screens, compressed, 79 to 309 ms for most scenes and 483 ms for a screen full of sprites | under 300 ms |
 | Return from game to agent | 3.1 s | no regression |
