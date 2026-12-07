@@ -1,3 +1,4 @@
+#include "ctr_directory.h"
 #include "ctr_platform.h"
 #include "rc3ds/agent.h"
 #include "rc3ds/discovery.h"
@@ -28,6 +29,7 @@ typedef struct {
     ctr_platform_state platform_state;
     rc3ds_platform platform;
     rc3ds_stdio_files sd;
+    ctr_directory_state directory;
     rc3ds_file_system files;
     rc3ds_agent agent;
     rc3ds_server server;
@@ -218,6 +220,7 @@ int main(void)
     app.platform = ctr_platform(&app.platform_state);
     app.sd = (rc3ds_stdio_files){.root = "sdmc:"};
     app.files = rc3ds_stdio_file_system(&app.sd);
+    app.files.directories = ctr_directory_reader(&app.directory);
     rc3ds_agent_init(&app.agent, &app.platform, &app.files);
     app.identity = (rc3ds_identity){
         .role = RC3DS_ROLE_AGENT,
