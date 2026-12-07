@@ -17,12 +17,28 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from rc3ds import cia, crash, discovery, metrics, screens, symbols, target
+from rc3ds import (
+    cia,
+    crash,
+    discovery,
+    metrics,
+    screens,
+    state,
+    symbols,
+    target,
+)
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
-from rc3ds.probe import HELD_INPUT, InputStalledError, Probe, Screen
+from rc3ds.probe import (
+    HELD_INPUT,
+    MOST_FRAMES_A_STEP,
+    FrameStalledError,
+    InputStalledError,
+    Probe,
+    Screen,
+)
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.target import TargetError
@@ -42,7 +58,10 @@ A game built with the rc3ds probe answers in the agent's place while it runs:
 launch it with wait_for_game=true, then read_game_log, take_screenshot,
 play_input and crash_report work on it, and stop_game returns to the agent.
 A game that crashes waits 30 s for crash_report, then returns on its own.
-game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets."""
+game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets.
+game_state reads the values the game watches through rc3ds_game.h. step_frames
+pauses the game, steps it frame by frame and resumes it; input played while it
+holds lands on the frames it steps, the same way on every run."""
 
 Host = Annotated[
     str | None,
@@ -202,6 +221,20 @@ class GameMetrics(BaseModel):
     all_budgets_held: bool
 
 
+class GameState(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    frame: int
+    values: dict[str, bool | int | float | str]
+
+
+class FrameStatus(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    frame: int
+    held: bool
+
+
 class DirectoryItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -231,6 +264,7 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
         ConnectionLostError,
         ProtocolError,
         InputStalledError,
+        FrameStalledError,
         symbols.SymbolsError,
         OSError,
     ) as error:
@@ -727,6 +761,54 @@ def _spread(values: metrics.Spread) -> TimeSpread:
 
 def _ms(microseconds: int) -> float:
     return microseconds / 1000
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
+async def game_state(
+    names: Annotated[
+        list[str] | None,
+        Field(description="the values to read; omit for every value the game watches"),
+    ] = None,
+    host: Host = None,
+) -> GameState:
+    """The values the running game watches through rc3ds_game.h, as they were at the start of
+    its last frame, with that frame's number."""
+    async with _probe(host) as (_, probe, _):
+        await probe.wait_for_main_loop()
+        watched = state.read(await probe.read_state())
+    try:
+        return GameState(frame=watched.frame, values=watched.pick(names or ()))
+    except state.StateError as error:
+        raise ToolError(str(error)) from error
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def step_frames(
+    action: Annotated[
+        Literal["step", "pause", "resume"],
+        Field(
+            description="step runs the game frames frames then holds it, pausing it first if it "
+            "runs; pause holds it at the start of its next frame; resume lets it run freely"
+        ),
+    ] = "step",
+    frames: Annotated[
+        int, Field(ge=1, le=MOST_FRAMES_A_STEP, description="frames to run, for step")
+    ] = 1,
+    host: Host = None,
+) -> FrameStatus:
+    """Hold the running game between frames and run it a number of frames at a time.
+
+    While it holds it still serves screenshots, its state, its log and stop_game,
+    and input played meanwhile lands on the frames it steps.
+    """
+    async with _probe(host) as (_, probe, _):
+        if action == "pause":
+            status = await probe.pause()
+        elif action == "resume":
+            status = await probe.resume()
+        else:
+            status = await probe.step(frames)
+    return FrameStatus(frame=status.frame, held=action != "resume")
 
 
 def main() -> None:

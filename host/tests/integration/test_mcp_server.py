@@ -28,6 +28,8 @@ TOOLS = {
     "play_input",
     "crash_report",
     "game_metrics",
+    "game_state",
+    "step_frames",
 }
 
 
