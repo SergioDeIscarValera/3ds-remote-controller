@@ -66,7 +66,7 @@ static void check_three_frames(const recording *frames)
 
 static rc3ds_receiver new_receiver(recording *frames)
 {
-    static uint8_t payload[RC3DS_FRAME_MAX_PAYLOAD];
+    static uint8_t payload[RC3DS_FRAME_MAX_WIRE_PAYLOAD];
     rc3ds_receiver receiver;
     memset(frames, 0, sizeof *frames);
     rc3ds_receiver_init(&receiver, payload, record_frame, frames);
@@ -162,7 +162,7 @@ static void rejects_an_oversized_frame_before_reading_its_payload(void)
     uint8_t bytes[RC3DS_FRAME_HEADER_SIZE] = {'R', 'C', '3', 'D', RC3DS_PROTOCOL_VERSION};
     recording frames;
     rc3ds_receiver receiver = new_receiver(&frames);
-    bytes[12] = 0x01;
+    bytes[12] = 0x11;
     bytes[14] = 0x01;
 
     CHECK(rc3ds_receiver_feed(&receiver, bytes, sizeof bytes) == RC3DS_FRAME_PAYLOAD_TOO_LARGE);

@@ -19,7 +19,7 @@ typedef struct {
     rc3ds_frame_status failure;
 } rc3ds_receiver;
 
-/* payload_buffer must hold RC3DS_FRAME_MAX_PAYLOAD bytes and outlive the receiver. */
+/* payload_buffer must hold RC3DS_FRAME_MAX_WIRE_PAYLOAD bytes and outlive the receiver. */
 void rc3ds_receiver_init(rc3ds_receiver *receiver, uint8_t *payload_buffer,
                          rc3ds_frame_callback on_frame, void *context);
 

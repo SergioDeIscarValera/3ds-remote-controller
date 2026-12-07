@@ -15,6 +15,7 @@ typedef struct {
     uint32_t bind_address; /* host byte order, such as INADDR_ANY or INADDR_LOOPBACK */
     uint16_t port;         /* 0 chooses a free TCP port whose UDP twin is also free */
     rc3ds_identity identity;
+    rc3ds_security security;
     const rc3ds_route *routes;
     size_t route_count;
     rc3ds_span name;

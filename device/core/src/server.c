@@ -18,15 +18,20 @@ static void send_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
         return;
     }
 
+    bool sealed = server->stage == RC3DS_SERVER_SEALED;
+    size_t wire_length = payload_length + (sealed ? RC3DS_FRAME_TAG_SIZE : 0);
     rc3ds_frame_header header = {
         .kind = RC3DS_FRAME_RESPONSE,
         .type = type,
         .request_id = request_id,
-        .payload_length = (uint32_t)payload_length,
+        .payload_length = (uint32_t)wire_length,
     };
     rc3ds_frame_header_encode(&header, frame);
+    if (sealed)
+        rc3ds_session_seal(&server->session, frame, frame + RC3DS_FRAME_HEADER_SIZE,
+                           payload_length);
     if (!server->config.write(server->config.write_context, frame,
-                              RC3DS_FRAME_HEADER_SIZE + payload_length))
+                              RC3DS_FRAME_HEADER_SIZE + wire_length))
         server->closed = true;
 }
 
@@ -95,6 +100,95 @@ static void handle_ping(const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_PING_RESPONSE_LAYOUT, &pong);
 }
 
+static bool holds_sessions(const rc3ds_server *server)
+{
+    return server->config.security.find_key != NULL;
+}
+
+static void forget_secrets(rc3ds_server *server)
+{
+    memset(&server->secrets, 0, sizeof server->secrets);
+}
+
+static void handle_session_begin(const rc3ds_request *request)
+{
+    rc3ds_server *server = request->server;
+    const rc3ds_security *security = &server->config.security;
+    rc3ds_session_begin_request begin;
+    uint8_t proof[RC3DS_SESSION_PROOF_SIZE];
+
+    if (!rc3ds_request_decode(request, &RC3DS_SESSION_BEGIN_REQUEST_LAYOUT, &begin))
+        return;
+    if (server->stage != RC3DS_SERVER_PLAIN) {
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_STATE, "a session has begun");
+        return;
+    }
+    if (begin.pairing_id.length != RC3DS_PAIRING_ID_SIZE ||
+        begin.client_nonce.length != RC3DS_SESSION_NONCE_SIZE) {
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT,
+                           "the pairing id and the nonce must be 16 bytes");
+        return;
+    }
+    if (!security->find_key(security->context, begin.pairing_id.data, server->secrets.key)) {
+        forget_secrets(server);
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_NOT_PAIRED,
+                           "this host is not paired with this console");
+        return;
+    }
+
+    memcpy(server->secrets.id, begin.pairing_id.data, RC3DS_PAIRING_ID_SIZE);
+    memcpy(server->secrets.client_nonce, begin.client_nonce.data, RC3DS_SESSION_NONCE_SIZE);
+    security->random(security->context, server->secrets.console_nonce, RC3DS_SESSION_NONCE_SIZE);
+    rc3ds_session_proof(&server->secrets, RC3DS_SESSION_CONSOLE, proof);
+    server->stage = RC3DS_SERVER_PROVING;
+
+    rc3ds_session_begin_response response = {
+        .console_nonce = {server->secrets.console_nonce, RC3DS_SESSION_NONCE_SIZE},
+        .proof = {proof, RC3DS_SESSION_PROOF_SIZE},
+    };
+    rc3ds_request_reply(request, &RC3DS_SESSION_BEGIN_RESPONSE_LAYOUT, &response);
+}
+
+static void handle_session_proof(const rc3ds_request *request)
+{
+    rc3ds_server *server = request->server;
+    rc3ds_session_proof_request proof;
+
+    if (!rc3ds_request_decode(request, &RC3DS_SESSION_PROOF_REQUEST_LAYOUT, &proof))
+        return;
+    if (server->stage != RC3DS_SERVER_PROVING) {
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_STATE, "no session has begun");
+        return;
+    }
+    if (proof.proof.length != RC3DS_SESSION_PROOF_SIZE ||
+        !rc3ds_session_proof_matches(&server->secrets, RC3DS_SESSION_CLIENT, proof.proof.data)) {
+        forget_secrets(server);
+        server->stage = RC3DS_SERVER_PLAIN;
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_NOT_PAIRED, "the proof does not match");
+        server->closed = true;
+        return;
+    }
+
+    rc3ds_request_reply(request, &RC3DS_SESSION_PROOF_RESPONSE_LAYOUT, NULL);
+    rc3ds_session_start(&server->session, &server->secrets, RC3DS_SESSION_CONSOLE);
+    forget_secrets(server);
+    server->stage = RC3DS_SERVER_SEALED;
+}
+
+static bool allowed_before_a_session(uint16_t type)
+{
+    switch (type) {
+    case RC3DS_TYPE_HELLO:
+    case RC3DS_TYPE_PAIR_BEGIN:
+    case RC3DS_TYPE_PAIR_FINISH:
+    case RC3DS_TYPE_SESSION_BEGIN:
+    case RC3DS_TYPE_SESSION_PROOF:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static const rc3ds_route *find_route(const rc3ds_server *server, uint16_t type)
 {
     for (size_t i = 0; i < server->config.route_count; i++) {
@@ -107,13 +201,31 @@ static const rc3ds_route *find_route(const rc3ds_server *server, uint16_t type)
 static void dispatch(const rc3ds_request *request)
 {
     const rc3ds_route *route;
+    const rc3ds_server *server = request->server;
 
+    if (holds_sessions(server) && server->stage != RC3DS_SERVER_SEALED &&
+        !allowed_before_a_session(request->type)) {
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_NOT_PAIRED,
+                           "pair this host with rc3ds pair, then begin a session");
+        return;
+    }
     switch (request->type) {
     case RC3DS_TYPE_HELLO:
         handle_hello(request);
         return;
     case RC3DS_TYPE_PING:
         handle_ping(request);
+        return;
+    case RC3DS_TYPE_SESSION_BEGIN:
+    case RC3DS_TYPE_SESSION_PROOF:
+        if (holds_sessions(server)) {
+            if (request->type == RC3DS_TYPE_SESSION_BEGIN)
+                handle_session_begin(request);
+            else
+                handle_session_proof(request);
+            return;
+        }
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_UNKNOWN_TYPE, "this server holds no sessions");
         return;
     default:
         route = find_route(request->server, request->type);
@@ -124,14 +236,39 @@ static void dispatch(const rc3ds_request *request)
     }
 }
 
+/* Opens a sealed frame in place and gives its message's length, or closes the connection. */
+static bool open_frame(rc3ds_server *server, const rc3ds_frame_header *header, size_t *length)
+{
+    uint8_t encoded[RC3DS_FRAME_HEADER_SIZE];
+    *length = header->payload_length;
+    if (server->stage != RC3DS_SERVER_SEALED) {
+        if (*length <= RC3DS_FRAME_MAX_PAYLOAD)
+            return true;
+        server->closed = true;
+        return false;
+    }
+    rc3ds_frame_header_encode(header, encoded);
+    if (!rc3ds_session_open(&server->session, encoded, server->config.incoming, *length)) {
+        server->closed = true;
+        return false;
+    }
+    *length -= RC3DS_FRAME_TAG_SIZE;
+    return true;
+}
+
 static void on_frame(void *context, const rc3ds_frame_header *header, const uint8_t *payload)
 {
+    rc3ds_server *server = context;
+    size_t length;
+    if (server->closed || !open_frame(server, header, &length))
+        return;
+
     rc3ds_request request = {
-        .server = context,
+        .server = server,
         .type = header->type,
         .id = header->request_id,
         .payload = payload,
-        .length = header->payload_length,
+        .length = length,
     };
 
     if (header->kind != RC3DS_FRAME_REQUEST || header->more_follows)
@@ -142,8 +279,10 @@ static void on_frame(void *context, const rc3ds_frame_header *header, const uint
 
 void rc3ds_server_init(rc3ds_server *server, const rc3ds_server_config *config)
 {
+    memset(server, 0, sizeof *server);
     server->config = *config;
     server->closed = false;
+    server->stage = RC3DS_SERVER_PLAIN;
     rc3ds_receiver_init(&server->receiver, config->incoming, on_frame, server);
 }
 
@@ -158,4 +297,11 @@ bool rc3ds_server_feed(rc3ds_server *server, const uint8_t *data, size_t size)
     if (status != RC3DS_FRAME_OK)
         server->closed = true;
     return !server->closed;
+}
+
+void rc3ds_server_end(rc3ds_server *server)
+{
+    forget_secrets(server);
+    rc3ds_session_end(&server->session);
+    server->stage = RC3DS_SERVER_PLAIN;
 }
