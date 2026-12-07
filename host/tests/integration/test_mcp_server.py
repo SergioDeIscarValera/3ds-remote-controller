@@ -109,6 +109,17 @@ async def test_install_reports_progress_and_can_launch(
     assert events(simulator_state) == [f"install {game.stat().st_size}", f"launch {TITLE_ID:016x}"]
 
 
+async def test_launch_can_hold_the_game_at_its_first_frame(
+    host: str, simulator_state: Path
+) -> None:
+    launched = await call(
+        "launch_title", {"title_id": "000400000F3D5000", "paused": True, "host": host}
+    )
+
+    assert text(launched) == "launched 000400000F3D5000, held at its first frame"
+    assert events(simulator_state) == ["launch 000400000f3d5000 paused"]
+
+
 async def test_launch_and_delete_take_hexadecimal_ids(host: str, simulator_state: Path) -> None:
     launched = await call("launch_title", {"title_id": "000400000F3D5000", "host": host})
     deleted = await call("delete_title", {"title_id": "0x000400000f3d5100", "host": host})
