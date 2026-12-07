@@ -1,15 +1,17 @@
 """Pairing against the simulated console, which answers as RC3DS_SIMULATOR_PAIRING says."""
 
 import asyncio
+import io
+import stat
 import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
 
-from rc3ds import pairing
+from rc3ds import cli, pairing
 from rc3ds.connection import Connection, RemoteError
-from rc3ds.pairing import Pairing, PairingError
+from rc3ds.pairing import Pairing, PairingError, PairingStore
 from rc3ds.protocol.messages import ErrorCode, PairBeginRequest, PairBeginResponse
 
 PAIRINGS_HEADER = 6
@@ -109,3 +111,57 @@ def test_a_commitment_of_the_wrong_size_is_refused(simulator_port: int) -> None:
     with pytest.raises(RemoteError) as raised:
         asyncio.run(begin())
     assert raised.value.code is ErrorCode.INVALID_ARGUMENT
+
+
+def test_the_cli_pairs_lists_and_forgets(
+    simulator_port: int,
+    simulator_state: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+
+    assert cli.main(["--host", f"127.0.0.1:{simulator_port}", "pair", "--name", "desk"]) == 0
+
+    store = PairingStore()
+    (paired,) = store.load().values()
+    assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
+    assert _console_records(simulator_state) == [(paired.pairing_id, paired.key, "desk")]
+    output = capsys.readouterr().out
+    assert f"paired with console {paired.console_id}" in output
+
+    assert cli.main(["pairings"]) == 0
+    assert paired.console_id in capsys.readouterr().out
+    assert cli.main(["unpair", paired.console_id[:6]]) == 0
+    assert "forgot 127.0.0.1" in capsys.readouterr().out
+    assert store.load() == {}
+
+
+def test_the_cli_keeps_nothing_when_the_person_says_no(
+    simulator_port: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("n\n"))
+
+    assert cli.main(["--host", f"127.0.0.1:{simulator_port}", "pair"]) == 1
+
+    assert "codes differ" in capsys.readouterr().err
+    assert PairingStore().load() == {}
+
+
+def test_unpair_needs_an_id_that_names_one_console(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+
+    assert cli.main(["unpair"]) == 1
+    assert "--all" in capsys.readouterr().err
+    assert cli.main(["unpair", "ab"]) == 1
+    assert "no paired console" in capsys.readouterr().err
+    assert cli.main(["pairings"]) == 0
+    assert "no console is paired" in capsys.readouterr().out
