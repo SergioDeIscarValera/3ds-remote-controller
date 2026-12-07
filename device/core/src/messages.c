@@ -25,8 +25,9 @@ static const rc3ds_field FRAME_SAMPLE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_frame_sample, frame_us)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_frame_sample, cpu_us)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_frame_sample, gpu_us)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_frame_sample, held)},
 };
-const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT = {0, 3, FRAME_SAMPLE_FIELDS};
+const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT = {0, 4, FRAME_SAMPLE_FIELDS};
 
 static const rc3ds_field STATE_VALUE_FIELDS[] = {
     {RC3DS_FIELD_TEXT, offsetof(rc3ds_state_value, name)},
@@ -318,6 +319,19 @@ static const rc3ds_field STATE_READ_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_STATE_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_STATE_READ, 2, STATE_READ_RESPONSE_FIELDS};
 
+static const rc3ds_field FRAME_CONTROL_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_frame_control_request, action)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frame_control_request, frames)},
+};
+const rc3ds_layout RC3DS_FRAME_CONTROL_REQUEST_LAYOUT = {RC3DS_TYPE_FRAME_CONTROL, 2, FRAME_CONTROL_REQUEST_FIELDS};
+
+static const rc3ds_field FRAME_CONTROL_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_frame_control_response, held)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frame_control_response, frame)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frame_control_response, to_run)},
+};
+const rc3ds_layout RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT = {RC3DS_TYPE_FRAME_CONTROL, 3, FRAME_CONTROL_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -380,4 +394,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT,
     &RC3DS_STATE_READ_REQUEST_LAYOUT,
     &RC3DS_STATE_READ_RESPONSE_LAYOUT,
+    &RC3DS_FRAME_CONTROL_REQUEST_LAYOUT,
+    &RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT,
 };

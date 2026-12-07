@@ -14,6 +14,9 @@ from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportRequest,
     CrashReportResponse,
+    FrameAction,
+    FrameControlRequest,
+    FrameControlResponse,
     HelloResponse,
     InputPlayRequest,
     InputPlayResponse,
@@ -42,12 +45,22 @@ from rc3ds.screens import Image, pixel_size, screen_image, stack, undo_differenc
 SCREENSHOT_CHUNK_SIZE = MAX_PAYLOAD
 INPUT_POLL_SECONDS = 0.02
 INPUT_STALL_SECONDS = 2.0
+FRAME_POLL_SECONDS = 0.005
+FRAME_STALL_SECONDS = 2.0
+RUNS_FREELY = 0xFFFFFFFF
+"""to_run while the game runs without a step to finish."""
+MOST_FRAMES_A_STEP = RUNS_FREELY - 1
+HELD_INPUT = "the game is paused, so they play on the frames it steps"
 
 Screen = Literal["both", "top", "bottom"]
 
 
 class InputStalledError(Exception):
     """The game stopped reading input before the steps were played."""
+
+
+class FrameStalledError(Exception):
+    """The game started no frame for a while before it reached the hold asked for."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +115,57 @@ class Probe:
     async def read_state(self) -> StateReadResponse:
         """The values the game watches, as they were at the start of the last frame."""
         return await self._connection.request(StateReadRequest(), StateReadResponse)
+
+    async def frame_control(
+        self, action: FrameAction = FrameAction.STATUS, frames: int = 0
+    ) -> FrameControlResponse:
+        return await self._connection.request(
+            FrameControlRequest(action, frames), FrameControlResponse
+        )
+
+    async def pause(self, stall_seconds: float = FRAME_STALL_SECONDS) -> FrameControlResponse:
+        """Holds the game at the start of its next frame; returns once it holds there."""
+        return await self._until_held(await self.frame_control(FrameAction.PAUSE), stall_seconds)
+
+    async def step(
+        self, frames: int = 1, stall_seconds: float = FRAME_STALL_SECONDS
+    ) -> FrameControlResponse:
+        """Runs frames frames from where the game is, then returns once it holds again.
+
+        Input played meanwhile is read once a frame, so the same input and steps
+        from the same frame give the same frames.
+        """
+        if not 1 <= frames <= MOST_FRAMES_A_STEP:
+            raise ValueError(f"a step runs 1 to {MOST_FRAMES_A_STEP} frames, not {frames}")
+        return await self._until_held(
+            await self.frame_control(FrameAction.STEP, frames), stall_seconds
+        )
+
+    async def runs_freely(self) -> bool:
+        """False while the game is paused or finishing a step, when input waits for steps."""
+        return (await self.frame_control()).to_run == RUNS_FREELY
+
+    async def resume(self) -> FrameControlResponse:
+        return await self.frame_control(FrameAction.RUN)
+
+    async def _until_held(
+        self, status: FrameControlResponse, stall_seconds: float
+    ) -> FrameControlResponse:
+        """Raises FrameStalledError when the game starts no frame for stall_seconds,
+        as a game in a loading screen or hung does."""
+        frame, progressed = status.frame, time.monotonic()
+        while not (status.held and status.to_run == 0):
+            if status.to_run == RUNS_FREELY:
+                raise FrameStalledError("the game was set to run freely before it held")
+            if time.monotonic() - progressed > stall_seconds:
+                raise FrameStalledError(
+                    f"the game started no frame for {stall_seconds:g} s, at frame {status.frame}"
+                )
+            await asyncio.sleep(FRAME_POLL_SECONDS)
+            status = await self.frame_control()
+            if status.frame != frame:
+                frame, progressed = status.frame, time.monotonic()
+        return status
 
     async def play_input(self, steps: Sequence[InputStep]) -> None:
         """Replaces any input still playing; no steps stops it."""

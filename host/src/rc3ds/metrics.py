@@ -43,6 +43,8 @@ class Summary:
     late: int
     longest: tuple[tuple[int, FrameSample], ...]
     """The longest frames with their numbers, longest first."""
+    held: int = 0
+    """Frames the game was held in for stepping, left out of everything above."""
 
 
 def spread(values: Sequence[int]) -> Spread:
@@ -59,27 +61,34 @@ def _percentile(ordered: Sequence[int], percent: int) -> int:
     return ordered[rank - 1]
 
 
-def summarize(first: int, frames: Sequence[FrameSample]) -> Summary:
-    """Frames numbered from first; ValueError when there are none."""
-    numbered = list(enumerate(frames, start=first))
+def summarize(first: int, frames: Sequence[FrameSample]) -> Summary | None:
+    """Frames numbered from first, without those held for stepping; None when none is left."""
+    numbered = [
+        (number, frame) for number, frame in enumerate(frames, start=first) if not frame.held
+    ]
+    if not numbered:
+        return None
+    timed = [frame for _, frame in numbered]
     longest = sorted(numbered, key=lambda entry: (-entry[1].frame_us, entry[0]))[:LONGEST]
     return Summary(
         first=first,
-        count=len(frames),
-        seconds=sum(frame.frame_us for frame in frames) / _US_PER_SECOND,
-        frame=spread([frame.frame_us for frame in frames]),
-        cpu=spread([frame.cpu_us for frame in frames]),
-        gpu=spread([frame.gpu_us for frame in frames]),
-        late=sum(frame.frame_us > LATE_US for frame in frames),
+        count=len(timed),
+        seconds=sum(frame.frame_us for frame in timed) / _US_PER_SECOND,
+        frame=spread([frame.frame_us for frame in timed]),
+        cpu=spread([frame.cpu_us for frame in timed]),
+        gpu=spread([frame.gpu_us for frame in timed]),
+        late=sum(frame.frame_us > LATE_US for frame in timed),
         longest=tuple(longest),
+        held=len(frames) - len(timed),
     )
 
 
 def describe(summary: Summary) -> str:
     frames = "1 frame" if summary.count == 1 else f"{summary.count} frames"
+    held = f"; {summary.held} held for stepping left out" if summary.held else ""
     lines = [
         f"{frames} over {summary.seconds:.2f} s, {summary.late} late "
-        f"(longer than {_ms(LATE_US)} ms, a missed refresh)",
+        f"(longer than {_ms(LATE_US)} ms, a missed refresh){held}",
         "",
         f"{'':5} {'p50':>8} {'p95':>8} {'p99':>8} {'max':>8}  ms",
         _row("frame", summary.frame),

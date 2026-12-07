@@ -18,7 +18,9 @@
 
    Each call to aptMainLoop also copies the values the game watches through
    rc3ds_game.h, and hands over the frame on screen when a screenshot is waiting
-   for it, since no frame is being drawn there.
+   for it, since no frame is being drawn there. When the host pauses or steps
+   the game, aptMainLoop holds there: it still hands over screenshots and runs
+   libctru's own aptMainLoop, so the HOME Menu and closing the game still work.
 
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
@@ -57,6 +59,7 @@
 #define HIGHEST_APPLICATION_PRIORITY 0x18
 #define DEFAULT_MAIN_PRIORITY 0x30
 #define DEFAULT_CORE (-2)
+#define HOLD_POLL_NS 1000000LL
 
 bool __real_aptMainLoop(void);
 Result __real_socInit(u32 *context_addr, u32 context_size);
@@ -83,6 +86,7 @@ static struct {
     atomic_bool quitting;
     Thread thread;
     rc3ds_probe probe;
+    rc3ds_pacer pacer;
     rc3ds_endpoint endpoint;
     u8 name[NAME_CAPACITY];
 } probe;
@@ -253,8 +257,10 @@ static void start(void)
         .metrics = ctr_metrics(),
         .memory = {ctr_memory_status, NULL},
         .state = rc3ds_game_state(),
+        .pacer = &probe.pacer,
     };
     ctr_screens_init();
+    rc3ds_pacer_init(&probe.pacer);
     rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
     if (!start_sockets())
@@ -274,6 +280,27 @@ static void start(void)
     atexit(shut_down);
 }
 
+static bool stop_requested(void)
+{
+    return probe.running && rc3ds_probe_stop_requested(&probe.probe);
+}
+
+/* Holds the frame that starts until the host lets it run, the game is asked to
+   stop, or libctru says the game must close. */
+static bool hold(void)
+{
+    ctr_metrics_held();
+    while (rc3ds_pacer_holding(&probe.pacer)) {
+        if (stop_requested())
+            return true;
+        ctr_screens_between_frames();
+        if (!__real_aptMainLoop())
+            return false;
+        svcSleepThread(HOLD_POLL_NS);
+    }
+    return true;
+}
+
 bool __wrap_aptMainLoop(void)
 {
     ctr_metrics_frame();
@@ -284,8 +311,10 @@ bool __wrap_aptMainLoop(void)
     ctr_screens_between_frames();
     ctr_metrics_wait_begin();
     bool keep_running = __real_aptMainLoop();
+    if (keep_running && probe.running && rc3ds_pacer_frame(&probe.pacer))
+        keep_running = hold();
     ctr_metrics_wait_end();
-    return keep_running && !(probe.running && rc3ds_probe_stop_requested(&probe.probe));
+    return keep_running && !stop_requested();
 }
 
 Result __wrap_socInit(u32 *context_addr, u32 context_size)

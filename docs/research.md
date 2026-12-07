@@ -249,6 +249,22 @@ The probe demo, build 226, watched four values through `rc3ds_game.h`: its frame
 | A name the demo does not watch | refused with the names it does watch, exit status 1 |
 | Frames meanwhile | 191 over 3.19 s, none late; CPU median 0.28 ms, as before the change |
 
+### Frame stepping
+
+The probe demo, build 233, paused, stepped and resumed through `rc3ds` and `Probe`, over Wi-Fi.
+
+| Check | Result |
+|---|---|
+| `rc3ds pause`, `step`, `step 60`, `resume` | held at frame 75, then 76 and 136; `rc3ds state` read frame 136, and a screenshot came while held |
+| Input `a wait a x` played while held, then four steps of one frame, three times | each run read A in the first step, A in the third and X in the fourth, the same way every time |
+| 50 steps of one frame | 26.3 ms median, 43.1 ms p95, 57.7 ms max, request to hold |
+| One step of 60 frames | 1.02 s |
+| Held for 10 minutes, read every minute | still at frame 2139 after 601 s; a screenshot, then a step of 30 frames to 2169 |
+| HOME pressed while held, then back to the game | the probe answered throughout and the game stayed at frame 11945; it then stepped 5 frames, took a screenshot and ran on |
+| Frames after these runs | 0 late; frames that held were left out of the summaries, 70 after the one-frame steps |
+
+A step of several frames holds only in its first and last frames; the frames between run at the game's own pace and count as timed frames.
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.

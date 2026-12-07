@@ -22,7 +22,7 @@ from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
-from rc3ds.probe import InputStalledError, Probe, Screen
+from rc3ds.probe import HELD_INPUT, InputStalledError, Probe, Screen
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.target import TargetError
@@ -181,6 +181,7 @@ class GameMetrics(BaseModel):
     frames: int
     seconds: float
     late_frames: int
+    held_frames: int
     frame: TimeSpread | None
     cpu: TimeSpread | None
     gpu: TimeSpread | None
@@ -567,6 +568,9 @@ async def play_input(
         await probe.play_input(parsed)
         if not wait and not screenshot:
             return [TextContent(type="text", text=f"playing {describe_steps(parsed)}")]
+        if not await probe.runs_freely():
+            queued = f"queued {describe_steps(parsed)}: {HELD_INPUT}"
+            return [TextContent(type="text", text=queued)]
         await probe.wait_for_input()
         played = f"played {describe_steps(parsed)}, in {time.monotonic() - started:.2f} s"
         result: list[TextContent | Image] = [TextContent(type="text", text=played)]
@@ -638,7 +642,8 @@ async def game_metrics(
 
     A frame is the time between two calls to aptMainLoop; a late frame missed a
     refresh of the screens. CPU time is the part the main thread did not spend
-    waiting for the GPU, the display or the system.
+    waiting for the GPU, the display or the system. Frames the game was held in
+    for stepping are counted apart and left out of the rest.
     """
     try:
         parsed = [metrics.parse_budget(budget) for budget in budgets or ()]
@@ -651,18 +656,20 @@ async def game_metrics(
             await asyncio.sleep(seconds)
         timed = await probe.read_metrics(cursor)
         memory = await probe.memory_status()
-    if not timed.frames:
-        if parsed:
-            raise ToolError("no frames were timed to check the budgets against")
-        return _game_metrics(None, memory, [])
     summary = metrics.summarize(timed.start, timed.frames)
-    return _game_metrics(summary, memory, parsed)
+    if summary is None and parsed:
+        raise ToolError("no frames were timed to check the budgets against")
+    return _game_metrics(
+        summary, memory, parsed, held=len(timed.frames) if summary is None else summary.held
+    )
 
 
 def _game_metrics(
     summary: metrics.Summary | None,
     memory: MemoryStatusResponse,
     budgets: list[metrics.Budget],
+    *,
+    held: int,
 ) -> GameMetrics:
     results = []
     if summary is not None:
@@ -673,6 +680,7 @@ def _game_metrics(
         frames=0 if summary is None else summary.count,
         seconds=0.0 if summary is None else round(summary.seconds, 3),
         late_frames=0 if summary is None else summary.late,
+        held_frames=held,
         frame=None if summary is None else _spread(summary.frame),
         cpu=None if summary is None else _spread(summary.cpu),
         gpu=None if summary is None else _spread(summary.gpu),

@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery, state, symbols
+from rc3ds import cli, connection, crash, discovery, metrics, state, symbols
 from rc3ds.connection import Connection
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
-from rc3ds.probe import InputStalledError, Probe
+from rc3ds.probe import FrameStalledError, InputStalledError, Probe
 from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportResponse,
@@ -653,3 +653,134 @@ def test_state_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixt
     assert run(simulator_port, "state") == 1
 
     assert "not a game that links the probe" in capsys.readouterr().err
+
+
+async def test_a_paused_game_holds_its_frame_and_state(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        held = await probe.pause()
+        await asyncio.sleep(0.2)
+        later = await probe.frame_control()
+        watched = state.read(await probe.read_state())
+        await probe.resume()
+
+    assert held.held
+    assert held.to_run == 0
+    assert later.held
+    assert later.frame == held.frame
+    assert watched.frame == held.frame
+    assert watched.values["frames"] == held.frame
+
+
+async def test_a_step_runs_exactly_its_frames(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        start = (await probe.pause()).frame
+        one = await probe.step()
+        four = await probe.step(3)
+        watched = state.read(await probe.read_state())
+        await probe.resume()
+
+    assert one.frame == start + 1
+    assert four.frame == start + 4
+    assert watched.values["frames"] == start + 4
+
+
+async def test_input_played_while_held_waits_for_the_frames_that_read_it(
+    probe_port: int,
+) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.pause()
+        await probe.play_input(parse_steps(["a", "wait", "a"]))
+        await asyncio.sleep(0.1)
+        before = state.read(await probe.read_state())
+        await probe.step(1)
+        after_one = state.read(await probe.read_state())
+        await probe.step(2)
+        after_three = state.read(await probe.read_state())
+        await probe.resume()
+
+    assert before.values["a_presses"] == 0
+    assert after_one.values["a_presses"] == 1
+    assert after_three.values["a_presses"] == 2
+
+
+async def test_a_held_game_still_answers_and_stops(
+    probe_port: int, probe_process: subprocess.Popen[str]
+) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await probe.pause()
+        shot = await probe.screenshot()
+        await probe.stop()
+
+    assert (shot.top.width, shot.bottom.width) == (400, 320)
+    assert probe_process.wait(timeout=5) == 0
+
+
+async def test_a_game_that_starts_no_frame_stalls_the_step(probe_port: int) -> None:
+    await crash_the_game(probe_port, "y")
+
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        with pytest.raises(FrameStalledError, match=r"started no frame for 0\.3 s"):
+            await Probe(connection).step(2, stall_seconds=0.3)
+
+
+async def test_a_step_of_no_frames_is_refused_before_sending(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        with pytest.raises(ValueError, match="a step runs 1 to"):
+            await Probe(connection).step(0)
+
+
+async def test_the_held_frame_is_left_out_of_the_metrics(probe_port: int) -> None:
+    async with await Connection.open("127.0.0.1", probe_port) as connection:
+        probe = Probe(connection)
+        await asyncio.sleep(0.1)
+        await probe.pause()
+        await asyncio.sleep(0.3)
+        await probe.resume()
+        await asyncio.sleep(0.1)
+        timed = await probe.read_metrics()
+
+    summary = metrics.summarize(timed.start, timed.frames)
+    assert summary is not None
+    assert summary.held == 1
+    assert summary.frame.max < 100_000
+
+
+def test_pause_step_and_resume_say_where_the_game_is(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "pause") == 0
+    held = int(capsys.readouterr().out.split()[-1])
+
+    assert run(probe_port, "step") == 0
+    assert capsys.readouterr().out == f"held at frame {held + 1}\n"
+    assert run(probe_port, "step", "5") == 0
+    assert capsys.readouterr().out == f"held at frame {held + 6}\n"
+    assert run(probe_port, "resume") == 0
+    assert capsys.readouterr().out == f"running from frame {held + 6}\n"
+
+
+def test_step_refuses_no_frames(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["step", "0"])
+
+    assert exit_.value.code == 2
+    assert "a step runs 1 to 4294967294 frames" in capsys.readouterr().err
+
+
+def test_input_to_a_paused_game_is_queued_for_its_steps(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(probe_port, "pause") == 0
+
+    assert run(probe_port, "input", "a", "wait", "a") == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "queued 3 steps, 3 frames: the game is paused, so they play on the frames it steps"
+    )
+    assert run(probe_port, "step", "3") == 0
+    assert run(probe_port, "state", "a_presses") == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "a_presses = 2"

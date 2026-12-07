@@ -136,7 +136,7 @@ static void handle_input_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status);
 }
 
-_Static_assert(RC3DS_METRICS_FRAMES * 12u <= RC3DS_LOG_CAPACITY,
+_Static_assert(RC3DS_METRICS_FRAMES * 13u <= RC3DS_LOG_CAPACITY,
                "every kept frame fits in one reply");
 
 static void handle_metrics_read(void *context, const rc3ds_request *request)
@@ -212,6 +212,44 @@ static void handle_state_read(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_STATE_READ_RESPONSE_LAYOUT, &response);
 }
 
+static void handle_frame_control(void *context, const rc3ds_request *request)
+{
+    const rc3ds_probe *probe = context;
+    rc3ds_pacer *pacer = probe->config.pacer;
+    rc3ds_frame_control_request order;
+
+    if (!rc3ds_request_decode(request, &RC3DS_FRAME_CONTROL_REQUEST_LAYOUT, &order))
+        return;
+    switch (order.action) {
+    case RC3DS_FRAME_ACTION_STATUS:
+        break;
+    case RC3DS_FRAME_ACTION_RUN:
+        rc3ds_pacer_run(pacer);
+        break;
+    case RC3DS_FRAME_ACTION_PAUSE:
+        rc3ds_pacer_pause(pacer);
+        break;
+    case RC3DS_FRAME_ACTION_STEP:
+        if (order.frames == 0 || order.frames == RC3DS_PACER_FREE) {
+            rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT,
+                               "a step runs 1 to 4294967294 frames");
+            return;
+        }
+        rc3ds_pacer_step(pacer, order.frames);
+        break;
+    default:
+        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT, "unknown frame action");
+        return;
+    }
+    rc3ds_pacer_status now = rc3ds_pacer_status_now(pacer);
+    rc3ds_frame_control_response response = {
+        .held = now.held ? 1 : 0,
+        .frame = now.frame,
+        .to_run = now.to_run,
+    };
+    rc3ds_request_reply(request, &RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT, &response);
+}
+
 static void handle_crash_report(void *context, const rc3ds_request *request)
 {
     const rc3ds_probe *probe = context;
@@ -238,6 +276,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[7] = (rc3ds_route){RC3DS_TYPE_METRICS_READ, handle_metrics_read, probe};
     probe->routes[8] = (rc3ds_route){RC3DS_TYPE_MEMORY_STATUS, handle_memory_status, probe};
     probe->routes[9] = (rc3ds_route){RC3DS_TYPE_STATE_READ, handle_state_read, probe};
+    probe->routes[10] = (rc3ds_route){RC3DS_TYPE_FRAME_CONTROL, handle_frame_control, probe};
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)

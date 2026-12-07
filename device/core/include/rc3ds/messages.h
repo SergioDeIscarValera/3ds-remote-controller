@@ -37,6 +37,7 @@ enum {
     RC3DS_TYPE_METRICS_READ = 135,
     RC3DS_TYPE_MEMORY_STATUS = 136,
     RC3DS_TYPE_STATE_READ = 137,
+    RC3DS_TYPE_FRAME_CONTROL = 138,
 };
 
 enum {
@@ -90,6 +91,13 @@ enum {
     RC3DS_STATE_KIND_TEXT = 4,
 };
 
+enum {
+    RC3DS_FRAME_ACTION_STATUS = 0,
+    RC3DS_FRAME_ACTION_RUN = 1,
+    RC3DS_FRAME_ACTION_PAUSE = 2,
+    RC3DS_FRAME_ACTION_STEP = 3,
+};
+
 typedef struct {
     uint8_t kind;
     uint32_t size;
@@ -109,6 +117,7 @@ typedef struct {
     uint32_t frame_us;
     uint32_t cpu_us;
     uint32_t gpu_us;
+    uint8_t held;
 } rc3ds_frame_sample;
 
 typedef struct {
@@ -321,6 +330,17 @@ typedef struct {
     rc3ds_span values;
 } rc3ds_state_read_response;
 
+typedef struct {
+    uint8_t action;
+    uint32_t frames;
+} rc3ds_frame_control_request;
+
+typedef struct {
+    uint8_t held;
+    uint32_t frame;
+    uint32_t to_run;
+} rc3ds_frame_control_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT;
@@ -382,8 +402,10 @@ extern const rc3ds_layout RC3DS_MEMORY_STATUS_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_MEMORY_STATUS_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_STATE_READ_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_STATE_READ_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_FRAME_CONTROL_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 61
+#define RC3DS_LAYOUT_COUNT 63
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

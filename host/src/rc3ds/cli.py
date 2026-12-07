@@ -15,7 +15,14 @@ from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
-from rc3ds.probe import InputStalledError, Probe, Screen
+from rc3ds.probe import (
+    HELD_INPUT,
+    MOST_FRAMES_A_STEP,
+    FrameStalledError,
+    InputStalledError,
+    Probe,
+    Screen,
+)
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
     DeviceInfoResponse,
@@ -209,14 +216,18 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
         print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
     memory = await probe.memory_status()
     budgets: list[metrics.Budget] = arguments.budgets
-    if not timed.frames:
-        print("no frames timed yet: the game has not called aptMainLoop twice")
+    summary = metrics.summarize(timed.start, timed.frames)
+    if summary is None:
+        print(
+            f"every frame, {len(timed.frames)}, was held for stepping"
+            if timed.frames
+            else "no frames timed yet: the game has not called aptMainLoop twice"
+        )
         print()
         print(metrics.describe_memory(memory))
         if budgets:
             raise BudgetError("no frames were timed to check the budgets against")
         return
-    summary = metrics.summarize(timed.start, timed.frames)
     print(metrics.describe(summary))
     print()
     print(metrics.describe_memory(memory))
@@ -227,6 +238,24 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
     print(report)
     if failed:
         raise BudgetError(f"{failed} of {len(budgets)} budgets failed")
+
+
+async def _pause(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    held = await Probe(connection).pause()
+    print(f"held at frame {held.frame}")
+
+
+async def _step(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    held = await Probe(connection).step(arguments.frames)
+    print(f"held at frame {held.frame}")
+
+
+async def _resume(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    running = await Probe(connection).resume()
+    print(f"running from frame {running.frame}")
 
 
 async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -260,6 +289,16 @@ def _budget(text: str) -> metrics.Budget:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def _frames(text: str) -> int:
+    try:
+        frames = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of frames") from None
+    if not 1 <= frames <= MOST_FRAMES_A_STEP:
+        raise argparse.ArgumentTypeError(f"a step runs 1 to {MOST_FRAMES_A_STEP} frames")
+    return frames
+
+
 def _seconds(text: str) -> float:
     try:
         seconds = float(text)
@@ -291,6 +330,9 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     played = describe_steps(steps)
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
+        return
+    if not await probe.runs_freely():
+        print(f"queued {played}: {HELD_INPUT}")
         return
     await probe.wait_for_input()
     print(f"played {played}, in {time.monotonic() - started:.2f} s")
@@ -478,6 +520,33 @@ def _parser() -> argparse.ArgumentParser:
     )
     timed.set_defaults(run=_metrics)
 
+    pause = commands.add_parser(
+        "pause",
+        help="hold the running game at the start of its next frame",
+        description=(
+            "The game holds where it calls aptMainLoop, with its last frame on screen. "
+            "Screenshots, logs, state and stop still answer, and the HOME Menu still works. "
+            "Input played while it holds waits for the frames that read it."
+        ),
+    )
+    pause.set_defaults(run=_pause)
+
+    step = commands.add_parser(
+        "step",
+        help="run the game a number of frames, then hold it again",
+        description="Input is read once a frame, so the same input and steps give the same frames.",
+    )
+    step.add_argument(
+        "frames",
+        nargs="?",
+        default=1,
+        type=_frames,
+        help="how many frames to run, 1 by default",
+    )
+    step.set_defaults(run=_step)
+
+    commands.add_parser("resume", help="let a held game run freely again").set_defaults(run=_resume)
+
     watched = commands.add_parser(
         "state",
         help="show the values the running game watches",
@@ -568,6 +637,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         TargetError,
         InputSyntaxError,
         InputStalledError,
+        FrameStalledError,
         symbols.SymbolsError,
         BudgetError,
         state.StateError,

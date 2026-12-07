@@ -6,7 +6,7 @@
 
 #include <string.h>
 
-enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10, SAMPLE_SIZE = 12 };
+enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10, SAMPLE_SIZE = 13 };
 
 typedef struct {
     uint8_t bytes[SINK_CAPACITY];
@@ -26,6 +26,7 @@ typedef struct {
     rc3ds_crash crash;
     rc3ds_metrics metrics;
     rc3ds_state state;
+    rc3ds_pacer pacer;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -91,6 +92,7 @@ static void start(fixture *test)
     rc3ds_input_init(&test->input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&test->crash);
     rc3ds_metrics_init(&test->metrics, 1000000u);
+    rc3ds_pacer_init(&test->pacer);
     rc3ds_probe_config probe = {
         .log = &test->log,
         .screens = {capture_fake_screens, &test->screens},
@@ -99,6 +101,7 @@ static void start(fixture *test)
         .metrics = &test->metrics,
         .memory = {read_fake_memory, NULL},
         .state = &test->state,
+        .pacer = &test->pacer,
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -499,6 +502,53 @@ static void the_state_serves_each_value_by_name_from_the_last_frame(void)
     CHECK(response.values.length == 0);
 }
 
+static rc3ds_frame_header order_frames(fixture *test, uint8_t action, uint32_t frames,
+                                       rc3ds_frame_control_response *response)
+{
+    rc3ds_frame_control_request order = {.action = action, .frames = frames};
+    rc3ds_frame_header reply =
+        exchange(test, RC3DS_TYPE_FRAME_CONTROL, &RC3DS_FRAME_CONTROL_REQUEST_LAYOUT, &order);
+    if (reply.type == RC3DS_TYPE_FRAME_CONTROL)
+        CHECK(decode_reply(test, &reply, &RC3DS_FRAME_CONTROL_RESPONSE_LAYOUT, response));
+    return reply;
+}
+
+static void frame_orders_reach_the_pacer_and_answer_with_its_status(void)
+{
+    static fixture test;
+    rc3ds_frame_control_response response = {0};
+    start(&test);
+    rc3ds_pacer_frame(&test.pacer);
+    rc3ds_pacer_frame(&test.pacer);
+
+    order_frames(&test, RC3DS_FRAME_ACTION_PAUSE, 0, &response);
+    CHECK(response.held == 0 && response.frame == 1 && response.to_run == 0);
+    CHECK(rc3ds_pacer_frame(&test.pacer));
+    order_frames(&test, RC3DS_FRAME_ACTION_STATUS, 0, &response);
+    CHECK(response.held == 1 && response.frame == 2 && response.to_run == 0);
+    order_frames(&test, RC3DS_FRAME_ACTION_STEP, 5, &response);
+    CHECK(response.held == 1 && response.to_run == 5);
+    order_frames(&test, RC3DS_FRAME_ACTION_RUN, 0, &response);
+    CHECK(response.to_run == RC3DS_PACER_FREE);
+}
+
+static void a_step_of_no_frames_or_an_unknown_order_is_refused(void)
+{
+    static fixture test;
+    rc3ds_frame_control_response response = {0};
+    start(&test);
+
+    rc3ds_frame_header none = order_frames(&test, RC3DS_FRAME_ACTION_STEP, 0, &response);
+    CHECK(error_code_of(&test, &none) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    rc3ds_frame_header endless =
+        order_frames(&test, RC3DS_FRAME_ACTION_STEP, RC3DS_PACER_FREE, &response);
+    CHECK(error_code_of(&test, &endless) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    rc3ds_frame_header unknown = order_frames(&test, 9, 1, &response);
+    CHECK(error_code_of(&test, &unknown) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+
+    CHECK(rc3ds_pacer_status_now(&test.pacer).to_run == RC3DS_PACER_FREE);
+}
+
 int main(void)
 {
     RUN(a_stop_request_is_answered_and_raises_the_flag);
@@ -517,5 +567,7 @@ int main(void)
     RUN(the_memory_comes_from_its_source);
     RUN(the_state_has_no_values_before_the_first_frame);
     RUN(the_state_serves_each_value_by_name_from_the_last_frame);
+    RUN(frame_orders_reach_the_pacer_and_answer_with_its_status);
+    RUN(a_step_of_no_frames_or_an_unknown_order_is_refused);
     return check_failures == 0 ? 0 : 1;
 }

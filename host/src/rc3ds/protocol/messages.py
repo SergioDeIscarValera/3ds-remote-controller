@@ -60,6 +60,13 @@ class StateKind(IntEnum):
     TEXT = 4
 
 
+class FrameAction(IntEnum):
+    STATUS = 0
+    RUN = 1
+    PAUSE = 2
+    STEP = 3
+
+
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -98,11 +105,13 @@ class FrameSample(Record):
         Field("frame_us", FieldType.U32),
         Field("cpu_us", FieldType.U32),
         Field("gpu_us", FieldType.U32),
+        Field("held", FieldType.U8),
     )
 
     frame_us: int
     cpu_us: int
     gpu_us: int
+    held: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -692,3 +701,29 @@ class StateReadResponse(Message):
 
     frame: int
     values: tuple[StateValue, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FrameControlRequest(Message):
+    TYPE: ClassVar[int] = 138
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("action", FieldType.U8, FrameAction),
+        Field("frames", FieldType.U32),
+    )
+
+    action: FrameAction
+    frames: int
+
+
+@dataclass(frozen=True, slots=True)
+class FrameControlResponse(Message):
+    TYPE: ClassVar[int] = 138
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("held", FieldType.U8),
+        Field("frame", FieldType.U32),
+        Field("to_run", FieldType.U32),
+    )
+
+    held: int
+    frame: int
+    to_run: int
