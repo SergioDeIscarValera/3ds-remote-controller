@@ -8,7 +8,15 @@ Early development. The console agent, the `rc3ds` command line and the `rc3ds-mc
 
 ## Usage
 
-The agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
+The first install goes through FBI. Build the agent, serve it, and scan the QR code with FBI's Remote Install, Scan QR Code:
+
+```sh
+make -C device/agent/ctr cia
+cd host
+uv run rc3ds bootstrap ../device/agent/ctr/rc3ds-agent.cia --qr agent-qr.png
+```
+
+After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
 ```sh
 cd host
