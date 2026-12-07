@@ -1,0 +1,24 @@
+name = "every kind of input reaches the demo on the frames it steps"
+
+[[steps]]
+launch = "000400000F3D5B00"
+paused = true
+
+[[steps]]
+input = ["a", "wait:2", "touch=100,50", "circle=0,100:3", "x"]
+
+[[steps]]
+step = 12
+
+[[steps]]
+expect = ["a_presses == 1", "busy == true"]
+
+[[steps]]
+log = "frame 0 pressed 00000001"
+
+[[steps]]
+log = "touch 100,50"
+
+[[steps]]
+screenshot = "goldens/input.png"
+screen = "top"
