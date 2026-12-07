@@ -101,7 +101,7 @@ static rc3ds_platform_result title_launch(void *context, uint64_t title_id)
 {
     ctr_platform_state *state = context;
     memset(deliver_buffer, 0, sizeof deliver_buffer);
-    rc3ds_launch_argument_write(rc3ds_own_title_id(), deliver_buffer);
+    rc3ds_launch_argument_write(rc3ds_own_title_id(), 0, deliver_buffer);
     aptSetChainloader(title_id, MEDIATYPE_SD);
     aptSetChainloaderArgs(deliver_buffer, sizeof deliver_buffer, NULL);
     state->launch_pending = true;
