@@ -237,6 +237,18 @@ The demo's idle CPU median was 0.28 ms with the performance log read on the main
 
 At two decimals the first failure read as 16.80 ms against a limit of 16.8. Budget lines now show times to the microsecond.
 
+### State values
+
+The probe demo, build 226, watched four values through `rc3ds_game.h`: its frame counter, the times A was pressed, the busy-work switch and its scene name. `rc3ds state` read them from the copy taken at the start of each frame.
+
+| Check | Result |
+|---|---|
+| After launch | frame 64: `frames = 64`, `a_presses = 0`, `busy = false`, `scene = "title"` |
+| After `rc3ds input a wait:10 a x wait:5` | `a_presses = 2`, `busy = true`, `scene = "playing"` |
+| 300 reads in a row over one connection | the frame counter equalled the copy's frame in all 300, and frames never went back; round trip 5.9 ms median, 23.1 ms p95, 34.2 ms max |
+| A name the demo does not watch | refused with the names it does watch, exit status 1 |
+| Frames meanwhile | 191 over 3.19 s, none late; CPU median 0.28 ms, as before the change |
+
 ### The game through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
