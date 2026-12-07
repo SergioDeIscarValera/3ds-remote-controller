@@ -3,7 +3,17 @@ import struct
 import pytest
 
 from rc3ds.protocol.messages import StateKind, StateReadResponse, StateValue
-from rc3ds.state import State, StateError, describe, read, text_of, value_of
+from rc3ds.state import (
+    Condition,
+    ConditionSyntaxError,
+    State,
+    StateError,
+    describe,
+    parse_condition,
+    read,
+    text_of,
+    value_of,
+)
 
 
 def float32(value: float) -> int:
@@ -97,3 +107,86 @@ def test_a_name_the_game_does_not_watch_is_refused_with_those_it_does() -> None:
         state.pick(["level", "coins"])
     with pytest.raises(StateError, match="watches no values, so not level"):
         State(1, {}).pick(["level"])
+
+
+PLAYING = State(
+    frame=90, values={"score": 120, "speed": 1.5, "lives": -1, "busy": False, "scene": "playing"}
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "condition"),
+    [
+        ("score >= 100", Condition("score", ">=", 100)),
+        ("  speed<1.75 ", Condition("speed", "<", 1.75)),
+        ("lives == -1", Condition("lives", "==", -1)),
+        ("speed > 1e-3", Condition("speed", ">", 0.001)),
+        ("busy != true", Condition("busy", "!=", True)),
+        ('scene == "playing"', Condition("scene", "==", "playing")),
+        ('scene != "a \\"quoted\\" é"', Condition("scene", "!=", 'a "quoted" é')),
+        ("player.x-2_b <= 3", Condition("player.x-2_b", "<=", 3)),
+    ],
+)
+def test_a_condition_reads_as_name_comparison_and_value(text: str, condition: Condition) -> None:
+    parsed = parse_condition(text)
+
+    assert parsed == condition
+    assert type(parsed.expected) is type(condition.expected)
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        ("score", "is not NAME OP VALUE"),
+        ("score = 3", "is not NAME OP VALUE"),
+        ("a name == 3", "is not NAME OP VALUE"),
+        ("score >= ", "not a number, true, false or a text"),
+        ("scene == playing", "not a number, true, false or a text"),
+        ('scene == "open', "not a number, true, false or a text"),
+        ("score >= 1.", "not a number, true, false or a text"),
+        ('scene < "b"', "orders text; use == or !="),
+        ("busy > false", "orders true or false; use == or !="),
+    ],
+)
+def test_a_condition_that_cannot_be_read_is_refused(text: str, complaint: str) -> None:
+    with pytest.raises(ConditionSyntaxError, match=complaint):
+        parse_condition(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "score == 120",
+        "score >= 120",
+        "score > 119",
+        "score != 7",
+        "speed == 1.5",
+        "speed < 2",
+        "lives < 0",
+        "busy == false",
+        'scene == "playing"',
+        'scene != "title"',
+    ],
+)
+def test_a_condition_that_holds_gives_no_reason(text: str) -> None:
+    assert parse_condition(text).check(PLAYING) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("score > 120", "score > 120 does not hold: score is 120"),
+        ('scene == "title"', 'scene == "title" does not hold: scene is "playing"'),
+        ("busy == true", "busy == true does not hold: busy is false"),
+        ("score == true", "score == true cannot hold: score is a number, 120"),
+        ('busy == "no"', 'busy == "no" cannot hold: busy is true or false, false'),
+        ("scene >= 3", 'scene >= 3 cannot hold: scene is text, "playing"'),
+    ],
+)
+def test_a_condition_that_fails_says_what_the_value_was(text: str, reason: str) -> None:
+    assert parse_condition(text).check(PLAYING) == reason
+
+
+def test_a_condition_on_a_value_not_watched_names_those_that_are() -> None:
+    with pytest.raises(StateError, match="does not watch a value named level; it watches score"):
+        parse_condition("level == 2").check(PLAYING)
