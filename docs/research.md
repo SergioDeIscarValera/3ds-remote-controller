@@ -249,6 +249,7 @@ The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
 | `play_input` of `a:3 wait touch=160,120:2`, `screenshot` | 3 steps, 6 frames, played in 0.12 s, then both screens; 0.23 s for the call |
 | `crash_report` after SELECT | data abort at address 0, with registers and stack, in 0.02 s |
 | `stop_game` after the crash | the agent answered 2.8 s later |
+| `game_metrics`, 2 s of `gpusprites`, budgets `frame.p95<=16.8ms`, `late==0`, `gpu.p95<10ms` | 384 sprites: 120 frames, every budget held; 768 sprites: 122 frames, 36 late, p95 22.40 ms, GPU p95 14.19 ms, every budget failed; 2.06 and 2.22 s for the calls |
 
 ### The agent
 
