@@ -4,7 +4,27 @@ Build, deploy, run, observe and test Nintendo 3DS homebrew on a real console ove
 
 ## Status
 
-Early development. The protocol, the simulator, the console agent and the `rc3ds` command line exist and are tested without hardware. The agent has not been validated on a console yet, and there is no MCP server or in-game probe.
+Early development. The console agent, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state, and move files on the SD card. The in-game probe (logs, screenshots, input, metrics) comes next.
+
+## Usage
+
+The agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
+
+```sh
+cd host
+uv run rc3ds discover
+uv run rc3ds info
+uv run rc3ds install game.cia --launch
+uv run rc3ds push assets.bin /3ds/game/
+uv run rc3ds ls /3ds/game
+uv run rc3ds pull /3ds/game/log.txt
+```
+
+To give Claude Code the same operations as MCP tools:
+
+```sh
+claude mcp add rc3ds -- uv run --directory "$PWD/host" --extra mcp rc3ds-mcp
+```
 
 ## Documentation
 

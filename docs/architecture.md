@@ -1,6 +1,6 @@
 # Architecture
 
-Status: scope and license confirmed on 2026-12-06. The five hardware risks were measured the same day on an Old 3DS XL. Phase 2 is complete; phase 3 is implemented and tested on the simulator and in Azahar, and not yet run on a console. The facts behind each choice are in [research.md](research.md).
+Status: scope and license confirmed on 2026-12-06. The five hardware risks were measured the same day on an Old 3DS XL. Phases 1 and 2 are complete. Phase 3 is validated on the console, except for the QR first install. The facts behind each choice are in [research.md](research.md).
 
 ## Goal
 
@@ -165,7 +165,7 @@ Each phase is a series of small pull requests into `develop`.
 | 0 Foundations | Repository, license, CI skeleton, conventions, these documents | no |
 | 1 Spikes | Done 2026-12-06: the five risks below measured on hardware | yes |
 | 2 Protocol | Done 2026-12-06: `core`, schema and code generation, simulator, Python client, golden bytes, fuzzing | no |
-| 3 Agent | In progress. Validated on the console: device info, install, launch, delete, self-update and discovery, through the `rc3ds` command line and the `rc3ds-mcp` server. Remaining: files, QR first install | yes |
+| 3 Agent | In progress. Validated on the console: device info, install, launch, delete, self-update, discovery and SD card files, through the `rc3ds` command line and the `rc3ds-mcp` server. Remaining: QR first install | yes |
 | 4 Probe | Logs, screenshot, input, return to agent, crash capture and symbolication | yes |
 | 5 Metrics | Frame, CPU, GPU and memory telemetry; budget assertions | yes |
 | 6 Tests | Scenario runner, golden images, frame stepping, state values, hardware suite | yes |

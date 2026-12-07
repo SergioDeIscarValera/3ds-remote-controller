@@ -154,6 +154,22 @@ Builds 93 (queries) and 95 (announcements) on UDP 33300, host on the same Wi-Fi 
 
 Broadcasts from another PC on the network did reach the host, so the loss is on the console's receive side. That matches 802.11 power saving, where a station may sleep through the beacons that carry buffered broadcasts while unicast frames wait for it. The console's MAC seen by the host is locally administered (`ae:…`), which suggests the repeater translates addresses.
 
+### Files
+
+Builds 123 and 124, driven from the host on the same Wi-Fi network.
+
+| Operation | Result |
+|---|---|
+| Write 1 MiB, then read it back | 297 KiB/s write, 390 KiB/s read, identical |
+| `rc3ds push`, then `rc3ds pull`, 2 MiB | 373 KiB/s up, 438 KiB/s down, identical |
+| List 300 entries with 200-byte names | 24.4 s through stdio, 0.84 s through `FSDIR_Read` |
+| List the SD card root, 20 entries | 0.05 s |
+| Read a missing file; list a missing directory | `0x2` (`ENOENT` from stdio); `0xC8804478` (FS service) |
+
+- `readdir` in devkitARM gives no size, and `stat` costs about 80 ms per entry on the console. The agent therefore lists directories with `FSUSER_OpenDirectory` and `FSDIR_Read`, which return name, attributes and size in batches.
+- `rename` on the console does not replace an existing file. A write goes to `<path>.rc3ds-part`, and committing it removes the old file first.
+- File transfers reach about half to two thirds of the raw TCP rates measured above. Whether the SD card or the agent loop takes the rest is not measured yet.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
