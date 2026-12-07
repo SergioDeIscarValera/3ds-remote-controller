@@ -12,7 +12,7 @@ CFLAGS   := -std=c17 -g -O1 $(WARNINGS) $(SANITIZE) -I$(CORE)/include -I$(NET)/i
 SHARED   := src/arguments.c $(wildcard $(CORE)/src/*.c) $(wildcard $(NET)/src/*.c)
 AGENT_SOURCES := src/main.c src/posix_platform.c $(wildcard $(AGENT)/src/*.c) \
                  $(wildcard $(AGENT)/stdio/*.c)
-PROBE_SOURCES := src/probe_main.c $(wildcard $(PROBE)/src/*.c)
+PROBE_SOURCES := src/probe_main.c src/test_screens.c $(wildcard $(PROBE)/src/*.c)
 HEADERS  := $(wildcard src/*.h) $(wildcard $(CORE)/include/rc3ds/*.h) \
             $(wildcard $(NET)/include/rc3ds/*.h) $(wildcard $(AGENT)/include/rc3ds/*.h) \
             $(wildcard $(AGENT)/stdio/*.h) $(wildcard $(PROBE)/include/rc3ds/*.h)

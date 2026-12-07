@@ -3,6 +3,7 @@
 #include "arguments.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/probe.h"
+#include "test_screens.h"
 
 #include <netinet/in.h>
 #include <stdio.h>
@@ -13,7 +14,8 @@
 #define TICK_MS 100
 
 /* A game that links the probe. Its output is "probe simulator ready" and then
-   "tick N" every 100 ms; it records "stop" in events.log and exits when stopped. */
+   "tick N" every 100 ms, its screens show the test pattern, and it records
+   "stop" in events.log and exits when stopped. */
 static const rc3ds_identity IDENTITY = {
     .role = RC3DS_ROLE_PROBE,
     .build = 0,
@@ -54,7 +56,11 @@ int main(int argc, char **argv)
         return 2;
 
     rc3ds_log_init(&log);
-    rc3ds_probe_init(&probe, &log);
+    rc3ds_probe_config probe_config = {
+        .log = &log,
+        .screens = {test_screens_capture, NULL},
+    };
+    rc3ds_probe_init(&probe, &probe_config);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
         .port = port,

@@ -7,6 +7,9 @@
    socExit      open twice and closes without counting its users.
    consoleInit  replaces stdout and stderr, so the probe captures them again.
 
+   Each call to aptMainLoop also hands over the frame on screen when a screenshot
+   is waiting for it, since no frame is being drawn there.
+
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
@@ -14,6 +17,7 @@
 #include "rc3ds/endpoint.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
+#include "screens_ctr.h"
 
 #include <3ds.h>
 
@@ -220,7 +224,12 @@ static void start(void)
 {
     probe.started = true;
     return_to_the_agent_on_exit();
-    rc3ds_probe_init(&probe.probe, &output.log);
+    rc3ds_probe_config config = {
+        .log = &output.log,
+        .screens = {ctr_screens_capture, NULL},
+    };
+    ctr_screens_init();
+    rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
     if (!start_sockets())
         return;
@@ -244,6 +253,7 @@ bool __wrap_aptMainLoop(void)
     capture_output();
     if (!probe.started)
         start();
+    ctr_screens_between_frames();
     bool keep_running = __real_aptMainLoop();
     return keep_running && !(probe.running && rc3ds_probe_stop_requested(&probe.probe));
 }

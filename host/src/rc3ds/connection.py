@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections import deque
+from collections.abc import Callable, Iterable
 from itertools import count
 from types import TracebackType
 from typing import Self, TypeVar
@@ -15,6 +17,7 @@ ResponseT = TypeVar("ResponseT", bound=Message)
 
 _REQUEST_ID_MODULUS = 2**32
 REPLY_TIMEOUT = 10.0
+CHUNKS_IN_FLIGHT = 4
 _Reply = tuple[FrameHeader, bytes]
 
 
@@ -109,6 +112,28 @@ class Connection:
         self, message: Message, response_type: type[ResponseT], *, timeout: float | None = None
     ) -> ResponseT:
         return await self.post(message, response_type, timeout=timeout)
+
+    async def pipeline(
+        self,
+        requests: Iterable[Message],
+        reply_type: type[ResponseT],
+        on_reply: Callable[[ResponseT], None],
+        *,
+        timeout: float | None = None,
+    ) -> None:
+        """Keeps CHUNKS_IN_FLIGHT requests outstanding and hands replies over in order."""
+        in_flight: deque[asyncio.Task[ResponseT]] = deque()
+        try:
+            for request in requests:
+                in_flight.append(self.post(request, reply_type, timeout=timeout))
+                if len(in_flight) == CHUNKS_IN_FLIGHT:
+                    on_reply(await in_flight.popleft())
+            while in_flight:
+                on_reply(await in_flight.popleft())
+        finally:
+            for unconfirmed in in_flight:
+                unconfirmed.cancel()
+            await asyncio.gather(*in_flight, return_exceptions=True)
 
     async def _await_reply(
         self,

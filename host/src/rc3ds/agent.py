@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 import time
-from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import TypeVar
 
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.protocol.codec import Message
@@ -49,12 +46,10 @@ from rc3ds.protocol.messages import (
 INSTALL_CHUNK_SIZE = MAX_PAYLOAD
 FILE_WRITE_CHUNK_SIZE = MAX_PAYLOAD
 FILE_READ_CHUNK_SIZE = MAX_PAYLOAD - 4
-CHUNKS_IN_FLIGHT = 4
 TITLE_MANAGER_TIMEOUT = 120.0
 FILE_TIMEOUT = 60.0
 
 ProgressCallback = Callable[[int, int], None]
-ReplyT = TypeVar("ReplyT", bound=Message)
 
 
 class TransferError(Exception):
@@ -104,7 +99,7 @@ class Agent:
             InstallBeginRequest(len(cia)), InstallBeginResponse, timeout=TITLE_MANAGER_TIMEOUT
         )
         try:
-            await self._pipeline(
+            await self._connection.pipeline(
                 (InstallChunkRequest(chunk) for chunk in _chunks(cia, INSTALL_CHUNK_SIZE)),
                 InstallChunkResponse,
                 lambda acknowledged: _report(on_progress, acknowledged.received, len(cia)),
@@ -128,7 +123,7 @@ class Agent:
             FileWriteBeginRequest(path, len(data)), FileWriteBeginResponse, timeout=FILE_TIMEOUT
         )
         try:
-            await self._pipeline(
+            await self._connection.pipeline(
                 (FileWriteChunkRequest(chunk) for chunk in _chunks(data, FILE_WRITE_CHUNK_SIZE)),
                 FileWriteChunkResponse,
                 lambda acknowledged: _report(on_progress, acknowledged.received, len(data)),
@@ -158,7 +153,7 @@ class Agent:
             received += len(chunk.data)
             _report(on_progress, received, size)
 
-        await self._pipeline(
+        await self._connection.pipeline(
             (
                 FileReadRequest(path, offset, FILE_READ_CHUNK_SIZE)
                 for offset in range(received, size, FILE_READ_CHUNK_SIZE)
@@ -195,28 +190,6 @@ class Agent:
         await self._connection.request(
             DirectoryCreateRequest(path), DirectoryCreateResponse, timeout=FILE_TIMEOUT
         )
-
-    async def _pipeline(
-        self,
-        requests: Iterable[Message],
-        reply_type: type[ReplyT],
-        on_reply: Callable[[ReplyT], None],
-        *,
-        timeout: float,
-    ) -> None:
-        """Keeps CHUNKS_IN_FLIGHT requests outstanding and hands replies over in order."""
-        in_flight: deque[asyncio.Task[ReplyT]] = deque()
-        try:
-            for request in requests:
-                in_flight.append(self._connection.post(request, reply_type, timeout=timeout))
-                if len(in_flight) == CHUNKS_IN_FLIGHT:
-                    on_reply(await in_flight.popleft())
-            while in_flight:
-                on_reply(await in_flight.popleft())
-        finally:
-            for unconfirmed in in_flight:
-                unconfirmed.cancel()
-            await asyncio.gather(*in_flight, return_exceptions=True)
 
     async def _abandon(self, request: Message, reply_type: type[Message]) -> None:
         try:

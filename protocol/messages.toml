@@ -26,6 +26,14 @@ invalid_argument = 7
 file = 0
 directory = 1
 
+# The framebuffer formats of the 3DS display.
+[enums.pixel_format]
+rgba8 = 0
+bgr8 = 1
+rgb565 = 2
+rgb5a1 = 3
+rgba4 = 4
+
 [records.directory_entry]
 fields = [
     { name = "kind", type = "u8", enum = "entry_kind" },
@@ -221,4 +229,33 @@ response = [
     { name = "start", type = "u32" },
     { name = "next", type = "u32" },
     { name = "text", type = "rest" },
+]
+
+# Keeps the frame both screens show until the next screenshot; read its pixels
+# with screenshot_read, the top screen first. A screen is stored as the display
+# reads it: width columns from left to right, each one height pixels from the
+# bottom up. between_frames is 0 when the game did not reach its main loop in
+# time and the frame was read while it may have been drawing.
+[operations.screenshot]
+type = 130
+request = []
+response = [
+    { name = "top_format", type = "u8", enum = "pixel_format" },
+    { name = "top_width", type = "u16" },
+    { name = "bottom_format", type = "u8", enum = "pixel_format" },
+    { name = "bottom_width", type = "u16" },
+    { name = "height", type = "u16" },
+    { name = "size", type = "u32" },
+    { name = "between_frames", type = "u8" },
+]
+
+# Bytes of the last screenshot from offset on, at most length of them.
+[operations.screenshot_read]
+type = 131
+request = [
+    { name = "offset", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "data", type = "rest" },
 ]
