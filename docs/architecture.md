@@ -233,6 +233,12 @@ The probe reads `console.id` when the game starts and `pairings` at each `sessio
 
 The risk was the cost of sealing every frame on the console's ARM11. Measured in the first pull request, ChaCha20-Poly1305 runs at 6 MB/s there: the largest compressed screenshot, 190 KB, takes 32 ms, at most 7% of its round trip. Every frame is sealed. The figures are in [research](research.md#sealing-cost).
 
+### Self-update
+
+`install_begin` carries the title id the host reads from the CIA. When it names the agent itself, the agent arranges the jump to its own title before it replies to `install_finish`, and the reply sets `relaunching`. As for any launch, the endpoint reads no further requests, the reply goes out and the agent leaves its main loop; the console then starts the new build.
+
+The host waits for the old build to drop the connection, so that its last announcement is not taken for the new build. Then it waits for the agent to answer discovery again and reports the build that answered. `rc3ds install` skips `--launch` in that case, and `install_title` returns the build as `agent_restarted_as_build`. The simulator opens its port again on the same number when it installs itself.
+
 Pull requests, each validated on the console:
 
 1. Monocypher vendored, its test vectors in C and Python, and a throughput measurement on the console
