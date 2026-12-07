@@ -151,6 +151,21 @@ static void gpu_time_is_the_change_in_its_total_across_a_wrap(void)
     CHECK(out[1].gpu_us == 1000);
 }
 
+static void only_the_frame_held_for_stepping_is_marked(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0, 0);
+    rc3ds_metrics_held(&metrics);
+    rc3ds_metrics_frame(&metrics, 900000, 0);
+    rc3ds_metrics_frame(&metrics, 916700, 0);
+
+    CHECK(read_all(0, &start) == 2);
+    CHECK(out[0].held == 1 && out[0].frame_us == 900000);
+    CHECK(out[1].held == 0 && out[1].frame_us == 16700);
+}
+
 int main(void)
 {
     RUN(the_first_mark_only_starts_a_frame);
@@ -163,5 +178,6 @@ int main(void)
     RUN(overwritten_frames_move_the_start_on);
     RUN(a_cursor_beyond_the_last_frame_reads_from_the_oldest);
     RUN(gpu_time_is_the_change_in_its_total_across_a_wrap);
+    RUN(only_the_frame_held_for_stepping_is_marked);
     return check_failures == 0 ? 0 : 1;
 }

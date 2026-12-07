@@ -16,6 +16,7 @@ void rc3ds_metrics_init(rc3ds_metrics *metrics, uint64_t ticks_per_second)
     metrics->waited = 0;
     metrics->wait_start = 0;
     metrics->wait_depth = 0;
+    metrics->held = false;
 }
 
 static uint32_t microseconds(const rc3ds_metrics *metrics, uint64_t ticks)
@@ -42,6 +43,7 @@ void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_tota
             .frame_us = microseconds(metrics, frame),
             .cpu_us = microseconds(metrics, busy),
             .gpu_us = gpu_total_us - metrics->gpu_start_us,
+            .held = metrics->held ? 1 : 0,
         };
         atomic_store(&metrics->recorded, number + 1);
     }
@@ -49,6 +51,12 @@ void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_tota
     metrics->frame_start = now;
     metrics->gpu_start_us = gpu_total_us;
     metrics->waited = 0;
+    metrics->held = false;
+}
+
+void rc3ds_metrics_held(rc3ds_metrics *metrics)
+{
+    metrics->held = true;
 }
 
 void rc3ds_metrics_wait_begin(rc3ds_metrics *metrics, uint64_t now)

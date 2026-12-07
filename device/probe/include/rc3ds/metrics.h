@@ -25,6 +25,7 @@ typedef struct {
     uint64_t waited;
     uint64_t wait_start;
     uint32_t wait_depth;
+    bool held;
 } rc3ds_metrics;
 
 void rc3ds_metrics_init(rc3ds_metrics *metrics, uint64_t ticks_per_second);
@@ -32,6 +33,9 @@ void rc3ds_metrics_init(rc3ds_metrics *metrics, uint64_t ticks_per_second);
 /* A new frame starts at now, with gpu_total_us of GPU time so far; the one
    before it, if any, is recorded. */
 void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_total_us);
+
+/* The current frame was held for stepping, so its times say nothing about the game. */
+void rc3ds_metrics_held(rc3ds_metrics *metrics);
 
 /* The main thread waits from begin to end; waits inside a wait count once. */
 void rc3ds_metrics_wait_begin(rc3ds_metrics *metrics, uint64_t now);
