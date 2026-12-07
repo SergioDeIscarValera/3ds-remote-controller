@@ -46,10 +46,11 @@ static bool next_entry(void *context, rc3ds_entry_info *entry)
         return false;
     const FS_DirectoryEntry *found = &state->batch[state->next++];
     bool is_directory = (found->attributes & FS_ATTRIBUTE_DIRECTORY) != 0;
-    ssize_t length = utf16_to_utf8((uint8_t *)entry->name, found->name, sizeof entry->name - 1);
-    size_t end = length < 0 ? 0 : (size_t)length;
 
-    entry->name[end < sizeof entry->name ? end : sizeof entry->name - 1] = '\0';
+    /* A long name is cut at a whole character, short of the last byte, so
+       clearing first keeps the cut name terminated. */
+    memset(entry->name, 0, sizeof entry->name);
+    utf16_to_utf8((uint8_t *)entry->name, found->name, sizeof entry->name - 1);
     entry->kind = is_directory ? RC3DS_ENTRY_KIND_DIRECTORY : RC3DS_ENTRY_KIND_FILE;
     entry->size = is_directory                   ? 0
                   : found->fileSize > UINT32_MAX ? UINT32_MAX
