@@ -52,6 +52,9 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "--strict-markers"
+addopts = "--strict-markers -m 'not hardware'"
+markers = [
+    "hardware: runs on the console at RC3DS_HOST with the probe demo; select with -m hardware",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

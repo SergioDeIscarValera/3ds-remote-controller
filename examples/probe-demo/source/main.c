@@ -5,9 +5,11 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define FRAMES_PER_SECOND 60
 #define BUSY_TICKS (SYSCLOCK_ARM11 / 200)
+#define CIRCLE_DEADZONE 15
 
 /* Spends 5 ms of CPU each frame while on, so the probe's metrics have a load to show. */
 static void spend_cpu(bool *busy)
@@ -31,6 +33,13 @@ static void crash_on_request(u32 frame)
         assert(frame == 0);
 }
 
+/* The pad reads a few units off centre at rest, differently on each console, so
+   the output, and screenshots of it, would differ between consoles without this. */
+static int outside_deadzone(s16 offset)
+{
+    return abs(offset) < CIRCLE_DEADZONE ? 0 : offset;
+}
+
 static void report_input(u32 frame)
 {
     u32 pressed = hidKeysDown();
@@ -44,7 +53,7 @@ static void report_input(u32 frame)
     hidCircleRead(&circle);
     printf("frame %lu pressed %08lx released %08lx touch %u,%u circle %d,%d\n",
            (unsigned long)frame, (unsigned long)pressed, (unsigned long)released, touch.px,
-           touch.py, circle.dx, circle.dy);
+           touch.py, outside_deadzone(circle.dx), outside_deadzone(circle.dy));
 }
 
 /* "title" until A is first pressed, then "playing". */

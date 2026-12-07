@@ -318,6 +318,12 @@ The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
 | `stop_game` after the crash | the agent answered 2.8 s later |
 | `game_metrics`, 2 s of `gpusprites`, budgets `frame.p95<=16.8ms`, `late==0`, `gpu.p95<10ms` | 384 sprites: 120 frames, every budget held; 768 sprites: 122 frames, 36 late, p95 22.40 ms, GPU p95 14.19 ms, every budget failed; 2.06 and 2.22 s for the calls |
 
+### Hardware suite
+
+`uv run pytest -m hardware` on the console with the probe demo, rebuilt with the deadzone below and still reporting build 243: 3 passed in 40.4 s. The demo's three scenarios, its golden images included, took 27.9 s, and a crash reported and the return to the agent 6.0 s. The same scenarios passed three times in a row through `rc3ds test`, in 28.0 to 30.3 s.
+
+The first golden images showed `circle -5,-8` on every line the demo printed: this console's circle pad reads a few units off centre at rest, and another console reads other figures. The demo now reads the pad through a deadzone of 15, so it prints `circle 0,0` at rest and `0,100` for the input played, the same on every console.
+
 ### Tests through MCP
 
 The `rc3ds-mcp` tools drove the probe demo, build 243, from one client session.

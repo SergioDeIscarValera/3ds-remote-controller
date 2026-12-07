@@ -59,9 +59,11 @@ FAIL  a wrong expectation fails (scenarios/b-wrong.toml), 6.1 s
       step 4, expect a_presses == 2: at frame 10, a_presses == 2 does not hold: a_presses is 1
       screenshot rc3ds-results/b-wrong.failure.png
       last output:
-        frame 0 pressed 00000001 released 00000000 touch 0,0 circle -5,-8
-        frame 3 pressed 00000000 released 00000001 touch 0,0 circle -5,-8
+        frame 0 pressed 00000001 released 00000000 touch 0,0 circle 0,0
+        frame 3 pressed 00000000 released 00000001 touch 0,0 circle 0,0
 2 scenarios: 1 passed, 1 failed in 19.0 s
 ```
+
+[`examples/probe-demo/scenarios`](../examples/probe-demo/scenarios) holds the probe demo's scenarios and golden images.
 
 A scenario that launches its game paused, plays input on the frames it steps and checks held frames sees the same frames on every run. One that lets the game run freely depends on timing: check it with `until` and `log`, which wait, rather than with `expect` after a `wait`.

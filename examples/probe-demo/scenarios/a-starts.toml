@@ -1,0 +1,31 @@
+name = "A starts the demo"
+
+[[steps]]
+launch = "000400000F3D5B00"
+paused = true
+
+[[steps]]
+expect = ['scene == "title"', "a_presses == 0", "frames == 0", "busy == false"]
+
+[[steps]]
+input = ["a:3"]
+
+[[steps]]
+step = 70
+
+[[steps]]
+expect = ['scene == "playing"', "a_presses == 1", "frames == 70"]
+
+[[steps]]
+screenshot = "goldens/started.png"
+screen = "top"
+
+[[steps]]
+log = "second 1"
+
+[[steps]]
+until = "frames >= 130"
+
+[[steps]]
+screenshot = "goldens/second-2.png"
+screen = "top"

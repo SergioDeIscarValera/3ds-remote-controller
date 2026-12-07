@@ -1,0 +1,24 @@
+name = "the demo keeps 60 fps, and X adds CPU work"
+
+[[steps]]
+launch = "000400000F3D5B00"
+
+[[steps]]
+until = "frames >= 60"
+
+[[steps]]
+metrics = ["frame.p95<=17ms", "late==0", "cpu.p50<5ms"]
+seconds = 2
+
+[[steps]]
+input = ["x"]
+
+[[steps]]
+until = "busy == true"
+
+[[steps]]
+metrics = ["cpu.p50>=5ms", "frame.p95<=17ms"]
+seconds = 2
+
+[[steps]]
+stop = true
