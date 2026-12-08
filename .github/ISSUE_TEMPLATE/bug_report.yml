@@ -1,0 +1,63 @@
+name: Bug report
+description: Something on the console or the host does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A security vulnerability goes through [private reporting](https://github.com/SergioDeIscarValera/3ds-remote-controller/security/advisories/new), not here.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Console agent
+        - Probe in a game
+        - rc3ds command line
+        - rc3ds-mcp server
+        - Claude Code plugin or skills
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. rc3ds install game.cia --launch
+        2. rc3ds screenshot shot.png
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: host-version
+    attributes:
+      label: Host version
+      description: The output of `rc3ds --version`.
+      placeholder: rc3ds X.Y.Z
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console
+      description: The output of `rc3ds info`, or the model, system version and Luma3DS version if the console does not answer.
+      render: text
+  - type: input
+    id: host-system
+    attributes:
+      label: Host system
+      placeholder: Ubuntu 24.04, Python 3.12
+  - type: textarea
+    id: output
+    attributes:
+      label: Output, logs or crash report
+      description: Error messages, `rc3ds logs`, or `rc3ds crash --elf game.elf`. Remove anything private first.
+      render: text
