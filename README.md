@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/b38d7201-8f5d-47eb-bd4f-d3b7d72ae726
 - **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`.
 - **No address to type.** The agent announces itself on the network every 2 s.
 - **Paired and sealed.** A host pairs once, with a six-digit code shown on both screens; the console serves no other host, and every frame after that is sealed with ChaCha20-Poly1305. A sealed install of the agent takes 4.9 to 5.4 s.
-- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 500 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 3 tests in 42.6 s.
+- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, nearly 800 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 4 tests in 75.4 s. An hour of install, launch, input, screenshot, crash and return passed 286 cycles out of 286.
 
 <div align="center">
 <img src="docs/readme/loop.svg" width="100%" alt="The loop, measured on an Old 3DS XL. Deploy: rc3ds install game.cia --launch, 226 KiB over the old build in 4.5 to 7.2 s. See: rc3ds screenshot, both screens back on the host in 79 to 309 ms. Drive: rc3ds input, the input lands on the same frames every run. Hold: a paused launch and rc3ds step 70, two runs give two screenshots with the same bytes. Measure: rc3ds metrics with a p95 budget of 16.8 ms fails at 22.73 ms with 768 sprites, exit status 1. Crash: rc3ds crash maps a data abort to its source line in 0.4 s.">
@@ -52,13 +52,14 @@ You need:
 - A 3DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) and [FBI](https://github.com/Steveice10/FBI), on the same network as your computer. Tested on an Old 3DS XL.
 - [uv](https://docs.astral.sh/uv/) on the computer, and [devkitPro](https://devkitpro.org/wiki/Getting_Started)'s devkitARM to build the agent and your games.
 
-The first install goes through FBI. Build the agent, serve it, and scan the QR code with FBI's Remote Install, Scan QR Code:
+The first install goes through FBI. Download `rc3ds-agent.cia` from the [latest release](https://github.com/SergioDeIscarValera/3ds-remote-controller/releases/latest), or build it with `make -C device/agent/ctr cia`. Serve it, and scan the QR code with FBI's Remote Install, Scan QR Code:
 
 ```sh
-make -C device/agent/ctr cia
 cd host
-uv run rc3ds bootstrap ../device/agent/ctr/rc3ds-agent.cia --qr agent-qr.png
+uv run rc3ds bootstrap path/to/rc3ds-agent.cia --qr agent-qr.png
 ```
+
+The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.0#subdirectory=host" rc3ds discover`.
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
@@ -155,14 +156,15 @@ A 3DS runs one application at a time, and Luma cannot start a background service
 
 ## Status
 
-Early development. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+Version 0.1.0, tested on an Old 3DS XL; see the [changelog](CHANGELOG.md). Hosts pair with the console, every frame is sealed, and the agent updates itself. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md): components, decisions, validation strategy and roadmap.
 - [Research](docs/research.md): the verified facts the design rests on, with sources.
 - [Scenarios](docs/scenarios.md): the scenario file format and `rc3ds test`.
-- [Contributing](CONTRIBUTING.md): branches, commits and pull requests.
+- [Changelog](CHANGELOG.md): what each release brings.
+- [Contributing](CONTRIBUTING.md): branches, commits, pull requests and releases.
 
 ## License
 

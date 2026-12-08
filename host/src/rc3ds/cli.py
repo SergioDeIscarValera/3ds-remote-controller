@@ -8,6 +8,7 @@ import socket
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from importlib.metadata import version
 from pathlib import Path
 from typing import get_args
 
@@ -554,6 +555,7 @@ _PAUSED_HELP = (
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rc3ds", description="Drive the rc3ds agent on a 3DS.")
+    parser.add_argument("--version", action="version", version=f"rc3ds {version('rc3ds')}")
     parser.add_argument(
         "--host",
         help="console address, optionally with :port "

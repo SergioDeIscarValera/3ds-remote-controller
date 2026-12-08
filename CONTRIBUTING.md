@@ -2,10 +2,11 @@
 
 ## Branches
 
-- `main`: released versions only.
+- `main`: released versions only, each tagged `vX.Y.Z`. The default branch.
 - `develop`: integration branch. Pull requests target it.
 - `feature/<area>-<topic>`: one change, branched from `develop`.
 - `spike/<topic>`: throwaway experiments. Never merged; their results go into `docs/`.
+- `release/X.Y.Z`: from `develop`: the version, the plugin's pinned tag and the changelog. Merged into `main`, tagged, then merged back into `develop`.
 
 ## Commits
 

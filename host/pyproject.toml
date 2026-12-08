@@ -1,6 +1,6 @@
 [project]
 name = "rc3ds"
-version = "0.0.0"
+version = "0.1.0"
 description = "Build, deploy and drive Nintendo 3DS homebrew on a real console"
 requires-python = ">=3.11"
 license = "MIT"

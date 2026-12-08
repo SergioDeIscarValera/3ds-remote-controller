@@ -18,6 +18,7 @@ HOST = REPOSITORY / "host"
 SKILLS = sorted((PLUGIN / "skills").glob("*/SKILL.md"))
 TOOL_CALL = re.compile(r"`([a-z_]+)\(([^`]*)\)`")
 ARGUMENT = re.compile(r"\b([a-z_]+)=(?!=)")
+GIT_SOURCE = re.compile(r"git\+https://[^\s\"`]+")
 
 
 def _json(path: Path) -> Any:
@@ -52,8 +53,20 @@ def test_the_mcp_command_installs_this_package_and_its_server() -> None:
     assert package == f"{project['name']}[mcp]"
     assert "mcp" in project["optional-dependencies"]
     assert script in project["scripts"]
-    assert source.startswith(f"git+{manifest['repository']}@")
-    assert source.endswith(f"#subdirectory={HOST.name}")
+    assert source == f"git+{manifest['repository']}@v{manifest['version']}#subdirectory={HOST.name}"
+
+
+@pytest.mark.parametrize(
+    "document",
+    [*SKILLS, REPOSITORY / "README.md"],
+    ids=lambda path: path.parent.name if path.name == "SKILL.md" else path.name,
+)
+def test_a_document_installs_the_same_release_as_the_plugin(document: Path) -> None:
+    command = _json(PLUGIN / ".mcp.json")["mcpServers"]["rc3ds"]
+    source = command["args"][1].split(" @ ")[1]
+
+    for mentioned in GIT_SOURCE.findall(document.read_text(encoding="utf-8")):
+        assert mentioned == source
 
 
 def test_there_are_four_skills() -> None:
