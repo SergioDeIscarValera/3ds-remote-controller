@@ -33,72 +33,6 @@ static void handle_log_read(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_LOG_READ_RESPONSE_LAYOUT, &response);
 }
 
-static bool is_known_encoding(uint8_t encoding)
-{
-    return encoding == RC3DS_SCREENSHOT_ENCODING_RAW ||
-           encoding == RC3DS_SCREENSHOT_ENCODING_LZ4_DELTA;
-}
-
-static void handle_screenshot(void *context, const rc3ds_request *request)
-{
-    rc3ds_probe *probe = context;
-    const rc3ds_screen_source *screens = &probe->config.screens;
-    rc3ds_screenshot_request wanted;
-
-    if (!rc3ds_request_decode(request, &RC3DS_SCREENSHOT_REQUEST_LAYOUT, &wanted))
-        return;
-    if (!is_known_encoding(wanted.encoding)) {
-        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT, "unknown encoding");
-        return;
-    }
-    probe->has_screenshot = false;
-    uint32_t result = screens->capture(screens->context, &probe->screenshot);
-    if (result != 0) {
-        rc3ds_request_fail_platform(request, result, "could not read the screens");
-        return;
-    }
-    rc3ds_screenshot_response layout = probe->screenshot.layout;
-    probe->served = (rc3ds_span){probe->screenshot.pixels, layout.size};
-    if (wanted.encoding == RC3DS_SCREENSHOT_ENCODING_LZ4_DELTA &&
-        !rc3ds_screen_encode(&probe->encoder, &probe->screenshot, &probe->served)) {
-        rc3ds_request_fail(request, RC3DS_ERROR_CODE_OPERATION_FAILED,
-                           "not enough memory to encode the screenshot");
-        return;
-    }
-    probe->has_screenshot = true;
-    layout.encoding = wanted.encoding;
-    layout.size = probe->served.length;
-    rc3ds_request_reply(request, &RC3DS_SCREENSHOT_RESPONSE_LAYOUT, &layout);
-}
-
-static void handle_screenshot_read(void *context, const rc3ds_request *request)
-{
-    rc3ds_probe *probe = context;
-    rc3ds_screenshot_read_request read;
-
-    if (!rc3ds_request_decode(request, &RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT, &read))
-        return;
-    if (!probe->has_screenshot) {
-        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_STATE, "no screenshot was taken");
-        return;
-    }
-    uint32_t size = probe->served.length;
-    if (read.offset > size) {
-        rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT,
-                           "the offset is past the end of the screenshot");
-        return;
-    }
-    uint32_t length = size - read.offset;
-    if (length > read.length)
-        length = read.length;
-    if (length > RC3DS_FRAME_MAX_PAYLOAD)
-        length = RC3DS_FRAME_MAX_PAYLOAD;
-    rc3ds_screenshot_read_response response = {
-        .data = {probe->served.data + read.offset, length},
-    };
-    rc3ds_request_reply(request, &RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT, &response);
-}
-
 _Static_assert(RC3DS_INPUT_MAX_STEPS == 512u, "the refusal below names the limit");
 
 static void handle_input_play(void *context, const rc3ds_request *request)
@@ -265,12 +199,13 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
 {
     atomic_init(&probe->stop_requested, false);
     probe->config = *config;
-    probe->has_screenshot = false;
-    rc3ds_screen_encoder_init(&probe->encoder);
+    rc3ds_screenshot_service_init(&probe->screenshots, config->screens);
     probe->routes[0] = (rc3ds_route){RC3DS_TYPE_PROBE_STOP, handle_stop, probe};
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
-    probe->routes[2] = (rc3ds_route){RC3DS_TYPE_SCREENSHOT, handle_screenshot, probe};
-    probe->routes[3] = (rc3ds_route){RC3DS_TYPE_SCREENSHOT_READ, handle_screenshot_read, probe};
+    probe->routes[2] =
+        (rc3ds_route){RC3DS_TYPE_SCREENSHOT, rc3ds_screenshot_service_take, &probe->screenshots};
+    probe->routes[3] = (rc3ds_route){RC3DS_TYPE_SCREENSHOT_READ, rc3ds_screenshot_service_read,
+                                     &probe->screenshots};
     probe->routes[4] = (rc3ds_route){RC3DS_TYPE_INPUT_PLAY, handle_input_play, probe};
     probe->routes[5] = (rc3ds_route){RC3DS_TYPE_INPUT_STATUS, handle_input_status, probe};
     probe->routes[6] = (rc3ds_route){RC3DS_TYPE_CRASH_REPORT, handle_crash_report, probe};
