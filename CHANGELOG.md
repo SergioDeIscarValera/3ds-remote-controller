@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Console agent
+
+- Takes screenshots of its own screens: `rc3ds screenshot` and `take_screenshot` show the agent when no game runs.
+
 ## 0.2.0, 2026-12-08
 
 Faster and lighter. Measured on an Old 3DS XL against 0.1.1 with `python -m rc3ds.bench`, medians of 5 runs before and 10 after; the figures are in [`docs/bench`](docs/bench) and [research](docs/research.md#bench).

@@ -642,7 +642,7 @@ def _parser() -> argparse.ArgumentParser:
     logs.set_defaults(run=_logs)
 
     screenshot = commands.add_parser(
-        "screenshot", help="save what the running game shows, or check it against a golden image"
+        "screenshot", help="save what the console shows, or check it against a golden image"
     )
     screenshot.add_argument(
         "file",

@@ -57,6 +57,7 @@ Consoles are found automatically; pass host only to choose among several.
 Build a .cia on this machine, then install_title with launch=true to run it.
 Files live on the SD card under absolute paths such as /3ds/game/log.txt.
 A console that cannot be found usually has the agent app closed or is asleep.
+take_screenshot shows the agent's screens when no game runs.
 
 A game built with the rc3ds probe answers in the agent's place while it runs:
 launch it with wait_for_game=true, then read_game_log, take_screenshot,
