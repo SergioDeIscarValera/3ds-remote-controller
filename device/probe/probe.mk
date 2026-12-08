@@ -16,7 +16,8 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=hidScanInput,--wrap=hidKeysHeld,--wrap=hidKeysDown,--wrap=hidKeysUp \
            -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \
            -Wl,--wrap=hidSetRepeatParameters,--wrap=__assert_func,--wrap=abort \
-           -Wl,--wrap=gspWaitForEvent,--wrap=gspWaitForAnyEvent,--wrap=gxCmdQueueWait
+           -Wl,--wrap=gspWaitForEvent,--wrap=gspWaitForAnyEvent,--wrap=gxCmdQueueWait \
+           -Wl,--wrap=__libctru_exit
 
 # The library's own Makefile decides whether it is out of date; its recipe here also
 # keeps devkitPro's generic %.a rule away from it.
