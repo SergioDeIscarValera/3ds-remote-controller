@@ -142,6 +142,29 @@ The exception handler leaves with `exit`, so the game's `atexit` functions run, 
 - **The write's stack.** It held the address of `exit`, which crt0 leaves as `main`'s return. No instruction before that address is a call, so the scan listed no calls, which is correct.
 - **The assert.** The scan found the return into `main.c:17` first. Below it were return addresses left by calls that had already returned: `snprintf` inside the wrapper, and `printf` in `report_input`. Without unwind tables a scan cannot tell those apart from live ones, so the command says that some may be left over.
 
+### Exit after a crash
+
+The second soak run hung the console in its 35th cycle. The demo had crashed on SELECT, the host had read the report and sent `stop`, and the agent never answered again. Luma showed an ARM11 prefetch abort in kernel mode while the demo was the current process: CPSR `0x60000033`, `pc` `0x60000012`, `lr` `0xFFF25D58`. The last data fault on record was a write to `0x0800B874`, in the game's heap, which was no longer mapped.
+
+libctru's `__libctru_exit` unmaps the linear heap and the heap, then calls `svcExitProcess`; the unmapping lets a homebrew loader reuse the memory. Every `threadCreate` stack lives in that heap. A diagnostic build printed where the threads' stacks were:
+
+| Thread | Address in the demo |
+|---|---|
+| GSP's event thread, a local in a VBlank callback | `0x0800B86C` |
+| The probe's socket buffer | `0x0800D000` to `0x0808D000` |
+| The probe's network thread, a local in its loop | `0x0809520C` |
+
+The fault was 8 bytes from the GSP event thread's frame. A game that leaves normally calls `gfxExit`, which stops that thread; a crashed game never does. When a VBlank woke the thread between the unmapping and the end of the process, it wrote to its stack, and the kernel died handling that fault: once in 30 crash exits over both runs, and never in 28 stops.
+
+Widening the window to 200 ms did not make it happen every time, since GSP stops waking the thread once the game has handed the screens over. A thread that wrote to its heap stack every millisecond did:
+
+| Build | Result |
+|---|---|
+| libctru's exit, with that thread | Hung at the first exit, a plain stop, with the same Luma screen: `pc` `0x60000012`, `lr` `0xFFF25D58` |
+| The probe's exit, with that thread | 10 of 10 soak cycles, 5 crashes and 5 stops |
+
+So the probe wraps `__libctru_exit`. When no homebrew loader started the game, it calls `svcExitProcess` at once, and the kernel ends every thread before it frees the memory. A game that leaves its own threads running, such as an audio thread, is covered too.
+
 ### Frame capture
 
 A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.
