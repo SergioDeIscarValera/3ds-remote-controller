@@ -43,7 +43,9 @@ from rc3ds.protocol.messages import (
 from rc3ds.screens import Image, pixel_size, screen_image, stack, undo_difference
 
 SCREENSHOT_CHUNK_SIZE = MAX_PAYLOAD
-INPUT_POLL_SECONDS = 0.02
+REFRESH_SECONDS = 1 / 60
+INPUT_POLL_SECONDS = (0.005, 0.25)
+"""The shortest and longest pause between two looks at input still playing."""
 INPUT_STALL_SECONDS = 2.0
 FRAME_POLL_SECONDS = 0.005
 FRAME_STALL_SECONDS = 2.0
@@ -200,7 +202,7 @@ class Probe:
                     f"the game read no input for {stall_seconds:g} s, "
                     f"with {status.remaining_frames} frames of input left"
                 )
-            await asyncio.sleep(INPUT_POLL_SECONDS)
+            await asyncio.sleep(input_pause(status.remaining_frames))
             status = await self.input_status()
             if status.scans != scans:
                 scans, progressed = status.scans, time.monotonic()
@@ -268,3 +270,10 @@ def _decode(received: bytes, encoding: ScreenshotEncoding, size: int) -> bytes:
 
 def _screen_size(pixel_format: PixelFormat, width: int, height: int) -> int:
     return width * height * pixel_size(pixel_format)
+
+
+def input_pause(remaining_frames: int) -> float:
+    """About as long as the frames after the current one take at 60 fps, so a long input
+    is not polled every few milliseconds and a short one is seen to end soon after it does."""
+    shortest, longest = INPUT_POLL_SECONDS
+    return min(max((remaining_frames - 1) * REFRESH_SECONDS, shortest), longest)

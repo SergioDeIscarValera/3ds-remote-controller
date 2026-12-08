@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "stdio_file_system.h"
 
 #include "rc3ds/messages.h"
@@ -84,6 +86,7 @@ static void write_abort(void *context)
     remove(state->partial);
 }
 
+/* Unbuffered, a chunk is one read of the card instead of many small ones. */
 static rc3ds_platform_result read_data(void *context, const char *path, uint32_t offset,
                                        uint8_t *out, size_t capacity, size_t *read,
                                        uint32_t *file_size)
@@ -91,24 +94,30 @@ static rc3ds_platform_result read_data(void *context, const char *path, uint32_t
     const rc3ds_stdio_files *state = context;
     char full[RC3DS_STDIO_PATH_CAPACITY];
     struct stat status;
-    FILE *file;
 
     *read = 0;
     errno = 0;
-    if (!join(full, state->root, path, "") || stat(full, &status) != 0)
+    if (!join(full, state->root, path, ""))
         return last_error();
-    if (S_ISDIR(status.st_mode))
-        return (rc3ds_platform_result)EISDIR;
-    *file_size = clamped_size(&status);
-    if (offset >= *file_size)
-        return RC3DS_PLATFORM_OK;
-
-    file = fopen(full, "rb");
-    if (file == NULL)
-        return last_error();
-    if (fseek(file, (long)offset, SEEK_SET) == 0)
-        *read = fread(out, 1, capacity, file);
-    rc3ds_platform_result result = ferror(file) ? last_error() : RC3DS_PLATFORM_OK;
+    FILE *file = fopen(full, "rb");
+    if (file == NULL) {
+        rc3ds_platform_result failure = last_error();
+        bool directory = stat(full, &status) == 0 && S_ISDIR(status.st_mode);
+        return directory ? (rc3ds_platform_result)EISDIR : failure;
+    }
+    rc3ds_platform_result result = RC3DS_PLATFORM_OK;
+    if (fstat(fileno(file), &status) != 0)
+        result = last_error();
+    else if (S_ISDIR(status.st_mode))
+        result = (rc3ds_platform_result)EISDIR;
+    else {
+        *file_size = clamped_size(&status);
+        setvbuf(file, NULL, _IONBF, 0);
+        if (offset < *file_size && fseek(file, (long)offset, SEEK_SET) == 0)
+            *read = fread(out, 1, capacity, file);
+        if (ferror(file))
+            result = last_error();
+    }
     fclose(file);
     return result;
 }

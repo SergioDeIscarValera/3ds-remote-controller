@@ -9,7 +9,7 @@ A game built with the probe times every frame it draws, on the console itself.
 
 ## Measure
 
-`game_metrics(seconds=5)` times the next 5 seconds of frames (at most 15); without `seconds` it reports the last 1024 frames the game kept, about 17 s at 60 fps. It returns, for frames, CPU and GPU:
+`game_metrics()` answers at once from the last 1024 frames the game kept, about 17 s at 60 fps: use it when the game has already been in the scene that long. `game_metrics(seconds=5)` times the next 5 seconds of frames instead, at most 15. It returns, for frames, CPU and GPU:
 
 - percentiles p50, p95 and p99 and the maximum, in milliseconds, and the longest frames with their numbers;
 - `late_frames`, the frames longer than 1.05 refreshes, which missed a refresh;

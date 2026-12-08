@@ -1,6 +1,7 @@
 import pytest
 
 from rc3ds.input import KEY_TOUCH, InputSyntaxError, describe_steps, parse_step, parse_steps
+from rc3ds.probe import INPUT_POLL_SECONDS, input_pause
 from rc3ds.protocol.messages import InputStep
 
 A, B, START, UP = 1, 2, 8, 64
@@ -56,3 +57,11 @@ def test_at_most_512_steps_play_at_once() -> None:
 def test_steps_and_frames_are_counted_in_the_singular_and_the_plural() -> None:
     assert describe_steps(parse_steps(["a"])) == "1 step, 1 frame"
     assert describe_steps(parse_steps(["a:3", "wait"])) == "2 steps, 4 frames"
+
+
+def test_the_pause_between_looks_at_input_follows_the_frames_left() -> None:
+    shortest, longest = INPUT_POLL_SECONDS
+
+    assert input_pause(1) == shortest
+    assert input_pause(4) == pytest.approx(3 / 60)
+    assert input_pause(600) == longest

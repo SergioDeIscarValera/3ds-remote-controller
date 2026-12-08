@@ -162,6 +162,7 @@ On 2026-12-08, Old 3DS XL, agent build 314, the probe demo:
 | 1, stopped by hand | before the exit fix | 23 of 23 cycles |
 | 2 | before the exit fix | 34 cycles passed, then the console hung on the 18th crash: [Exit after a crash](#exit-after-a-crash) |
 | 3, one hour | with the exit fix | 286 of 286 cycles in 60.1 min, 143 of them crashes |
+| 4, half an hour | 0.2.0, agent build 360 | 138 of 138 cycles in 30.1 min, 69 of them crashes; longest install 7.44 s, longest input 0.62 s |
 
 Run 3, step by step:
 
@@ -175,6 +176,58 @@ Run 3, step by step:
 | Return until the agent answers | 2.98 s | 3.03 s | 3.14 s |
 
 A cycle took 12.3 s at the median and 23.8 s at most. The slow steps came in bursts, cycles 1 to 24, 50 to 68 and 182 to 195, and hit installs, input and screenshots alike, which points to the Wi-Fi rather than to one step. Return, which waits on the console alone, never took more than 3.14 s.
+
+### Bench
+
+`python -m rc3ds.bench GAME --host HOST --runs 5 --out result.json` measures one build. Each run times the steps an agent repeats, then reads the game's memory and frame times. `--compare BEFORE AFTER` prints the change in the medians. The results kept in [`docs/bench`](bench) are the reference for each release.
+
+On 2026-12-08, Old 3DS XL, agent build 333, the probe demo of 0.1.1, 5 runs ([`v0.1.1.json`](bench/v0.1.1.json)):
+
+| Measure | Median | What |
+|---|---|---|
+| Import the command line | 146 ms | a new Python process imports `rc3ds.cli` |
+| Import the MCP server | 609 ms | a new Python process imports `rc3ds.mcp_server`, 380 ms of it the MCP SDK |
+| Discover | 114 ms | the console answers a query sent to its address |
+| Connect | 102 ms | TCP connection, hello and session handshake with the agent |
+| Request | 16.6 ms | hello over an open session |
+| Device info | 133 ms | the same, asking the console's services |
+| Push 1 MiB | 3.68 s | |
+| Pull 1 MiB | 2.91 s | |
+| Install | 6.31 s | the demo's CIA over the last one, 250,816 bytes |
+| Launch | 3.02 s | until the game's probe answers |
+| Probe connect | 68 ms | |
+| Screenshot | 131 ms | both screens, decoded |
+| Input | 78 ms | play A until the game has read it |
+| Return | 2.96 s | from the stop request until the agent answers |
+| Game heap | 1,391 KiB | the demo and its probe |
+| Game frame | 16.71 ms | |
+| Game CPU | 0.28 ms | main-thread time per frame |
+
+0.2.0 against that baseline, the same day, agent build 360 from `develop` and the demo built with it, 10 runs ([`v0.2.0.json`](bench/v0.2.0.json)):
+
+| Measure | 0.1.1 | 0.2.0 | Change |
+|---|---|---|---|
+| Discover | 114 ms | 81 ms | -28% |
+| Connect | 102 ms | 41 ms | -60% |
+| Request | 16.6 ms | 5.3 ms | -68% |
+| Device info | 133 ms | 120 ms | -10% |
+| Push 1 MiB | 3.68 s | 2.53 s | -31% |
+| Pull 1 MiB | 2.91 s | 2.55 s | -12% |
+| Install | 6.31 s | 6.52 s | +3% |
+| Launch | 3.02 s | 3.01 s | 0% |
+| Probe connect | 68 ms | 53 ms | -22% |
+| Screenshot | 131 ms | 138 ms | +6% |
+| Input | 78 ms | 46 ms | -41% |
+| Return | 2.96 s | 2.96 s | 0% |
+| Game heap | 1,391 KiB | 1,007 KiB | -384 KiB |
+| Game frame, game CPU | 16.71 ms, 0.28 ms | 16.71 ms, 0.28 ms | 0% |
+
+Where the time goes, from separate runs on the same day:
+
+- **Requests.** The agent read the network once per frame, so a request waited up to 16.7 ms before it was read. A hello took exactly one frame.
+- **Install.** The first 64 KiB chunk took 2 to 3 s and each later one about 120 ms; finishing took 2.4 s. AM reads the CIA's headers in the first chunk and commits the title at the end. Deleting the title first made it worse: the first chunk then took 13.5 s.
+- **Launch and return.** The agent closed the connection 12 ms after the launch request. When the host reached the probe, the game had run 12 frames, 0.2 s. The other 2.8 s belong to the system closing one application and starting the next.
+- **Files.** A 64 KiB chunk took 120 to 200 ms each way. One run showed 33 ms for a 16-byte read against 10 ms for a hello. Later runs of the same build showed both at 6.7 ms, so opening the file per chunk is not what costs. Socket buffers of 64 KiB on the client socket changed neither push nor pull beyond the Wi-Fi's own variation. Neither did 1, 2, 4 or 8 chunks in flight.
 
 ### Exit after a crash
 

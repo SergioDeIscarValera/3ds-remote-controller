@@ -11,6 +11,8 @@ from rc3ds.connection import Connection, RemoteError
 from rc3ds.protocol.messages import (
     EntryKind,
     ErrorCode,
+    FileReadRequest,
+    FileReadResponse,
     FileWriteBeginRequest,
     FileWriteBeginResponse,
     FileWriteChunkRequest,
@@ -113,6 +115,26 @@ async def test_a_missing_file_reports_the_platform_error(agent: Agent) -> None:
 
     assert refused.value.code is ErrorCode.OPERATION_FAILED
     assert refused.value.platform_result == errno.ENOENT
+
+
+async def test_reading_a_directory_reports_it_is_one(agent: Agent, sd: Path) -> None:
+    (sd / "saves").mkdir()
+
+    with pytest.raises(RemoteError) as refused:
+        await agent.read_file("/saves")
+
+    assert refused.value.platform_result == errno.EISDIR
+
+
+async def test_a_read_from_past_the_end_gives_the_size_and_no_data(
+    connection: Connection, sd: Path
+) -> None:
+    (sd / "small.bin").write_bytes(b"12345")
+
+    reply = await connection.request(FileReadRequest("/small.bin", 9, 4), FileReadResponse)
+
+    assert reply.file_size == 5
+    assert reply.data == b""
 
 
 async def test_a_path_outside_the_card_is_refused(agent: Agent, simulator_state: Path) -> None:

@@ -52,6 +52,8 @@ class Connection:
         self._pending: dict[int, asyncio.Future[_Reply]] = {}
         self._end_reason: Exception = ConnectionLostError("connection closed")
         self._sealer: FrameSealer | None = None
+        self.greeting: HelloResponse | None = None
+        """The reply to the last hello, which says whether the agent or a game's probe serves."""
         self._receiving = asyncio.create_task(self._receive_until_closed())
 
     @classmethod
@@ -92,7 +94,8 @@ class Connection:
 
     async def hello(self, client: str) -> HelloResponse:
         """Says who is calling and learns whether the agent or a game's probe answers."""
-        return await self.request(HelloRequest(client), HelloResponse)
+        self.greeting = await self.request(HelloRequest(client), HelloResponse)
+        return self.greeting
 
     async def __aenter__(self) -> Self:
         return self

@@ -17,6 +17,7 @@ from tests.integration.test_probe import (
     crash_the_game,
     pretend_the_console_comes_back_as,
 )
+from tests.test_cia import build_cia
 from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
 
 
@@ -65,6 +66,36 @@ async def test_the_game_tools_refuse_the_agent(
 
     assert result.is_error
     assert "runs the agent, not a game built with the probe" in text(result)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("console_info", {}),
+        ("install_title", {"cia_path": "game.cia"}),
+        ("launch_title", {"title_id": "000400000F3D5B00"}),
+        ("delete_title", {"title_id": "000400000F3D5B00"}),
+        ("push_file", {"local_path": "game.cia", "sd_path": "/game.cia"}),
+        ("pull_file", {"sd_path": "/game.cia", "local_path": "game.cia"}),
+        ("list_directory", {"sd_path": "/"}),
+        ("delete_path", {"sd_path": "/game.cia"}),
+        ("create_directory", {"sd_path": "/games"}),
+    ],
+)
+async def test_the_agent_tools_say_a_game_runs(
+    game: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, object],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "game.cia").write_bytes(build_cia())
+
+    result = await call(tool, {**arguments, "host": game})
+
+    assert result.is_error
+    assert f"runs the game {GAME:016X}, not the agent; stop_game ends it" in text(result)
 
 
 async def test_stop_game_without_waiting_ends_the_game(

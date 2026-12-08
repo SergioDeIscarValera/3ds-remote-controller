@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.0, 2026-12-08
+
+Faster and lighter. Measured on an Old 3DS XL against 0.1.1 with `python -m rc3ds.bench`, medians of 5 runs before and 10 after; the figures are in [`docs/bench`](docs/bench) and [research](docs/research.md#bench).
+
+### Console agent
+
+- Serves the network for the whole frame instead of once per frame: a request's round trip went from 16.6 to 5.3 ms, connecting from 102 to 41 ms and pushing 1 MiB from 3.68 to 2.53 s.
+- Reads files unbuffered, one read of the card per chunk: pulling 1 MiB went from 2.91 to 2.55 s.
+
+### Probe
+
+- Gives the socket service 128 KiB instead of 512 KiB: the game keeps 384 KiB more of its heap, with screenshots and input as fast as before. The game's frame and CPU time are unchanged.
+
+### Host
+
+- `python -m rc3ds.bench` measures the loop on a console and compares two results.
+- Waiting for input pauses for the frames left instead of every 20 ms: pressing A until the game has read it went from 78 to 46 ms, and a long input asks a few times instead of every 20 ms.
+- Agent commands and tools reached while a game runs say which game runs and how to stop it, instead of `unknown_type: no handler for this type`. Probe commands reuse the session's hello, saving a round trip.
+
+### Plugin
+
+- The skills say how long install, launch and stop take, to stop a game before installing, to relaunch without reinstalling, to ask for the top screen alone, to take the screenshot within `play_input`, to read the log from its cursor, and to read a crash's log before `stop_game`.
+
+### Unchanged
+
+- Install, launch and return take as long as before, 6.5, 3.0 and 3.0 s: the console's title manager and its switch between applications take that time, as [research](docs/research.md#bench) shows.
+
 ## 0.1.1, 2026-12-08
 
 Repository and documentation only. The agent, the probe, the protocol and the host's code are the same as in 0.1.0; the agent's build number differs only because it counts commits.
