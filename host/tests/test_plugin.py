@@ -56,12 +56,16 @@ def test_the_mcp_command_installs_this_package_and_its_server() -> None:
     assert source == f"git+{manifest['repository']}@v{manifest['version']}#subdirectory={HOST.name}"
 
 
-@pytest.mark.parametrize("skill", SKILLS, ids=lambda skill: skill.parent.name)
-def test_a_skill_installs_the_same_release_as_the_plugin(skill: Path) -> None:
+@pytest.mark.parametrize(
+    "document",
+    [*SKILLS, REPOSITORY / "README.md"],
+    ids=lambda path: path.parent.name if path.name == "SKILL.md" else path.name,
+)
+def test_a_document_installs_the_same_release_as_the_plugin(document: Path) -> None:
     command = _json(PLUGIN / ".mcp.json")["mcpServers"]["rc3ds"]
     source = command["args"][1].split(" @ ")[1]
 
-    for mentioned in GIT_SOURCE.findall(skill.read_text(encoding="utf-8")):
+    for mentioned in GIT_SOURCE.findall(document.read_text(encoding="utf-8")):
         assert mentioned == source
 
 
