@@ -194,6 +194,11 @@ static void text_too_wide_is_cut_short(void)
 
     rc3ds_text_fit(&RC3DS_FONT_TEXT, "fits the width but not the buffer", 1000, out, 8);
     CHECK(strlen(out) == 7 && strcmp(out + 4, "...") == 0);
+
+    rc3ds_text_fit(&RC3DS_FONT_TEXT, "too long", 1000, out, 3);
+    CHECK(out[0] == '\0');
+    rc3ds_text_fit(&RC3DS_FONT_TEXT, "ok", 1000, out, 3);
+    CHECK(strcmp(out, "ok") == 0);
 }
 
 static void drawing_beyond_the_edges_writes_nothing_outside(void)

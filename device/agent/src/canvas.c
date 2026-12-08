@@ -123,6 +123,10 @@ void rc3ds_text_fit(const rc3ds_font *font, const char *text, int width, char *o
     if (capacity == 0)
         return;
     size_t length = strlen(text);
+    if (capacity <= sizeof ELLIPSIS && length >= capacity) {
+        out[0] = '\0';
+        return;
+    }
     if (length < capacity && rc3ds_text_width(font, text) <= width) {
         memcpy(out, text, length + 1);
         return;
