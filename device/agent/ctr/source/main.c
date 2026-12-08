@@ -24,6 +24,7 @@
 #define BOTTOM_WIDTH 320
 #define SCREEN_HEIGHT 240
 #define SECONDS_A_DAY 86400
+#define PIXEL_SIZE 3
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -124,6 +125,13 @@ static void describe_identity(application *app, bool listening)
                  (const char *)app->endpoint.card.name.data);
 }
 
+/* Flushes the screen's pixels from the cache, and no other screen's, then shows them. */
+static void present(const rc3ds_canvas *canvas, gfxScreen_t screen)
+{
+    GSPGPU_FlushDataCache(canvas->pixels, (u32)canvas->width * canvas->height * PIXEL_SIZE);
+    gfxScreenSwapBuffers(screen, false);
+}
+
 static void note_status(application *app, const rc3ds_home_state *state)
 {
     switch (state->status) {
@@ -153,13 +161,10 @@ static void show_state(application *app, bool listening, bool connected)
         note_status(app, &state);
     bool top = rc3ds_home_screen_update(&app->home, &app->top, &state, &app->identity);
     bool bottom = rc3ds_screen_log_draw(&app->log, &app->bottom);
-    if (!top && !bottom)
-        return;
-    gfxFlushBuffers();
     if (top)
-        gfxScreenSwapBuffers(GFX_TOP, false);
+        present(&app->top, GFX_TOP);
     if (bottom)
-        gfxScreenSwapBuffers(GFX_BOTTOM, false);
+        present(&app->bottom, GFX_BOTTOM);
 }
 
 static void attend_pairing(application *app, u32 down)
