@@ -17,6 +17,7 @@ typedef enum {
     RC3DS_HOME_INSTALLING,
     RC3DS_HOME_LAUNCHING,
     RC3DS_HOME_UPDATING,
+    RC3DS_HOME_UPDATED,
     RC3DS_HOME_NOT_LISTENING,
 } rc3ds_home_status;
 
@@ -27,6 +28,7 @@ typedef struct {
     uint8_t percent;
     uint32_t code;
     char host[RC3DS_PAIRING_HOST_CAPACITY + 1];
+    bool connected;
 } rc3ds_home_state;
 
 /* What stays the same while the agent runs. */
@@ -43,9 +45,11 @@ typedef struct {
     bool drawn;
 } rc3ds_home_screen;
 
-/* launching is the title the agent is about to start, or 0. */
+/* launching is the title the agent is about to start, or 0. updated says that this build
+   was just installed by the one before it: the agent says so while it waits or serves, and
+   clears it once it does anything else. */
 rc3ds_home_state rc3ds_home_state_of(const rc3ds_agent *agent, bool listening, bool connected,
-                                     uint64_t launching);
+                                     uint64_t launching, bool *updated);
 
 bool rc3ds_home_state_equal(const rc3ds_home_state *a, const rc3ds_home_state *b);
 

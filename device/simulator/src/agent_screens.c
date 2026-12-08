@@ -16,7 +16,8 @@ uint32_t agent_screens_capture(agent_screens *screens, rc3ds_screenshot *out)
     rc3ds_canvas bottom = {pixels + TOP_BYTES, BOTTOM_WIDTH, HEIGHT};
     rc3ds_home_screen home = {0};
 
-    rc3ds_home_state state = rc3ds_home_state_of(screens->agent, true, true, 0);
+    bool updated = false;
+    rc3ds_home_state state = rc3ds_home_state_of(screens->agent, true, true, 0, &updated);
     rc3ds_home_screen_update(&home, &top, &state, &screens->identity);
     screens->log.drawn = false;
     rc3ds_screen_log_draw(&screens->log, &bottom);

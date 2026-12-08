@@ -4,6 +4,7 @@
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/home_screen.h"
+#include "rc3ds/launch.h"
 #include "rc3ds/screen_log.h"
 #include "stdio_file_system.h"
 
@@ -25,6 +26,8 @@
 #define SCREEN_HEIGHT 240
 #define SECONDS_A_DAY 86400
 #define PIXEL_SIZE 3
+#define DELIVER_ARGUMENT_SIZE 0x300
+#define DELIVER_HMAC_SIZE 0x20
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -47,6 +50,7 @@ typedef struct {
     pairing_screen pairing;
     rc3ds_home_identity identity;
     rc3ds_home_screen home;
+    bool updated;
     rc3ds_canvas top;
     rc3ds_screen_log log;
     rc3ds_canvas bottom;
@@ -149,14 +153,31 @@ static void note_status(application *app, const rc3ds_home_state *state)
     }
 }
 
+/* Whether the build before this one installed this one and launched it: it then hands
+   over its own title id as the title to return to. */
+static bool launched_by_an_update(uint64_t own_title_id)
+{
+    static u8 argument[DELIVER_ARGUMENT_SIZE];
+    u8 hmac[DELIVER_HMAC_SIZE];
+    u64 sender = 0;
+    bool received = false;
+    uint64_t returner = 0;
+    uint8_t flags = 0;
+
+    return R_SUCCEEDED(
+               APT_ReceiveDeliverArg(argument, sizeof argument, hmac, &sender, &received)) &&
+           received && rc3ds_launch_argument_read(argument, sizeof argument, &returner, &flags) &&
+           returner == own_title_id;
+}
+
 /* Draws each screen only when what it shows changed, so an idle agent spends nothing on
    them. */
 static void show_state(application *app, bool listening, bool connected)
 {
     const ctr_platform_state *platform = &app->platform_state;
-    rc3ds_home_state state =
-        rc3ds_home_state_of(&app->agent, listening, connected,
-                            platform->launch_pending ? platform->launch_title_id : 0);
+    rc3ds_home_state state = rc3ds_home_state_of(
+        &app->agent, listening, connected, platform->launch_pending ? platform->launch_title_id : 0,
+        &app->updated);
     if (app->home.drawn && app->home.shown.status != state.status)
         note_status(app, &state);
     bool top = rc3ds_home_screen_update(&app->home, &app->top, &state, &app->identity);
@@ -259,7 +280,11 @@ int main(void)
     app.bottom = (rc3ds_canvas){gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL), BOTTOM_WIDTH,
                                 SCREEN_HEIGHT};
     aptSetSleepAllowed(false);
-    note(&app, RC3DS_LOG_NOTE, "agent build %d started", RC3DS_BUILD);
+    app.updated = launched_by_an_update(rc3ds_own_title_id());
+    if (app.updated)
+        note(&app, RC3DS_LOG_GOOD, "updated to build %d", RC3DS_BUILD);
+    else
+        note(&app, RC3DS_LOG_NOTE, "agent build %d started", RC3DS_BUILD);
     if (R_FAILED(ctr_platform_start()))
         note(&app, RC3DS_LOG_BAD, "some services are missing");
     socInit(soc_buffer, SOC_BUFFER_SIZE);

@@ -18,7 +18,7 @@ enum {
 };
 
 rc3ds_home_state rc3ds_home_state_of(const rc3ds_agent *agent, bool listening, bool connected,
-                                     uint64_t launching)
+                                     uint64_t launching, bool *updated)
 {
     rc3ds_home_state state = {.status = RC3DS_HOME_WAITING};
     const char *host = NULL;
@@ -42,13 +42,18 @@ rc3ds_home_state rc3ds_home_state_of(const rc3ds_agent *agent, bool listening, b
     } else if (connected) {
         state.status = RC3DS_HOME_CONNECTED;
     }
+    bool idle = state.status == RC3DS_HOME_WAITING || state.status == RC3DS_HOME_CONNECTED;
+    if (!idle)
+        *updated = false;
+    else if (*updated)
+        state = (rc3ds_home_state){.status = RC3DS_HOME_UPDATED, .connected = connected};
     return state;
 }
 
 bool rc3ds_home_state_equal(const rc3ds_home_state *a, const rc3ds_home_state *b)
 {
     return a->status == b->status && a->title_id == b->title_id && a->percent == b->percent &&
-           a->code == b->code && strcmp(a->host, b->host) == 0;
+           a->code == b->code && a->connected == b->connected && strcmp(a->host, b->host) == 0;
 }
 
 typedef struct {
@@ -137,6 +142,11 @@ static void draw_panel(const panel *at, const rc3ds_home_state *state,
     case RC3DS_HOME_UPDATING:
         headline(at, "Updating the agent", RC3DS_BRAND_GOLD);
         detail(at, "The new build starts in a few seconds");
+        break;
+    case RC3DS_HOME_UPDATED:
+        snprintf(line, sizeof line, "Updated to build %" PRIu32, identity->build);
+        headline(at, line, RC3DS_BRAND_GOLD);
+        detail(at, state->connected ? "Host connected" : "Waiting for a host");
         break;
     case RC3DS_HOME_NOT_LISTENING:
         headline(at, "Not listening", RC3DS_BRAND_BLOOD);

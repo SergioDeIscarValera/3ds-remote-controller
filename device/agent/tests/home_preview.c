@@ -52,6 +52,7 @@ int main(int argc, char **argv)
          {.status = RC3DS_HOME_INSTALLING, .title_id = 0x000400000F3D5B00, .percent = 42}},
         {"launching", {.status = RC3DS_HOME_LAUNCHING, .title_id = 0x000400000F3D5B00}},
         {"updating", {.status = RC3DS_HOME_UPDATING, .title_id = 0x000400000F3D5A00}},
+        {"updated", {.status = RC3DS_HOME_UPDATED, .connected = true}},
         {"not-listening", {.status = RC3DS_HOME_NOT_LISTENING}},
         {"long-host",
          {.status = RC3DS_HOME_PAIRING,

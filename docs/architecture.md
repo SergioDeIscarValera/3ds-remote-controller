@@ -114,7 +114,7 @@ The agent draws both screens itself, in software, without the GPU or libctru's c
   - a pairing code to accept with A or refuse with B;
   - an install with its progress;
   - a launch;
-  - an update of itself;
+  - an update of itself, then the build it updated to;
   - an address it could not listen on.
 - **Bottom screen.** It shows the keys the agent answers to, then its last lines with the time of day: gold for what went well, blood for what failed.
 

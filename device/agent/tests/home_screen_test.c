@@ -55,6 +55,13 @@ static rc3ds_agent idle_agent(void)
     return agent;
 }
 
+static rc3ds_home_state state_of(const rc3ds_agent *agent, bool listening, bool connected,
+                                 uint64_t launching)
+{
+    bool updated = false;
+    return rc3ds_home_state_of(agent, listening, connected, launching, &updated);
+}
+
 static void the_background_covers_the_screen_exactly(void)
 {
     uint32_t pixel_count = 0;
@@ -76,34 +83,51 @@ static void the_background_covers_the_screen_exactly(void)
 static void the_state_follows_what_the_agent_does(void)
 {
     rc3ds_agent agent = idle_agent();
-    rc3ds_home_state state = rc3ds_home_state_of(&agent, true, false, 0);
+    rc3ds_home_state state = state_of(&agent, true, false, 0);
     CHECK(state.status == RC3DS_HOME_WAITING);
-    CHECK(rc3ds_home_state_of(&agent, true, true, 0).status == RC3DS_HOME_CONNECTED);
-    CHECK(rc3ds_home_state_of(&agent, false, true, 0).status == RC3DS_HOME_NOT_LISTENING);
+    CHECK(state_of(&agent, true, true, 0).status == RC3DS_HOME_CONNECTED);
+    CHECK(state_of(&agent, false, true, 0).status == RC3DS_HOME_NOT_LISTENING);
 
     agent.install = (rc3ds_install){
         .active = true, .announced_size = 400, .title_id = GAME_TITLE_ID, .received = 170};
-    state = rc3ds_home_state_of(&agent, true, true, 0);
+    state = state_of(&agent, true, true, 0);
     CHECK(state.status == RC3DS_HOME_INSTALLING);
     CHECK(state.title_id == GAME_TITLE_ID && state.percent == 42);
 
     agent.pairing.stage = RC3DS_PAIRING_ASKING;
     agent.pairing.code = 42917;
     strcpy(agent.pairing.host, "workstation");
-    state = rc3ds_home_state_of(&agent, true, true, 0);
+    state = state_of(&agent, true, true, 0);
     CHECK(state.status == RC3DS_HOME_PAIRING);
     CHECK(state.code == 42917 && strcmp(state.host, "workstation") == 0);
 
-    state = rc3ds_home_state_of(&agent, true, true, GAME_TITLE_ID);
+    state = state_of(&agent, true, true, GAME_TITLE_ID);
     CHECK(state.status == RC3DS_HOME_LAUNCHING && state.title_id == GAME_TITLE_ID);
-    CHECK(rc3ds_home_state_of(&agent, true, true, AGENT_TITLE_ID).status == RC3DS_HOME_UPDATING);
+    CHECK(state_of(&agent, true, true, AGENT_TITLE_ID).status == RC3DS_HOME_UPDATING);
 }
 
 static void an_install_of_nothing_shows_no_progress(void)
 {
     rc3ds_agent agent = idle_agent();
     agent.install = (rc3ds_install){.active = true, .title_id = GAME_TITLE_ID};
-    CHECK(rc3ds_home_state_of(&agent, true, true, 0).percent == 0);
+    CHECK(state_of(&agent, true, true, 0).percent == 0);
+}
+
+static void an_update_is_told_until_the_agent_does_something_else(void)
+{
+    rc3ds_agent agent = idle_agent();
+    bool updated = true;
+
+    rc3ds_home_state state = rc3ds_home_state_of(&agent, true, false, 0, &updated);
+    CHECK(state.status == RC3DS_HOME_UPDATED && !state.connected && updated);
+    state = rc3ds_home_state_of(&agent, true, true, 0, &updated);
+    CHECK(state.status == RC3DS_HOME_UPDATED && state.connected && updated);
+
+    agent.install = (rc3ds_install){.active = true, .announced_size = 4, .title_id = GAME_TITLE_ID};
+    CHECK(rc3ds_home_state_of(&agent, true, true, 0, &updated).status == RC3DS_HOME_INSTALLING);
+    CHECK(!updated);
+    agent.install.active = false;
+    CHECK(rc3ds_home_state_of(&agent, true, true, 0, &updated).status == RC3DS_HOME_CONNECTED);
 }
 
 static void draws_everything_once_then_only_the_panel_when_the_state_changes(void)
@@ -139,6 +163,7 @@ static void every_state_stays_inside_its_panel(void)
         {.status = RC3DS_HOME_INSTALLING, .title_id = UINT64_MAX, .percent = 100},
         {.status = RC3DS_HOME_LAUNCHING, .title_id = UINT64_MAX},
         {.status = RC3DS_HOME_UPDATING, .title_id = AGENT_TITLE_ID},
+        {.status = RC3DS_HOME_UPDATED, .connected = true},
         {.status = RC3DS_HOME_NOT_LISTENING},
     };
     rc3ds_home_identity hidden = IDENTITY;
@@ -189,6 +214,7 @@ int main(void)
     RUN(the_background_covers_the_screen_exactly);
     RUN(the_state_follows_what_the_agent_does);
     RUN(an_install_of_nothing_shows_no_progress);
+    RUN(an_update_is_told_until_the_agent_does_something_else);
     RUN(draws_everything_once_then_only_the_panel_when_the_state_changes);
     RUN(every_state_stays_inside_its_panel);
     RUN(text_too_wide_is_cut_short);
