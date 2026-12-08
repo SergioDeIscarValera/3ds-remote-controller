@@ -50,7 +50,7 @@ Consequence: control is split between a resident app that owns the console while
 | Component | Language | Role |
 |---|---|---|
 | `core` | C17 | Wire codec, framing, command dispatch. No libctru calls: everything reaches the platform through a small interface, so it also builds for the host. |
-| `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, shows its own screens, updates itself. |
+| `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, draws its state and log on its screens, updates itself. |
 | `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, and returns to the agent on exit. |
 | `simulator` | C17 | `core` plus a POSIX platform layer. A Linux process that speaks the real protocol, for tests without hardware. |
 | host package | Python | One core used by a CLI and an MCP server. Build orchestration, transport client, image decoding, crash symbolication, test runner, first-install server with QR. |
@@ -103,6 +103,26 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 3. On exit, on host request or after a crash report, the probe chainloads to the agent.
 
 The deliver argument starts with a magic number. `APT_ReceiveDeliverArg` reports an argument as received on a cold boot too, so the flag alone does not identify a chainload.
+
+## Agent screens
+
+The agent draws both screens itself, in software, without the GPU or libctru's console:
+
+- **Top screen.** It shows the logo, the address and build, and a panel with the state:
+  - waiting;
+  - connected;
+  - a pairing code to accept with A or refuse with B;
+  - an install with its progress;
+  - a launch;
+  - an update of itself;
+  - an address it could not listen on.
+- **Bottom screen.** It shows the keys the agent answers to, then its last lines with the time of day: gold for what went well, blood for what failed.
+
+| Concern | How |
+|---|---|
+| Cost | Each screen is drawn whole once. After that, only the panel or the lines are redrawn, and only when they change, so an idle agent spends nothing on its screens. Both screens are single-buffered BGR8, written in the display's own column order |
+| Artwork | `tools/brand/screens.py` generates `home_assets.c`. The background is stored as palette runs in the display's pixel order. The fonts are Inter and JetBrains Mono as four-bit glyphs. The panel and footer sit on flat colours, so a redraw is a fill and some text |
+| Checks | Host tests cover the state, the redraws and the clipping. `make -C device/agent preview` draws every state as PPM files. The simulated agent draws its screens with the same code, and an integration test checks their orientation and colours through a screenshot |
 
 ## Probe
 
