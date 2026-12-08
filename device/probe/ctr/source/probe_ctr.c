@@ -5,6 +5,11 @@
                 the game to stop, so the game leaves its loop and runs its own cleanup.
    socInit      the probe and the game share one soc:u session, which libctru cannot
    socExit      open twice and closes without counting its users.
+   __libctru_exit  a title the system launched ends with its memory still mapped.
+                libctru unmaps the heap first, for a homebrew loader to reuse; a
+                thread still running then writes to a stack that is gone, and the
+                kernel can die handling that fault. A game that crashed leaves
+                GSP's event thread running, since it never calls gfxExit.
    consoleInit  replaces stdout and stderr, so the probe captures them again.
    hidScanInput and the hid getters, in input_ctr.c, add the input the host plays
    to the real one. A game that reads the C-stick or HID shared memory directly
@@ -65,6 +70,7 @@
 bool __real_aptMainLoop(void);
 Result __real_socInit(u32 *context_addr, u32 context_size);
 Result __real_socExit(void);
+void __real___libctru_exit(int rc) __attribute__((noreturn));
 PrintConsole *__real_consoleInit(gfxScreen_t screen, PrintConsole *console);
 
 typedef struct {
@@ -374,6 +380,13 @@ Result __wrap_socExit(void)
         return 0;
     stop_sockets();
     return 0;
+}
+
+__attribute__((noreturn)) void __wrap___libctru_exit(int rc)
+{
+    if (envIsHomebrew())
+        __real___libctru_exit(rc);
+    svcExitProcess();
 }
 
 PrintConsole *__wrap_consoleInit(gfxScreen_t screen, PrintConsole *console)
