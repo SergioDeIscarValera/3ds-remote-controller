@@ -60,7 +60,7 @@ cd host
 uv run rc3ds bootstrap path/to/rc3ds-agent.cia --qr agent-qr.png
 ```
 
-The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.1#subdirectory=host" rc3ds discover`.
+The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.2.0#subdirectory=host" rc3ds discover`.
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 

@@ -162,6 +162,7 @@ On 2026-12-08, Old 3DS XL, agent build 314, the probe demo:
 | 1, stopped by hand | before the exit fix | 23 of 23 cycles |
 | 2 | before the exit fix | 34 cycles passed, then the console hung on the 18th crash: [Exit after a crash](#exit-after-a-crash) |
 | 3, one hour | with the exit fix | 286 of 286 cycles in 60.1 min, 143 of them crashes |
+| 4, half an hour | 0.2.0, agent build 360 | 138 of 138 cycles in 30.1 min, 69 of them crashes; longest install 7.44 s, longest input 0.62 s |
 
 Run 3, step by step:
 
@@ -201,6 +202,25 @@ On 2026-12-08, Old 3DS XL, agent build 333, the probe demo of 0.1.1, 5 runs ([`v
 | Game heap | 1,391 KiB | the demo and its probe |
 | Game frame | 16.71 ms | |
 | Game CPU | 0.28 ms | main-thread time per frame |
+
+0.2.0 against that baseline, the same day, agent build 360 from `develop` and the demo built with it, 10 runs ([`v0.2.0.json`](bench/v0.2.0.json)):
+
+| Measure | 0.1.1 | 0.2.0 | Change |
+|---|---|---|---|
+| Discover | 114 ms | 81 ms | -28% |
+| Connect | 102 ms | 41 ms | -60% |
+| Request | 16.6 ms | 5.3 ms | -68% |
+| Device info | 133 ms | 120 ms | -10% |
+| Push 1 MiB | 3.68 s | 2.53 s | -31% |
+| Pull 1 MiB | 2.91 s | 2.55 s | -12% |
+| Install | 6.31 s | 6.52 s | +3% |
+| Launch | 3.02 s | 3.01 s | 0% |
+| Probe connect | 68 ms | 53 ms | -22% |
+| Screenshot | 131 ms | 138 ms | +6% |
+| Input | 78 ms | 46 ms | -41% |
+| Return | 2.96 s | 2.96 s | 0% |
+| Game heap | 1,391 KiB | 1,007 KiB | -384 KiB |
+| Game frame, game CPU | 16.71 ms, 0.28 ms | 16.71 ms, 0.28 ms | 0% |
 
 Where the time goes, from separate runs on the same day:
 
