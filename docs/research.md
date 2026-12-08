@@ -176,6 +176,39 @@ Run 3, step by step:
 
 A cycle took 12.3 s at the median and 23.8 s at most. The slow steps came in bursts, cycles 1 to 24, 50 to 68 and 182 to 195, and hit installs, input and screenshots alike, which points to the Wi-Fi rather than to one step. Return, which waits on the console alone, never took more than 3.14 s.
 
+### Bench
+
+`python -m rc3ds.bench GAME --host HOST --runs 5 --out result.json` measures one build. Each run times the steps an agent repeats, then reads the game's memory and frame times. `--compare BEFORE AFTER` prints the change in the medians. The results kept in [`docs/bench`](bench) are the reference for each release.
+
+On 2026-12-08, Old 3DS XL, agent build 333, the probe demo of 0.1.1, 5 runs ([`v0.1.1.json`](bench/v0.1.1.json)):
+
+| Measure | Median | What |
+|---|---|---|
+| Import the command line | 146 ms | a new Python process imports `rc3ds.cli` |
+| Import the MCP server | 609 ms | a new Python process imports `rc3ds.mcp_server`, 380 ms of it the MCP SDK |
+| Discover | 114 ms | the console answers a query sent to its address |
+| Connect | 102 ms | TCP connection, hello and session handshake with the agent |
+| Request | 16.6 ms | hello over an open session |
+| Device info | 133 ms | the same, asking the console's services |
+| Push 1 MiB | 3.68 s | |
+| Pull 1 MiB | 2.91 s | |
+| Install | 6.31 s | the demo's CIA over the last one, 250,816 bytes |
+| Launch | 3.02 s | until the game's probe answers |
+| Probe connect | 68 ms | |
+| Screenshot | 131 ms | both screens, decoded |
+| Input | 78 ms | play A until the game has read it |
+| Return | 2.96 s | from the stop request until the agent answers |
+| Game heap | 1,391 KiB | the demo and its probe |
+| Game frame | 16.71 ms | |
+| Game CPU | 0.28 ms | main-thread time per frame |
+
+Where the time goes, from separate runs on the same day:
+
+- **Requests.** The agent read the network once per frame, so a request waited up to 16.7 ms before it was read. A hello took exactly one frame.
+- **Install.** The first 64 KiB chunk took 2 to 3 s and each later one about 120 ms; finishing took 2.4 s. AM reads the CIA's headers in the first chunk and commits the title at the end. Deleting the title first made it worse: the first chunk then took 13.5 s.
+- **Launch and return.** The agent closed the connection 12 ms after the launch request. When the host reached the probe, the game had run 12 frames, 0.2 s. The other 2.8 s belong to the system closing one application and starting the next.
+- **Files.** Reading 16 bytes took 33 ms against 10 ms for a hello: the agent opens the file for every chunk. Socket buffers of 64 KiB on the client socket changed neither push nor pull beyond the Wi-Fi's own variation, nor did 1, 2, 4 or 8 chunks in flight.
+
 ### Exit after a crash
 
 The second soak run hung the console in its 35th cycle. The demo had crashed on SELECT, the host had read the report and sent `stop`, and the agent never answered again. Luma showed an ARM11 prefetch abort in kernel mode while the demo was the current process: CPSR `0x60000033`, `pc` `0x60000012`, `lr` `0xFFF25D58`. The last data fault on record was a write to `0x0800B874`, in the game's heap, which was no longer mapped.
