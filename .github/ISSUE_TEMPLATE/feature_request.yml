@@ -1,0 +1,35 @@
+name: Feature request
+description: Something the tools should do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and where the tools get in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would solve it
+      description: The command, tool, option or behaviour you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      multiple: true
+      options:
+        - Console agent
+        - Probe in a game
+        - rc3ds command line
+        - rc3ds-mcp server
+        - Claude Code plugin or skills
+        - Documentation
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways around it you have tried or considered.

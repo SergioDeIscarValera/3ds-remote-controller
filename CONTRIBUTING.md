@@ -22,6 +22,10 @@
 - `main` and `develop` take changes only through pull requests, merged once every CI check passes and every review conversation is resolved. Neither accepts force-pushes or deletion, and release tags `v*` cannot be moved or deleted. These rules bind the maintainers too.
 - Dependabot opens weekly pull requests against `develop` for the GitHub Actions and the host's Python dependencies. Actions are pinned to full commit SHAs, and the repository runs only GitHub's own actions and `astral-sh/setup-uv`.
 
+## Issues
+
+Open one with the bug report or feature request form; each asks for what is needed to act on it, such as `rc3ds --version` and `rc3ds info`.
+
 ## Security
 
 Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) explains, never in a public issue.
