@@ -16,6 +16,7 @@
 #define CONSOLE_NAME_CAPACITY 32
 #define FORGET_KEYS (KEY_L | KEY_R | KEY_START)
 #define FORGET_HOLD_MS 2000
+#define FRAME_MS 16
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -143,25 +144,35 @@ static void forget_on_hold(application *app, u32 held)
         printf("no host to forget (%08lx)\n\n", (unsigned long)result);
 }
 
+/* Waits on the network until the frame ends, so requests are served as they arrive
+   instead of once a frame. */
+static void serve_until(application *app, u64 frame_end)
+{
+    for (u64 now = osGetTime(); now < frame_end; now = osGetTime())
+        rc3ds_endpoint_step(&app->endpoint, (int)(frame_end - now));
+}
+
 static void run(application *app, bool listening)
 {
     bool connected = false;
 
     while (aptMainLoop() && !app->platform_state.launch_pending) {
+        u64 frame_end = osGetTime() + FRAME_MS;
         hidScanInput();
         u32 down = hidKeysDown();
         u32 held = hidKeysHeld();
         if ((down & KEY_START) && (held & (KEY_L | KEY_R)) == 0)
             break;
         forget_on_hold(app, held);
-        if (listening)
-            rc3ds_endpoint_step(&app->endpoint, 0);
         if (rc3ds_endpoint_connected(&app->endpoint) != connected) {
             connected = !connected;
             printf(connected ? "client connected\n" : "client disconnected\n");
         }
         attend_pairing(app, down);
-        gspWaitForVBlank();
+        if (listening)
+            serve_until(app, frame_end);
+        else
+            gspWaitForVBlank();
     }
 }
 
