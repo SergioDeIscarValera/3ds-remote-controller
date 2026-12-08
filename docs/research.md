@@ -142,6 +142,40 @@ The exception handler leaves with `exit`, so the game's `atexit` functions run, 
 - **The write's stack.** It held the address of `exit`, which crt0 leaves as `main`'s return. No instruction before that address is a call, so the scan listed no calls, which is correct.
 - **The assert.** The scan found the return into `main.c:17` first. Below it were return addresses left by calls that had already returned: `snprintf` inside the wrapper, and `printf` in `report_input`. Without unwind tables a scan cannot tell those apart from live ones, so the command says that some may be left over.
 
+### Soak
+
+`python -m rc3ds.soak GAME --host HOST --minutes 60 --log soak.jsonl` repeats one cycle until the time is up, and writes each cycle as a JSON line:
+
+1. Install the game's CIA over the last one.
+2. Launch it and wait until its probe answers discovery.
+3. Play A and wait until the game has read it.
+4. Take a screenshot; it must have been taken between frames and its top screen must not be blank.
+5. End the game. Odd cycles press SELECT, wait for the data abort report and stop the crashed game; even cycles stop it.
+6. Wait until the agent answers discovery again.
+
+A failed step ends the cycle, stops any game left running and waits for the agent, so the next cycle starts clean. The script ends with a Markdown summary.
+
+On 2026-12-08, Old 3DS XL, agent build 314, the probe demo:
+
+| Run | Demo | Result |
+|---|---|---|
+| 1, stopped by hand | before the exit fix | 23 of 23 cycles |
+| 2 | before the exit fix | 34 cycles passed, then the console hung on the 18th crash: [Exit after a crash](#exit-after-a-crash) |
+| 3, one hour | with the exit fix | 286 of 286 cycles in 60.1 min, 143 of them crashes |
+
+Run 3, step by step:
+
+| Step | Median | p95 | Longest |
+|---|---|---|---|
+| Install, 250,816 bytes | 5.76 s | 7.85 s | 16.07 s |
+| Launch until the probe answers | 3.07 s | 3.22 s | 5.07 s |
+| Input | 0.13 s | 0.27 s | 2.30 s |
+| Screenshot | 0.19 s | 0.35 s | 2.97 s |
+| End | 0.07 s | 0.15 s | 0.59 s |
+| Return until the agent answers | 2.98 s | 3.03 s | 3.14 s |
+
+A cycle took 12.3 s at the median and 23.8 s at most. The slow steps came in bursts, cycles 1 to 24, 50 to 68 and 182 to 195, and hit installs, input and screenshots alike, which points to the Wi-Fi rather than to one step. Return, which waits on the console alone, never took more than 3.14 s.
+
 ### Exit after a crash
 
 The second soak run hung the console in its 35th cycle. The demo had crashed on SELECT, the host had read the report and sent `stop`, and the agent never answered again. Luma showed an ARM11 prefetch abort in kernel mode while the demo was the current process: CPSR `0x60000033`, `pc` `0x60000012`, `lr` `0xFFF25D58`. The last data fault on record was a write to `0x0800B874`, in the game's heap, which was no longer mapped.

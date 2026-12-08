@@ -2,10 +2,11 @@
 state, logs, screenshots, metrics, a crash and the return to the agent."""
 
 import asyncio
+import io
 
 import pytest
 
-from rc3ds import cli, discovery, scenario, session, target
+from rc3ds import cli, discovery, scenario, session, soak, target
 from rc3ds.agent import Agent
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
@@ -84,3 +85,11 @@ async def test_a_crash_is_reported_and_the_console_returns_to_the_agent(
     agent = await discovery.wait_for(installed.address, Role.AGENT)
     assert agent is not None
     assert agent.title_id == AGENT
+
+
+async def test_two_soak_cycles_pass(installed: target.Target) -> None:
+    await back_to_the_agent(installed)
+
+    done = await soak.soak(installed, DEMO_CIA.read_bytes(), float("inf"), 2, io.StringIO())
+
+    assert [(cycle.ending, cycle.failure) for cycle in done] == [("crash", None), ("stop", None)]

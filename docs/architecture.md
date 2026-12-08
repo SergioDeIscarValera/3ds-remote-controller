@@ -186,7 +186,7 @@ Version 0.1.0 is the first a person outside the project can install and trust on
 | Refusal | An unpaired host gets `hello` and `pair` answered and every other request refused with `not_paired`. `rc3ds unpair` forgets a console on the host; holding L, R and START on the agent's screen forgets every host on the console |
 | Crypto | Monocypher, one C file, vendored at a pinned release with its checksum checked in CI: X25519, BLAKE2b, ChaCha20-Poly1305. The same code runs on the console, in the simulator and in the C tests, which check it against the published test vectors. The host uses Python's `cryptography` and checks the same vectors. The console's randomness comes from `PS_GenerateRandomBytes` |
 | Self-update | When the agent installs its own title, it launches itself again once the reply is sent, as the spike did 50 times, and the host waits for the new build |
-| Soak | A script repeats install, launch, input, screenshot, crash and stop for an hour and records failures and timings in `research.md` |
+| Soak | `python -m rc3ds.soak` repeats install, launch, input, screenshot, crash or stop, and return, and records failures and timings. [Its hour](research.md#soak) passed 286 of 286 cycles, once the probe's exit no longer raced the game's threads |
 | Skills and plugin | A Claude Code plugin registers `rc3ds-mcp` and ships skills: build and deploy, test a game with scenarios, debug a crash, measure performance. A marketplace manifest lets others install it |
 | Release | `release/0.1.0` from `develop`: version, changelog, the agent and demo CIAs as GitHub release assets, then a tag on `main` |
 
