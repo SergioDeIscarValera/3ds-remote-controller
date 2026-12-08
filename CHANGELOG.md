@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1, 2026-12-08
+
+Repository and documentation only. The agent, the probe, the protocol and the host's code are the same as in 0.1.0; the agent's build number differs only because it counts commits.
+
+### Security
+
+- `SECURITY.md`: what the design protects, what stays plain on the network, and how to report a vulnerability privately through GitHub.
+- Dependabot opens weekly updates for the GitHub Actions and the host's Python dependencies.
+- `CODEOWNERS` names the owner of every path; pull requests from anyone else need the owner's approval.
+
+### Documentation
+
+- The architecture diagram shows pairing and sealing on the wire, and the README's badges show the latest release.
+
 ## 0.1.0, 2026-12-08
 
 The first release. Tested on an Old 3DS XL with Luma3DS 13.4.0 and system 11.17.0.
