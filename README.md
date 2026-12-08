@@ -136,6 +136,13 @@ To give Claude Code the same operations as MCP tools:
 claude mcp add rc3ds -- uv run --directory "$PWD/host" --extra mcp rc3ds-mcp
 ```
 
+Or install the plugin, which registers the same server and adds skills that tell the agent how to build and deploy a game, test it with scenarios, debug a crash and measure performance:
+
+```sh
+claude plugin marketplace add SergioDeIscarValera/3ds-remote-controller
+claude plugin install rc3ds@3ds-remote-controller
+```
+
 Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. When the game crashes, it reads the crash report and goes to the line.
 
 ## How it works

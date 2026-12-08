@@ -239,6 +239,10 @@ The risk was the cost of sealing every frame on the console's ARM11. Measured in
 
 The host waits for the old build to drop the connection, so that its last announcement is not taken for the new build. Then it waits for the agent to answer discovery again and reports the build that answered. `rc3ds install` skips `--launch` in that case, and `install_title` returns the build as `agent_restarted_as_build`. The simulator opens its port again on the same number when it installs itself.
 
+### Plugin
+
+The `plugin` directory is a Claude Code plugin, and `.claude-plugin/marketplace.json` at the root makes the repository its marketplace. The plugin starts `rc3ds-mcp` with `uvx` from the default branch of this repository, so the plugin and its server always come from the same branch. Its four skills, build and deploy, test with scenarios, debug a crash and measure performance, say when to use each tool and how to read what it returns. A host test keeps the plugin true to the package: the manifests agree, the command names the package's MCP extra and script, and every tool call a skill shows exists on the server with those parameters.
+
 Pull requests, each validated on the console:
 
 1. Monocypher vendored, its test vectors in C and Python, and a throughput measurement on the console

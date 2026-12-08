@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "rc3ds": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "rc3ds[mcp] @ git+https://github.com/SergioDeIscarValera/3ds-remote-controller@main#subdirectory=host",
+        "rc3ds-mcp"
+      ]
+    }
+  }
+}
