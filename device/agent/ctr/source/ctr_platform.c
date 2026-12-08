@@ -116,6 +116,7 @@ static rc3ds_platform_result title_launch(void *context, uint64_t title_id, bool
     aptSetChainloader(title_id, MEDIATYPE_SD);
     aptSetChainloaderArgs(deliver_buffer, sizeof deliver_buffer, NULL);
     state->launch_pending = true;
+    state->launch_title_id = title_id;
     return RC3DS_PLATFORM_OK;
 }
 

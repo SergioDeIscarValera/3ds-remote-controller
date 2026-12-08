@@ -3,6 +3,7 @@
 #include "rc3ds/agent.h"
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
+#include "rc3ds/home_screen.h"
 #include "stdio_file_system.h"
 
 #include <3ds.h>
@@ -17,6 +18,8 @@
 #define FORGET_KEYS (KEY_L | KEY_R | KEY_START)
 #define FORGET_HOLD_MS 2000
 #define FRAME_MS 16
+#define TOP_WIDTH 400
+#define TOP_HEIGHT 240
 
 #ifndef RC3DS_BUILD
 #define RC3DS_BUILD 0
@@ -37,6 +40,9 @@ typedef struct {
     rc3ds_agent agent;
     rc3ds_endpoint endpoint;
     pairing_screen pairing;
+    rc3ds_home_identity identity;
+    rc3ds_home_screen home;
+    rc3ds_canvas top;
 } application;
 
 static u8 console_name[CONSOLE_NAME_CAPACITY];
@@ -99,6 +105,33 @@ static void print_banner(const application *app, bool listening)
         printf("discovery is off\n");
     printf("START exits\n");
     printf("Hold L and R, then START, for 2 s\nto forget every paired host\n\n");
+}
+
+static void describe_identity(application *app, bool listening)
+{
+    struct in_addr address = {.s_addr = (in_addr_t)gethostid()};
+    rc3ds_home_identity *identity = &app->identity;
+    snprintf(identity->address, sizeof identity->address, "%s", inet_ntoa(address));
+    identity->port = listening ? rc3ds_endpoint_port(&app->endpoint) : RC3DS_DEFAULT_PORT;
+    identity->build = RC3DS_BUILD;
+    identity->discoverable = listening && rc3ds_endpoint_discoverable(&app->endpoint);
+    if (identity->discoverable)
+        snprintf(identity->name, sizeof identity->name, "%.*s", (int)app->endpoint.card.name.length,
+                 (const char *)app->endpoint.card.name.data);
+}
+
+/* Draws the top screen only when what it shows changed, so an idle agent spends nothing
+   on it. */
+static void show_state(application *app, bool listening, bool connected)
+{
+    const ctr_platform_state *platform = &app->platform_state;
+    rc3ds_home_state state =
+        rc3ds_home_state_of(&app->agent, listening, connected,
+                            platform->launch_pending ? platform->launch_title_id : 0);
+    if (!rc3ds_home_screen_update(&app->home, &app->top, &state, &app->identity))
+        return;
+    gfxFlushBuffers();
+    gfxScreenSwapBuffers(GFX_TOP, false);
 }
 
 static void attend_pairing(application *app, u32 down)
@@ -169,11 +202,13 @@ static void run(application *app, bool listening)
             printf(connected ? "client connected\n" : "client disconnected\n");
         }
         attend_pairing(app, down);
+        show_state(app, listening, connected);
         if (listening)
             serve_until(app, frame_end);
         else
             gspWaitForVBlank();
     }
+    show_state(app, listening, connected);
 }
 
 int main(void)
@@ -182,6 +217,9 @@ int main(void)
     u32 *soc_buffer = memalign(0x1000, SOC_BUFFER_SIZE);
 
     gfxInitDefault();
+    gfxSetDoubleBuffering(GFX_TOP, false);
+    app.top =
+        (rc3ds_canvas){gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL), TOP_WIDTH, TOP_HEIGHT};
     consoleInit(GFX_BOTTOM, NULL);
     aptSetSleepAllowed(false);
     if (R_FAILED(ctr_platform_start()))
@@ -195,6 +233,7 @@ int main(void)
     rc3ds_agent_init(&app.agent, &app.platform, &app.files, rc3ds_own_title_id());
     bool listening = open_endpoint(&app);
     print_banner(&app, listening);
+    describe_identity(&app, listening);
 
     run(&app, listening);
 
