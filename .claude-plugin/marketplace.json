@@ -1,0 +1,14 @@
+{
+  "name": "3ds-remote-controller",
+  "description": "Deploy, observe and test Nintendo 3DS homebrew on a real console from Claude Code",
+  "owner": {
+    "name": "Sergio de Iscar Valera"
+  },
+  "plugins": [
+    {
+      "name": "rc3ds",
+      "source": "./plugin",
+      "description": "The rc3ds MCP tools and skills to build, deploy, test, debug and measure 3DS games on a real console"
+    }
+  ]
+}
