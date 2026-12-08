@@ -283,12 +283,23 @@ def test_screenshot_shows_the_agent_when_no_game_runs(
     assert "half drawn" not in capsys.readouterr().err
 
 
-async def test_the_agent_takes_a_screenshot_of_its_screens(simulator_port: int) -> None:
+INK, CARD, GOLD = (12, 11, 9), (21, 20, 17), (241, 195, 45)
+
+
+def colour_at(image: Image, x: int, y: int) -> tuple[int, ...]:
+    start = (y * image.width + x) * 3
+    return tuple(image.rgb[start : start + 3])
+
+
+async def test_the_agent_shows_its_own_screens_upright(simulator_port: int) -> None:
     async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as connection:
         shot = await Agent(connection).screenshot()
 
-    assert shot.top.rgb == expected_top()
-    assert shot.bottom.rgb == expected_bottom()
+    assert (shot.top.width, shot.top.height, shot.bottom.width) == (400, 240, 320)
+    assert colour_at(shot.top, 0, 0) == INK
+    assert colour_at(shot.top, 34, 20) == GOLD, "the logo's shell, top left"
+    assert colour_at(shot.top, 30, 200) == CARD, "the state's panel, low on the screen"
+    assert colour_at(shot.bottom, 0, 0) == INK
     assert shot.between_frames
 
 

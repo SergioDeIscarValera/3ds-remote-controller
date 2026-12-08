@@ -73,6 +73,9 @@ int main(int argc, char **argv)
     static rc3ds_stdio_files sd = {.root = sd_root};
     rc3ds_file_system files = rc3ds_stdio_file_system(&sd);
     rc3ds_agent_init(&agent, &platform, &files, AGENT_TITLE_ID);
+    static agent_screens screens;
+    screens.agent = &agent;
+    state.screens = &screens;
 
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
@@ -95,6 +98,14 @@ int main(int argc, char **argv)
         perror("listen");
         return 1;
     }
+    screens.identity = (rc3ds_home_identity){
+        .address = "127.0.0.1",
+        .port = rc3ds_endpoint_port(&endpoint),
+        .build = SIMULATOR_BUILD,
+        .discoverable = true,
+        .name = NAME,
+    };
+    rc3ds_screen_log_add(&screens.log, RC3DS_LOG_NOTE, "simulated agent started");
     printf("listening on 127.0.0.1:%u\n", rc3ds_endpoint_port(&endpoint));
     fflush(stdout);
 

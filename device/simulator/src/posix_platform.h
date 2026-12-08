@@ -1,6 +1,7 @@
 #ifndef RC3DS_POSIX_PLATFORM_H
 #define RC3DS_POSIX_PLATFORM_H
 
+#include "agent_screens.h"
 #include "rc3ds/platform.h"
 
 #include <stdio.h>
@@ -17,6 +18,7 @@ typedef struct {
     FILE *install;
     size_t install_size;
     uint64_t launched; /* the last title launched, until the simulator takes note */
+    agent_screens *screens;
 } posix_platform_state;
 
 rc3ds_platform posix_platform(posix_platform_state *state);
