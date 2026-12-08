@@ -166,6 +166,7 @@ Version 0.1.0, tested on an Old 3DS XL; see the [changelog](CHANGELOG.md). Hosts
 - [Scenarios](docs/scenarios.md): the scenario file format and `rc3ds test`.
 - [Changelog](CHANGELOG.md): what each release brings.
 - [Contributing](CONTRIBUTING.md): branches, commits, pull requests and releases.
+- [Security](SECURITY.md): what the design protects, and how to report a vulnerability privately.
 
 ## License
 
