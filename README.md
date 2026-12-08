@@ -2,6 +2,7 @@
 
 <img src="docs/readme/hero.svg" width="100%" alt="rc3ds, the 3DS remote controller. A gold handheld console with a wolf's eyes on its top screen and a red bow tie at the hinge. The command rc3ds install game.cia --launch types itself out. Deploy, observe and test 3DS homebrew on a real console.">
 
+[![Release](https://img.shields.io/github/v/release/SergioDeIscarValera/3ds-remote-controller?label=release&color=f2c230&labelColor=111111)](https://github.com/SergioDeIscarValera/3ds-remote-controller/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-f2c230?labelColor=111111)](LICENSE)
 ![Console: Nintendo 3DS](https://img.shields.io/badge/console-Nintendo%203DS-c8102e?labelColor=111111)
 ![MCP server](https://img.shields.io/badge/MCP-server-c8102e?labelColor=111111)
@@ -59,7 +60,7 @@ cd host
 uv run rc3ds bootstrap path/to/rc3ds-agent.cia --qr agent-qr.png
 ```
 
-The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.0#subdirectory=host" rc3ds discover`.
+The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.1#subdirectory=host" rc3ds discover`.
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
@@ -149,14 +150,14 @@ Then ask for the job in plain words: *"Install build/game.cia, press A three tim
 ## How it works
 
 <div align="center">
-<img src="docs/readme/architecture.svg" width="100%" alt="How it works. On the host, the rc3ds command line and the rc3ds-mcp server share one Python core, which talks to the console over Wi-Fi on TCP port 33300. On the console, the resident agent app installs, launches and moves files while no game runs. While a game built with the probe runs, the probe answers in its place. When the game ends or crashes, the agent is back.">
+<img src="docs/readme/architecture.svg" width="100%" alt="How it works. On the host, the rc3ds command line and the rc3ds-mcp server share one Python core, which talks to the console over Wi-Fi on TCP port 33300, paired once and sealed. On the console, the resident agent app installs, launches and moves files while no game runs. While a game built with the probe runs, the probe answers in its place. When the game ends or crashes, the agent is back.">
 </div>
 
 A 3DS runs one application at a time, and Luma cannot start a background service. So the agent owns the console between games, and the probe, a static library inside the game, takes over while the game runs. Both are built on the same portable C core, which also runs on Linux as the simulator the tests use. The reasons behind each choice, and what was measured on the console to settle them, are in [the architecture](docs/architecture.md) and [the research notes](docs/research.md).
 
 ## Status
 
-Version 0.1.0, tested on an Old 3DS XL; see the [changelog](CHANGELOG.md). Hosts pair with the console, every frame is sealed, and the agent updates itself. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+Version 0.1.1, tested on an Old 3DS XL; see the [changelog](CHANGELOG.md). Hosts pair with the console, every frame is sealed, and the agent updates itself. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
 
 ## Documentation
 
@@ -165,6 +166,7 @@ Version 0.1.0, tested on an Old 3DS XL; see the [changelog](CHANGELOG.md). Hosts
 - [Scenarios](docs/scenarios.md): the scenario file format and `rc3ds test`.
 - [Changelog](CHANGELOG.md): what each release brings.
 - [Contributing](CONTRIBUTING.md): branches, commits, pull requests and releases.
+- [Security](SECURITY.md): what the design protects, and how to report a vulnerability privately.
 
 ## License
 
