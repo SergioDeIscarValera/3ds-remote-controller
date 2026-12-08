@@ -241,7 +241,7 @@ The host waits for the old build to drop the connection, so that its last announ
 
 ### Plugin
 
-The `plugin` directory is a Claude Code plugin, and `.claude-plugin/marketplace.json` at the root makes the repository its marketplace. The plugin starts `rc3ds-mcp` with `uvx` from the default branch of this repository, so the plugin and its server always come from the same branch. Its four skills, build and deploy, test with scenarios, debug a crash and measure performance, say when to use each tool and how to read what it returns. A host test keeps the plugin true to the package: the manifests agree, the command names the package's MCP extra and script, and every tool call a skill shows exists on the server with those parameters.
+The `plugin` directory is a Claude Code plugin, and `.claude-plugin/marketplace.json` at the root makes the repository its marketplace. The plugin starts `rc3ds-mcp` with `uvx` from the tag of the release it ships with, `v` and the plugin's version, so a plugin always runs the server it was tested with. Its four skills, build and deploy, test with scenarios, debug a crash and measure performance, say when to use each tool and how to read what it returns. A host test keeps the plugin true to the package: the manifests agree, the command names the package's MCP extra, its script and the release tag, a skill that shows a `uvx` command names the same source, and every tool call a skill shows exists on the server with those parameters.
 
 Pull requests, each validated on the console:
 
@@ -253,7 +253,7 @@ Pull requests, each validated on the console:
 6. Skills and the plugin
 7. The 0.1.0 release
 
-Making the repository public, publishing the plugin to a marketplace and tagging the release wait for the owner's go-ahead.
+The owner gave the go-ahead on 2026-12-08: the repository is public, its marketplace offers the plugin, `v0.1.0` is tagged on `main`, and `main` is the default branch, so visitors and the marketplace see the released version.
 
 ## Tool surface for agents
 
@@ -321,7 +321,7 @@ Each phase is a series of small pull requests into `develop`.
 | 4 Probe | Done 2026-12-07: logs, screenshots, input, return to the agent, crash reports and symbolication, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 5 Metrics | Done 2026-12-07: frame, CPU and GPU time, memory and budget assertions, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
 | 6 Tests | Done 2026-12-07: state values, frame stepping, paused launch, golden images, scenarios and `rc3ds test`, the MCP test tools and the hardware suite | yes |
-| 7 Release | Pairing, self-update, soak results, skills, plugin and marketplace, v0.1.0 | yes |
+| 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
 | Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes
