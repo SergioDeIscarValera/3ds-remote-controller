@@ -19,6 +19,12 @@
 - One behaviour per pull request.
 - The body says what changed and how it was verified, in a few lines.
 - Merged with a merge commit once CI is green, so the individual commits stay in history.
+- `main` and `develop` take changes only through pull requests, merged once every CI check passes and every review conversation is resolved. Neither accepts force-pushes or deletion, and release tags `v*` cannot be moved or deleted. These rules bind the maintainers too.
+- Dependabot opens weekly pull requests against `develop` for the GitHub Actions and the host's Python dependencies. Actions are pinned to full commit SHAs, and the repository runs only GitHub's own actions and `astral-sh/setup-uv`.
+
+## Security
+
+Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) explains, never in a public issue.
 
 ## Code
 
