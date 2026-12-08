@@ -5,7 +5,7 @@ description: Write and run scenario tests for a 3DS game built with the rc3ds pr
 
 # Test a 3DS game with scenarios
 
-A scenario is a TOML file of steps that drive the game and check it. `run_test(paths=[...])` runs scenario files, or every `.toml` under a directory, and stops each scenario at its first failing step. The game must be built with the probe and installed; see the build-and-deploy skill.
+A scenario is a TOML file of steps that drive the game and check it. `run_test(paths=[...])` runs scenario files, or every `.toml` under a directory, and stops each scenario at its first failing step. The game must be built with the probe and installed; see the build-and-deploy skill. A `launch` step stops any game already running, so the console can be at the agent or in a game.
 
 ## Write one
 

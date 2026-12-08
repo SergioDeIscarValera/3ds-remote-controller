@@ -11,7 +11,7 @@ A game built with the probe catches data aborts, prefetch aborts, undefined inst
 
 1. `crash_report(elf="path/to/game.elf")` gives the kind, the fault address, the registers, the stack and, with the ELF, the function and source line for `pc`, `lr` and the return addresses on the stack. The ELF must be the one built with the installed CIA; the line lookup needs `arm-none-eabi-addr2line` from devkitARM.
 2. `read_game_log()` gives what the game printed before it crashed. Its last lines often say which state it was in.
-3. `stop_game()` ends the 30 s wait and returns to the agent at once.
+3. `stop_game()` ends the 30 s wait and returns to the agent at once. Read the report and the log before it: after the stop they are gone.
 
 Without the ELF the report still has the addresses; ask for the ELF rather than guessing lines.
 
