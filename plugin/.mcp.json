@@ -4,7 +4,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "rc3ds[mcp] @ git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.0#subdirectory=host",
+        "rc3ds[mcp] @ git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.1#subdirectory=host",
         "rc3ds-mcp"
       ]
     }
