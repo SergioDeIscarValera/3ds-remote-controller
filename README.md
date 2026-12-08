@@ -148,7 +148,7 @@ Then ask for the job in plain words: *"Install build/game.cia, press A three tim
 ## How it works
 
 <div align="center">
-<img src="docs/readme/architecture.svg" width="100%" alt="How it works. On the host, the rc3ds command line and the rc3ds-mcp server share one Python core, which talks to the console over Wi-Fi on TCP port 33300. On the console, the resident agent app installs, launches and moves files while no game runs. While a game built with the probe runs, the probe answers in its place. When the game ends or crashes, the agent is back.">
+<img src="docs/readme/architecture.svg" width="100%" alt="How it works. On the host, the rc3ds command line and the rc3ds-mcp server share one Python core, which talks to the console over Wi-Fi on TCP port 33300, paired once and sealed. On the console, the resident agent app installs, launches and moves files while no game runs. While a game built with the probe runs, the probe answers in its place. When the game ends or crashes, the agent is back.">
 </div>
 
 A 3DS runs one application at a time, and Luma cannot start a background service. So the agent owns the console between games, and the probe, a static library inside the game, takes over while the game runs. Both are built on the same portable C core, which also runs on Linux as the simulator the tests use. The reasons behind each choice, and what was measured on the console to settle them, are in [the architecture](docs/architecture.md) and [the research notes](docs/research.md).
