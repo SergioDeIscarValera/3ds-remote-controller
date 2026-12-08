@@ -16,6 +16,8 @@ enum { SIMULATOR_BUILD = 0, SD_MODE = 0755, STEP_MS = 50 };
 
 #define NAME "simulator"
 
+static const uint64_t AGENT_TITLE_ID = 0x000400000F3D5A00;
+
 static void connection_closed(void *context)
 {
     rc3ds_agent_connection_closed(context);
@@ -39,6 +41,21 @@ static void answer_pairing(rc3ds_pairing_service *pairing, const char *answer)
     rc3ds_pairing_tick(pairing);
 }
 
+/* The console drops the connection and starts the agent again; the simulator opens its port
+   anew, on the same number, and records it. */
+static bool restart(rc3ds_endpoint *endpoint, rc3ds_endpoint_config *config,
+                    posix_platform_state *state)
+{
+    state->launched = 0;
+    config->port = rc3ds_endpoint_port(endpoint);
+    rc3ds_endpoint_close(endpoint);
+    if (!rc3ds_endpoint_open(endpoint, config)) {
+        perror("listen");
+        return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     static rc3ds_agent agent;
@@ -55,7 +72,7 @@ int main(int argc, char **argv)
     mkdir(sd_root, SD_MODE);
     static rc3ds_stdio_files sd = {.root = sd_root};
     rc3ds_file_system files = rc3ds_stdio_file_system(&sd);
-    rc3ds_agent_init(&agent, &platform, &files);
+    rc3ds_agent_init(&agent, &platform, &files, AGENT_TITLE_ID);
 
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
@@ -64,7 +81,7 @@ int main(int argc, char **argv)
             {
                 .role = RC3DS_ROLE_AGENT,
                 .build = SIMULATOR_BUILD,
-                .title_id = 0x000400000F3D5A00,
+                .title_id = AGENT_TITLE_ID,
                 .console_id = rc3ds_pairing_console_id(&agent.pairing),
             },
         .security = rc3ds_pairing_security(&agent.pairing),
@@ -85,5 +102,7 @@ int main(int argc, char **argv)
     for (;;) {
         rc3ds_endpoint_step(&endpoint, STEP_MS);
         answer_pairing(&agent.pairing, pairing_answer != NULL ? pairing_answer : "accept");
+        if (state.launched == AGENT_TITLE_ID && !restart(&endpoint, &config, &state))
+            return 1;
     }
 }

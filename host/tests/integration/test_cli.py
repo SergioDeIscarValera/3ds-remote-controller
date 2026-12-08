@@ -44,6 +44,21 @@ def test_install_sends_the_file_and_names_its_title(
     assert events(simulator_state) == [f"install {title.stat().st_size}"]
 
 
+def test_installing_the_agent_updates_it_and_skips_the_launch(
+    simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    agent = tmp_path / "rc3ds-agent.cia"
+    agent.write_bytes(build_cia(0x000400000F3D5A00))
+
+    assert run(simulator_port, "install", str(agent), "--launch") == 0
+
+    assert "the agent updated itself: build 0 answered after" in capsys.readouterr().out
+    assert events(simulator_state) == [
+        f"install {agent.stat().st_size}",
+        "launch 000400000f3d5a00",
+    ]
+
+
 def test_install_with_launch_starts_the_title(
     simulator_port: int, simulator_state: Path, tmp_path: Path
 ) -> None:

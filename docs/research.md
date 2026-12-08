@@ -114,6 +114,8 @@ The running title installed a new build of itself with `AM_StartCiaInstallOverwr
 
 An earlier run stopped at cycle 16: the host script used a 5 s socket timeout and the slowest write phase took 5.4 s. The console was not affected and went on to serve 100 chainloads.
 
+With the agent relaunching itself, on the Old 3DS XL: build 313 installed build 314, then 314 installed itself three more times, three through `rc3ds install` and one through the MCP tool `install_title`. Each install of 267,200 bytes took 5.9 to 6.7 s, and the new build answered discovery 2.8 to 2.9 s after the host saw the old one let go. The MCP call took 9.2 s in all and launched nothing, though asked to.
+
 ### Chainload and return
 
 175 of 175 chainloads to self came back with the deliver argument intact, 3.0 to 3.8 s from the request to the relaunched process answering on TCP.

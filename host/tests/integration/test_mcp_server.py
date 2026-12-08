@@ -112,6 +112,21 @@ async def test_install_reports_progress_and_can_launch(
     assert events(simulator_state) == [f"install {game.stat().st_size}", f"launch {TITLE_ID:016x}"]
 
 
+async def test_installing_the_agent_reports_the_build_that_answered_after(
+    host: str, tmp_path: Path, simulator_state: Path
+) -> None:
+    agent = tmp_path / "rc3ds-agent.cia"
+    agent.write_bytes(build_cia(0x000400000F3D5A00))
+
+    result = await call("install_title", {"cia_path": str(agent), "launch": True, "host": host})
+
+    assert not result.is_error, text(result)
+    assert result.structured_content is not None
+    assert result.structured_content["agent_restarted_as_build"] == 0
+    assert result.structured_content["launched"] is False
+    assert events(simulator_state)[-1] == "launch 000400000f3d5a00"
+
+
 async def test_launch_can_hold_the_game_at_its_first_frame(
     host: str, simulator_state: Path
 ) -> None:

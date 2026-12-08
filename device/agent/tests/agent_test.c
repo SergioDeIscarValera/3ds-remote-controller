@@ -8,6 +8,7 @@ enum { SINK_CAPACITY = 1024, WRITTEN_CAPACITY = 64, CLOCK_STEP_MS = 10 };
 
 static const uint32_t PLATFORM_FAILURE = 0xC8E083FC;
 static const uint64_t TITLE_ID = 0x000400000F3D5000;
+static const uint64_t AGENT_TITLE_ID = 0x000400000F3D5A00;
 
 typedef struct {
     uint32_t clock_ms;
@@ -165,7 +166,7 @@ static void start(fixture *test)
         .write_begin = fake_file_write_begin,
         .write_abort = fake_file_write_abort,
     };
-    rc3ds_agent_init(&test->agent, &test->platform, &test->files);
+    rc3ds_agent_init(&test->agent, &test->platform, &test->files, AGENT_TITLE_ID);
     rc3ds_server_config config = {
         .routes = test->agent.routes,
         .route_count = RC3DS_AGENT_ROUTE_COUNT,
@@ -214,10 +215,15 @@ static bool is_empty_reply(const response *reply, uint16_t type)
     return reply->header.type == type && reply->header.payload_length == 0;
 }
 
+static response begin_title(fixture *test, uint32_t size, uint64_t title_id)
+{
+    rc3ds_install_begin_request request = {.size = size, .title_id = title_id};
+    return call(test, &RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT, &request);
+}
+
 static response begin(fixture *test, uint32_t size)
 {
-    rc3ds_install_begin_request request = {.size = size};
-    return call(test, &RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT, &request);
+    return begin_title(test, size, TITLE_ID);
 }
 
 static response chunk(fixture *test, const char *data)
@@ -229,6 +235,17 @@ static response chunk(fixture *test, const char *data)
 static response finish(fixture *test)
 {
     return call(test, &RC3DS_INSTALL_FINISH_REQUEST_LAYOUT, NULL);
+}
+
+static rc3ds_install_finish_response install_whole(fixture *test, uint64_t title_id)
+{
+    rc3ds_install_finish_response finished = {0};
+    begin_title(test, 4, title_id);
+    chunk(test, "1234");
+    response reply = finish(test);
+    CHECK(rc3ds_message_decode(&RC3DS_INSTALL_FINISH_RESPONSE_LAYOUT, reply.payload,
+                               reply.header.payload_length, &finished) == RC3DS_MESSAGE_OK);
+    return finished;
 }
 
 static void reports_the_device_state(void)
@@ -271,6 +288,43 @@ static void installs_a_title_sent_in_chunks(void)
     CHECK(test.fake.begins == 1 && test.fake.finishes == 1 && test.fake.aborts == 0);
     CHECK(test.fake.written_size == 10 && memcmp(test.fake.written, "0123456789", 10) == 0);
     CHECK(!test.agent.install.active);
+    CHECK(timing.relaunching == 0 && test.fake.launched == 0);
+}
+
+static void installing_itself_launches_the_new_build_once_replied(void)
+{
+    fixture test;
+    start(&test);
+
+    rc3ds_install_finish_response finished = install_whole(&test, AGENT_TITLE_ID);
+
+    CHECK(finished.relaunching == 1);
+    CHECK(test.fake.launched == AGENT_TITLE_ID && !test.fake.launched_paused);
+}
+
+static void says_so_when_the_new_build_cannot_be_launched(void)
+{
+    fixture test;
+    start(&test);
+    test.fake.title_result = PLATFORM_FAILURE;
+
+    rc3ds_install_finish_response finished = install_whole(&test, AGENT_TITLE_ID);
+
+    CHECK(finished.relaunching == 0 && test.fake.finishes == 1);
+}
+
+static void a_failed_install_of_itself_launches_nothing(void)
+{
+    fixture test;
+    start(&test);
+    test.fake.finish_result = PLATFORM_FAILURE;
+    begin_title(&test, 4, AGENT_TITLE_ID);
+    chunk(&test, "1234");
+
+    response reply = finish(&test);
+
+    CHECK(is_error(&reply, RC3DS_ERROR_CODE_OPERATION_FAILED, PLATFORM_FAILURE));
+    CHECK(test.fake.launched == 0);
 }
 
 static void refuses_chunks_and_finish_without_a_begin(void)
@@ -438,6 +492,9 @@ int main(void)
 {
     RUN(reports_the_device_state);
     RUN(installs_a_title_sent_in_chunks);
+    RUN(installing_itself_launches_the_new_build_once_replied);
+    RUN(says_so_when_the_new_build_cannot_be_launched);
+    RUN(a_failed_install_of_itself_launches_nothing);
     RUN(refuses_chunks_and_finish_without_a_begin);
     RUN(refuses_a_second_begin_and_an_empty_install);
     RUN(abandons_an_install_that_receives_too_much);

@@ -136,8 +136,9 @@ const rc3ds_layout RC3DS_DEVICE_INFO_RESPONSE_LAYOUT = {RC3DS_TYPE_DEVICE_INFO, 
 
 static const rc3ds_field INSTALL_BEGIN_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_install_begin_request, size)},
+    {RC3DS_FIELD_U64, offsetof(rc3ds_install_begin_request, title_id)},
 };
-const rc3ds_layout RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT = {RC3DS_TYPE_INSTALL_BEGIN, 1, INSTALL_BEGIN_REQUEST_FIELDS};
+const rc3ds_layout RC3DS_INSTALL_BEGIN_REQUEST_LAYOUT = {RC3DS_TYPE_INSTALL_BEGIN, 2, INSTALL_BEGIN_REQUEST_FIELDS};
 
 const rc3ds_layout RC3DS_INSTALL_BEGIN_RESPONSE_LAYOUT = {RC3DS_TYPE_INSTALL_BEGIN, 0, NULL};
 
@@ -156,8 +157,9 @@ const rc3ds_layout RC3DS_INSTALL_FINISH_REQUEST_LAYOUT = {RC3DS_TYPE_INSTALL_FIN
 static const rc3ds_field INSTALL_FINISH_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_install_finish_response, write_ms)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_install_finish_response, finish_ms)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_install_finish_response, relaunching)},
 };
-const rc3ds_layout RC3DS_INSTALL_FINISH_RESPONSE_LAYOUT = {RC3DS_TYPE_INSTALL_FINISH, 2, INSTALL_FINISH_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_INSTALL_FINISH_RESPONSE_LAYOUT = {RC3DS_TYPE_INSTALL_FINISH, 3, INSTALL_FINISH_RESPONSE_FIELDS};
 
 const rc3ds_layout RC3DS_INSTALL_ABORT_REQUEST_LAYOUT = {RC3DS_TYPE_INSTALL_ABORT, 0, NULL};
 

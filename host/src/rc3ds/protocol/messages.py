@@ -320,9 +320,13 @@ class DeviceInfoResponse(Message):
 @dataclass(frozen=True, slots=True)
 class InstallBeginRequest(Message):
     TYPE: ClassVar[int] = 32
-    FIELDS: ClassVar[tuple[Field, ...]] = (Field("size", FieldType.U32),)
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("size", FieldType.U32),
+        Field("title_id", FieldType.U64),
+    )
 
     size: int
+    title_id: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,10 +363,12 @@ class InstallFinishResponse(Message):
     FIELDS: ClassVar[tuple[Field, ...]] = (
         Field("write_ms", FieldType.U32),
         Field("finish_ms", FieldType.U32),
+        Field("relaunching", FieldType.U8),
     )
 
     write_ms: int
     finish_ms: int
+    relaunching: int
 
 
 @dataclass(frozen=True, slots=True)

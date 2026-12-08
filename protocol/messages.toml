@@ -215,6 +215,7 @@ response = [
 type = 32
 request = [
     { name = "size", type = "u32" },
+    { name = "title_id", type = "u64" },
 ]
 response = []
 
@@ -233,6 +234,7 @@ request = []
 response = [
     { name = "write_ms", type = "u32" },
     { name = "finish_ms", type = "u32" },
+    { name = "relaunching", type = "u8" },
 ]
 
 [operations.install_abort]

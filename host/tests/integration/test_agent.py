@@ -7,11 +7,12 @@ import pytest
 
 from rc3ds import session
 from rc3ds.agent import INSTALL_CHUNK_SIZE, Agent
-from rc3ds.connection import Connection, RemoteError
+from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.protocol.messages import ErrorCode, InstallBeginRequest, InstallBeginResponse, Role
 
 SIMULATOR_REFUSAL = 0xC8E083FC
 TITLE_ID = 0x000400000F3D5000
+AGENT_TITLE_ID = 0x000400000F3D5A00
 
 
 def events(state: Path) -> list[str]:
@@ -62,7 +63,9 @@ async def test_install_delivers_the_exact_bytes(
     cia = os.urandom(size)
     progress: list[tuple[int, int]] = []
 
-    report = await agent.install(cia, lambda received, total: progress.append((received, total)))
+    report = await agent.install(
+        cia, lambda received, total: progress.append((received, total)), title_id=TITLE_ID
+    )
 
     assert (simulator_state / "installed.cia").read_bytes() == cia
     assert events(simulator_state) == [f"install {size}"]
@@ -72,8 +75,8 @@ async def test_install_delivers_the_exact_bytes(
 
 
 async def test_two_installs_in_a_row(agent: Agent, simulator_state: Path) -> None:
-    await agent.install(b"first")
-    await agent.install(b"second title")
+    await agent.install(b"first", title_id=TITLE_ID)
+    await agent.install(b"second title", title_id=TITLE_ID)
 
     assert (simulator_state / "installed.cia").read_bytes() == b"second title"
     assert events(simulator_state) == ["install 5", "install 12"]
@@ -83,7 +86,7 @@ async def test_an_empty_title_is_refused_before_anything_is_sent(
     agent: Agent, simulator_state: Path
 ) -> None:
     with pytest.raises(ValueError, match="empty"):
-        await agent.install(b"")
+        await agent.install(b"", title_id=TITLE_ID)
 
     assert events(simulator_state) == []
 
@@ -94,7 +97,7 @@ async def test_a_refused_install_reports_the_platform_result(
     (simulator_state / "refuse-install").touch()
 
     with pytest.raises(RemoteError) as refused:
-        await agent.install(b"data")
+        await agent.install(b"data", title_id=TITLE_ID)
 
     assert refused.value.code is ErrorCode.OPERATION_FAILED
     assert refused.value.platform_result == SIMULATOR_REFUSAL
@@ -107,23 +110,44 @@ async def test_the_agent_recovers_after_a_refused_install(
     refusal = simulator_state / "refuse-install"
     refusal.touch()
     with pytest.raises(RemoteError):
-        await agent.install(b"data")
+        await agent.install(b"data", title_id=TITLE_ID)
     refusal.unlink()
 
-    await agent.install(b"data")
+    await agent.install(b"data", title_id=TITLE_ID)
 
     assert (simulator_state / "installed.cia").read_bytes() == b"data"
+
+
+async def test_installing_the_agent_itself_waits_for_its_new_build(
+    simulator_port: int, simulator_state: Path
+) -> None:
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as connection:
+        report = await Agent(connection).install(b"new agent", title_id=AGENT_TITLE_ID)
+        with pytest.raises(ConnectionLostError):
+            await connection.hello("rc3ds tests")
+
+    assert report.restarted_build == 0
+    assert events(simulator_state) == ["install 9", f"launch {AGENT_TITLE_ID:016x}"]
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as fresh:
+        assert (await Agent(fresh).hello()).build == 0
+
+
+async def test_installing_another_title_leaves_the_agent_running(agent: Agent) -> None:
+    report = await agent.install(b"game", title_id=TITLE_ID)
+
+    assert report.restarted_build is None
+    assert (await agent.hello()).role is Role.AGENT
 
 
 async def test_a_dropped_connection_abandons_the_install(
     simulator_port: int, simulator_state: Path
 ) -> None:
     async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as first:
-        await first.request(InstallBeginRequest(100), InstallBeginResponse)
+        await first.request(InstallBeginRequest(100, TITLE_ID), InstallBeginResponse)
 
     await wait_for_event(simulator_state, "abort")
     async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as second:
-        await Agent(second).install(b"after the drop")
+        await Agent(second).install(b"after the drop", title_id=TITLE_ID)
 
     assert events(simulator_state) == ["abort", "install 14"]
     assert not (simulator_state / "install.partial").exists()
