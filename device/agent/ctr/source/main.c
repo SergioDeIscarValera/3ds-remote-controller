@@ -167,7 +167,7 @@ static bool launched_by_an_update(uint64_t own_title_id)
     return R_SUCCEEDED(
                APT_ReceiveDeliverArg(argument, sizeof argument, hmac, &sender, &received)) &&
            received && rc3ds_launch_argument_read(argument, sizeof argument, &returner, &flags) &&
-           returner == own_title_id;
+           returner == own_title_id && (flags & RC3DS_LAUNCH_UPDATED) != 0;
 }
 
 /* Draws each screen only when what it shows changed, so an idle agent spends nothing on

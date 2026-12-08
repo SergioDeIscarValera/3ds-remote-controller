@@ -2,6 +2,8 @@
 
 #include "posix_platform.h"
 
+#include "rc3ds/launch.h"
+
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -122,8 +124,9 @@ static rc3ds_platform_result title_delete(void *context, uint64_t title_id)
     return RC3DS_PLATFORM_OK;
 }
 
-static rc3ds_platform_result title_launch(void *context, uint64_t title_id, bool paused)
+static rc3ds_platform_result title_launch(void *context, uint64_t title_id, uint8_t flags)
 {
+    bool paused = (flags & RC3DS_LAUNCH_PAUSED) != 0;
     if (title_id == 0)
         return POSIX_PLATFORM_REFUSAL;
     posix_platform_state *state = context;

@@ -103,6 +103,8 @@ static void the_state_follows_what_the_agent_does(void)
 
     state = state_of(&agent, true, true, GAME_TITLE_ID);
     CHECK(state.status == RC3DS_HOME_LAUNCHING && state.title_id == GAME_TITLE_ID);
+    CHECK(state_of(&agent, true, true, AGENT_TITLE_ID).status == RC3DS_HOME_LAUNCHING);
+    agent.updating = true;
     CHECK(state_of(&agent, true, true, AGENT_TITLE_ID).status == RC3DS_HOME_UPDATING);
 }
 

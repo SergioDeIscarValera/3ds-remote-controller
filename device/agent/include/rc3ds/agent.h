@@ -25,6 +25,7 @@ typedef struct {
     const rc3ds_platform *platform;
     uint64_t own_title_id;
     rc3ds_install install;
+    bool updating; /* it installed itself and is about to launch the new build */
     rc3ds_file_service files;
     rc3ds_pairing_service pairing;
     rc3ds_screenshot_service screenshots;

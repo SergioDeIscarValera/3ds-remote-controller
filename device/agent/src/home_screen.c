@@ -27,8 +27,8 @@ rc3ds_home_state rc3ds_home_state_of(const rc3ds_agent *agent, bool listening, b
     if (!listening) {
         state.status = RC3DS_HOME_NOT_LISTENING;
     } else if (launching != 0) {
-        state.status =
-            launching == agent->own_title_id ? RC3DS_HOME_UPDATING : RC3DS_HOME_LAUNCHING;
+        bool update = launching == agent->own_title_id && agent->updating;
+        state.status = update ? RC3DS_HOME_UPDATING : RC3DS_HOME_LAUNCHING;
         state.title_id = launching;
     } else if (rc3ds_pairing_question(&agent->pairing, &host, &code)) {
         state.status = RC3DS_HOME_PAIRING;

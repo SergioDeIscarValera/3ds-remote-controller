@@ -1,5 +1,6 @@
 #include "rc3ds/agent.h"
 
+#include "rc3ds/launch.h"
 #include "rc3ds/messages.h"
 
 #include <string.h>
@@ -109,12 +110,13 @@ static void handle_install_chunk(void *context, const rc3ds_request *request)
 }
 
 /* The new build takes over once this reply is out, as a launch of any other title would. */
-static bool relaunch_after_updating_itself(const rc3ds_agent *agent)
+static bool relaunch_after_updating_itself(rc3ds_agent *agent)
 {
     const rc3ds_platform *platform = agent->platform;
-    return agent->install.title_id == agent->own_title_id &&
-           platform->title_launch(platform->context, agent->own_title_id, false) ==
-               RC3DS_PLATFORM_OK;
+    agent->updating = agent->install.title_id == agent->own_title_id &&
+                      platform->title_launch(platform->context, agent->own_title_id,
+                                             RC3DS_LAUNCH_UPDATED) == RC3DS_PLATFORM_OK;
+    return agent->updating;
 }
 
 static void handle_install_finish(void *context, const rc3ds_request *request)
@@ -168,8 +170,8 @@ static void handle_title_launch(void *context, const rc3ds_request *request)
         rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_STATE, "an install is in progress");
         return;
     }
-    rc3ds_platform_result result =
-        platform->title_launch(platform->context, launch.title_id, launch.paused != 0);
+    rc3ds_platform_result result = platform->title_launch(
+        platform->context, launch.title_id, launch.paused != 0 ? RC3DS_LAUNCH_PAUSED : 0);
     if (result != RC3DS_PLATFORM_OK)
         rc3ds_request_fail_platform(request, result, "could not launch the title");
     else

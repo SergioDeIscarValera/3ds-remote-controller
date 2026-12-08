@@ -7,6 +7,8 @@
 
 #define RC3DS_LAUNCH_ARGUMENT_SIZE 13u
 #define RC3DS_LAUNCH_PAUSED 0x01u
+/* The agent launches the build of itself it has just installed. */
+#define RC3DS_LAUNCH_UPDATED 0x02u
 
 /* What the agent hands a title it launches: a magic number, the title id to
    return to, both little-endian, then flags. The magic tells it apart from a

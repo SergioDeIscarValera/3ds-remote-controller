@@ -36,9 +36,10 @@ typedef struct {
     rc3ds_platform_result (*install_finish)(void *context);
     void (*install_abort)(void *context);
     rc3ds_platform_result (*title_delete)(void *context, uint64_t title_id);
-    /* Arranges the jump. It happens when the application leaves its main loop. A
-       paused title that links the probe holds at the start of its first frame. */
-    rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id, bool paused);
+    /* Arranges the jump. It happens when the application leaves its main loop. flags are
+       those of rc3ds/launch.h: a paused title that links the probe holds at the start of
+       its first frame. */
+    rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id, uint8_t flags);
     /* Both screens as they show now, as a screen source captures them. */
     uint32_t (*capture_screens)(void *context, rc3ds_screenshot *out);
 } rc3ds_platform;
