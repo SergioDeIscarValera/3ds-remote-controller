@@ -1,0 +1,50 @@
+#ifndef RC3DS_METRICS_H
+#define RC3DS_METRICS_H
+
+#include "rc3ds/messages.h"
+
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#define RC3DS_METRICS_FRAMES 1024u
+
+/* The last RC3DS_METRICS_FRAMES frames of the game, numbered by how many came
+   before them. The game's main thread marks each frame and each wait; another
+   thread may read meanwhile without a lock, as with the log. Times come in
+   ticks of a clock the caller chooses and are kept in microseconds; GPU time
+   comes as a running total in microseconds that may wrap around. */
+typedef struct {
+    rc3ds_frame_sample frames[RC3DS_METRICS_FRAMES];
+    atomic_uint_least32_t reserved;
+    atomic_uint_least32_t recorded;
+    uint64_t ticks_per_second;
+    bool started;
+    uint64_t frame_start;
+    uint32_t gpu_start_us;
+    uint64_t waited;
+    uint64_t wait_start;
+    uint32_t wait_depth;
+    bool held;
+} rc3ds_metrics;
+
+void rc3ds_metrics_init(rc3ds_metrics *metrics, uint64_t ticks_per_second);
+
+/* A new frame starts at now, with gpu_total_us of GPU time so far; the one
+   before it, if any, is recorded. */
+void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_total_us);
+
+/* The current frame was held for stepping, so its times say nothing about the game. */
+void rc3ds_metrics_held(rc3ds_metrics *metrics);
+
+/* The main thread waits from begin to end; waits inside a wait count once. */
+void rc3ds_metrics_wait_begin(rc3ds_metrics *metrics, uint64_t now);
+void rc3ds_metrics_wait_end(rc3ds_metrics *metrics, uint64_t now);
+
+/* Copies up to capacity frames from cursor on and returns how many. *start
+   follows the log's rules: later than cursor when older frames were
+   overwritten, the oldest kept frame when cursor lies beyond the last. */
+uint32_t rc3ds_metrics_read(rc3ds_metrics *metrics, uint32_t cursor, rc3ds_frame_sample *out,
+                            uint32_t capacity, uint32_t *start);
+
+#endif

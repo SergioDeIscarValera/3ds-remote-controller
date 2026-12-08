@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commit-messages:
+    name: Commit messages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check commit subjects
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: tools/check-commit-messages.sh "$BASE_SHA" "$HEAD_SHA"
+
+  core-tests:
+    name: Core tests (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run with sanitizers
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/core test
+      - name: Agent logic tests
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/agent test
+      - name: Probe logic tests
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/probe test
+      - name: Endpoint tests
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/net test
+      - name: Build the simulator
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/simulator
+
+  protocol:
+    name: Protocol schema
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generated code is up to date
+        run: python3 protocol/generate.py --check
+      - name: Generator tests
+        run: python3 -m unittest discover -s protocol/tests -v
+
+  host:
+    name: Host package (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install locked dependencies
+        run: uv sync --locked --all-extras
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Test
+        run: uv run pytest
+
+  core-fuzz:
+    name: Core fuzzing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fuzz each target for 60 seconds
+        run: make -C device/core fuzz FUZZ_SECONDS=60
+      - name: Keep the inputs that crashed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: |
+            device/core/build/fuzz/crash-*
+            device/core/build/fuzz/leak-*
+            device/core/build/fuzz/timeout-*
+          if-no-files-found: ignore
+
+  static-analysis:
+    name: Static analysis
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install analyzers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cppcheck shellcheck
+      - name: Shell scripts
+        run: shellcheck tools/*.sh
+      - name: C sources
+        run: tools/check-static.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: C formatting
+        run: tools/check-format.sh
+
+  agent-build:
+    name: Builds for the 3DS
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkitarm:20260610@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile and link with devkitARM
+        run: make -C device/agent/ctr
+      - name: Link the probe into the demo game
+        run: make -C examples/probe-demo

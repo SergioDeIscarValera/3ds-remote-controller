@@ -1,0 +1,505 @@
+# Research
+
+Snapshot: 2026-12-06. Facts the design depends on, with their source and how far each was checked.
+
+- **source**: read in the upstream source code or official docs.
+- **local**: confirmed in the toolchain installed on the development host (libctru 2.7.0 headers).
+- **inferred**: follows from source that was read, not exercised.
+- **unverified**: secondary source or memory.
+- **measured**: exercised on a real console; see [Hardware measurements](#hardware-measurements).
+
+## What already exists
+
+| Finding | Status |
+|---|---|
+| No MCP server for the 3DS was found, for real hardware or for Citra-derived emulators. | unverified (absence of search results) |
+| [FBI](https://github.com/Steveice10/FBI) 2.6.1 (2024-06-25) is frozen. Every remote install shows a Yes/No prompt on the console (`source/fbi/action/installurl.c`). | source |
+| FBI QR payload is plain text: newline-separated URLs, file type detected by content magic. It needs `Content-Length`, follows 301/302/303 only, sends no Range requests. | source |
+| FBI also listens on TCP 5000 for a 4-byte big-endian length plus URL list, and still prompts. | source |
+| Homebrew Launcher netloader (TCP/UDP 17491) accepts one `.3dsx` after a human presses Y, then exits. | source ([3ds-hbmenu](https://github.com/devkitPro/3ds-hbmenu) `source/ui/netloader.c`) |
+| `3dslink -s` gives one-way stdout from console to host (`link3dsStdio`). | source, local |
+| [ci-3dslink](https://github.com/adryzz/ci-3dslink): a resident netloader in Rust. Depth not assessed. | unverified |
+| [AllPawsonDeck/3DSLink](https://github.com/AllPawsonDeck/3DSLink) (GPL-3.0): MJPEG capture from a background module. Its README says capture is untested on hardware. Its CI builds the portable core for the PC with fake framebuffers. | source (README, `service/source/capture.c`) |
+| NTR-HR streams 40-90 fps on New 3DS, 3-7 fps on Old 3DS, about 18 Mbit/s UDP ceiling. GPL-2.0. | source (README) |
+| No published throughput numbers for the 3DS socket service. | unverified |
+
+GPL projects above are references for behaviour only. No code is taken from them.
+
+## Luma3DS and Rosalina
+
+Read at [LumaTeam/Luma3DS](https://github.com/LumaTeam/Luma3DS) master `78d2a27`, release v13.5 (2026-11-02).
+
+| Finding | Status |
+|---|---|
+| GDB stub on TCP 4000-4002 (attach) and 4003 (next launched application). Enabled only from the Rosalina menu, never persisted across reboot. | source (`sysmodules/rosalina/source/gdb/server.c`, `menus/debugger.c`) |
+| Extended-remote `vRun;<titleId>;<mediaType>;<flags>` launches an installed title under the debugger. | source (`gdb/debug.c`) |
+| Software breakpoints, two watchpoints, threads, `vFile` host I/O. No hardware breakpoints, no memory map. | source |
+| InputRedirection on UDP 4950, 12 or 20 byte datagrams, enabled only from the Rosalina menu. Once enabled it can navigate that menu. | source (`input_redirection.c`) |
+| With the debugger or InputRedirection enabled, sleep is blocked. Losing Wi-Fi can freeze the console. | source (release notes), unverified (freeze) |
+| Rosalina screenshots: BMP under `/luma/screenshots`, menu only, no IPC. | source (`menus.c`) |
+| Unhandled ARM11 crash: the console reboots, shows the exception screen and waits for a button. The dump is written only if A is pressed. | source (`arm9/source/exceptions.c`) |
+| A thread that registers `threadOnException` gets the exception delivered to its own handler instead. Luma forces this on for retail units. | source (`k11_extension/source/fatalExceptionHandlersMain.c`, `arm9/source/patches.c`), measured |
+| Luma replaces existing system modules only. It cannot start a new background module. | source (`arm9/source/firm.c`, `sysmodules/loader/source/loader.c`) |
+| `hb:ldr` `SetTarget`/`SetArgv` select the `.3dsx` loaded the next time the takeover title starts. | source (`sysmodules/loader/source/hbldr.c`) |
+| A CIA app can use `hb:ldr` and chainload to the takeover title to run a `.3dsx`. | inferred |
+| 3GX plugins load into CIA homebrew only if the plugin header sets `allowHomebrewLoad`. They never load into `.3dsx` apps. | source (`plugin/file_loader.c`) |
+| `config.ini` has no key for the GDB stub, InputRedirection or screenshots. `autoboot_mode = "3ds"` boots `/boot.3dsx` only. | source (`arm9/data/config_template.ini`) |
+
+## libctru building blocks
+
+| Need | API | Status |
+|---|---|---|
+| Install a CIA without a prompt | `AM_StartCiaInstall`, `FSFILE_Write`, `AM_FinishCiaInstall`, `AM_CancelCIAInstall`, `AM_DeleteTitle` through `am:net` | source (FBI, Universal-Updater), measured |
+| Overwrite an installed title | `AM_StartCiaInstallOverwrite` | measured; not implemented in Azahar |
+| Self-update | Three different recipes in FBI, Checkpoint and Universal-Updater. Checkpoint's overwrite install is the one that was measured | source, measured |
+| Launch a title | `aptSetChainloader(titleId, mediaType)`, executed inside `aptExit()` | source (`libctru/source/services/apt.c`), measured |
+| Pass data across the jump | `aptSetChainloaderArgs`, 0x300 bytes, read back with `APT_ReceiveDeliverArg` | measured |
+| Return to the launcher | `aptSetChainloaderToCaller`, or chainload to a known title id | local |
+| Crash handler | `threadOnException(handler, stack, data)` | measured |
+| Read the displayed frame | `gfxGetFramebuffer`, `GSPGPU_ImportDisplayCaptureInfo`; screens are 240 px wide portrait buffers, BGR8 by default | measured |
+| Frame timing | `svcGetSystemTick`, `osTickCounter*`, `C3D_GetProcessingTime`, `C3D_GetDrawingTime`, `C3D_GetCmdBufUsage` | local |
+| GPU operation timing | `GSPGPU_SetPerfLogMode`, `GSPGPU_GetPerfLog` | source |
+| Memory | `osGetMemRegionUsed/Free`, `linearSpaceFree`, `vramSpaceFree`, `mallinfo` | local |
+| Wrap libctru from a game without changing its source | `-Wl,--wrap`: nothing inside libctru calls `aptMainLoop` or the `hid*` getters, so wrappers see every call the game makes | source (libctru master `0347d0d`) |
+| Leave a game's loop on request | `aptMainLoop` returns `!aptShouldClose()`; `aptExit` then chainloads when a target is set and no close was ordered | source (`apt.c`) |
+| Share the socket service | `socInit` returns -1 when `soc:` already exists; `socExit` tears it down with no reference count | source (`soc_init.c`) |
+| Inject input | `hidScanInput` keeps held, down and up keys in statics of `hid.c` and merges `irrst` keys; `hidKeysDownRepeat` clears its value when read | source (`hid.c`) |
+| Circle pad directions as keys | `hid.c` copies `KEY_CPAD_*` from shared memory, where the system sets them past a radius of 40, in sectors of 30 and 60 degrees around each axis; positions reach 156 | source (Azahar `hid.cpp`), not measured on hardware |
+| Crash handler scope | `threadOnException` writes the handler into the calling thread's TLS; the handler must not return | source (`thread.h`) |
+| Threads of an application | priority 0x18 to 0x3F, main thread usually 0x30; core 1 needs `APT_SetAppCpuTimeLimit` and allows one thread | source (`thread.h`, `svc.h`) |
+| Device state | `APT_CheckNew3DS`, `CFGU_GetSystemModel`, `PTMU_GetBatteryLevel`, `MCUHWC_GetBatteryVoltage`, `osGetWifiStrength` | local |
+
+Raw frame sizes: top 288,000 bytes, bottom 230,400 bytes in BGR8.
+
+## Hardware measurements
+
+Taken on 2026-12-06 with the throwaway app on the `spike/hardware-risks` branch.
+
+Console: Old 3DS XL, system 11.17.0-50E, Luma3DS 13.4, on Wi-Fi behind a repeater, 67 to 90 ms ping from the host.
+
+### Transfer over TCP
+
+2 MiB per run.
+
+| Chunk size | Host to console | Console to host |
+|---|---|---|
+| 1 KiB | 402 KiB/s | 498 KiB/s |
+| 4 KiB | 538 KiB/s | 621 KiB/s |
+| 16 KiB | 577 KiB/s | 706 KiB/s |
+| 64 KiB | 608 KiB/s | 629 KiB/s |
+| 128 KiB | 552 KiB/s | 786 KiB/s |
+
+One run per cell, so differences above 16 KiB are within noise.
+
+### Installing a CIA
+
+Time on the console from the first byte to `AM_FinishCiaInstall` returning, with a 128 KiB write buffer.
+
+| Case | Size | Total | Writing | Finishing |
+|---|---|---|---|---|
+| Overwrite of an installed title | 226 to 247 KiB | 4.5 to 7.2 s | 2.3 to 5.4 s | 1.7 to 2.7 s |
+| Overwrite of an installed title | 2.24 MiB | 11.7 s | 8.7 s | 2.9 s |
+| First install of a title | 226 KiB | 15.8 s | 13.8 s | 2.0 s |
+| First install of a title | 2.24 MiB | 21.9 s | 19.4 s | 2.5 s |
+
+- `AM_StartCiaInstall` on a title that already exists fails with `0xC8E083FC`.
+- `AM_StartCiaInstallOverwrite` succeeds whether or not the title exists.
+- Deleting the title first turns every install into a first install, about 10 s slower.
+- Waiting after a relaunch before installing made no difference.
+- No prompt appears on the console in any case.
+
+### Self-update
+
+The running title installed a new build of itself with `AM_StartCiaInstallOverwrite`, kept running, and reported the new build number after a chainload to itself. 50 of 50 consecutive cycles passed, each one an install onto the running title followed by a relaunch.
+
+An earlier run stopped at cycle 16: the host script used a 5 s socket timeout and the slowest write phase took 5.4 s. The console was not affected and went on to serve 100 chainloads.
+
+With the agent relaunching itself, on the Old 3DS XL: build 313 installed build 314, then 314 installed itself three more times, three through `rc3ds install` and one through the MCP tool `install_title`. Each install of 267,200 bytes took 5.9 to 6.7 s, and the new build answered discovery 2.8 to 2.9 s after the host saw the old one let go. The MCP call took 9.2 s in all and launched nothing, though asked to.
+
+### Chainload and return
+
+175 of 175 chainloads to self came back with the deliver argument intact, 3.0 to 3.8 s from the request to the relaunched process answering on TCP.
+
+`APT_ReceiveDeliverArg` reported an argument as received on a cold boot, with sender `0xFFFFFFFFFFFFFFFF`. After a chainload the sender is the title that jumped.
+
+### Crash handling
+
+With `threadOnException` registered on the main thread, a write to address 0, a jump to an unmapped address and an undefined instruction each reached the handler with the exception type, fault address and full register set. The handler left with `longjmp` into the main loop and the process went on serving requests. `arm-none-eabi-addr2line` mapped each reported `pc` to the faulting source line.
+
+The probe demo, build 180, crashed on request: SELECT wrote to address 0, Y failed an `assert`.
+
+| Crash | Result |
+|---|---|
+| Write to address 0 | `rc3ds crash` 0.4 s after the input: data abort, fault address 0, status `0x805` (a write); `pc` mapped to the store, `main.c:15`, and `lr` to its caller in `main` |
+| The same, with nobody reading | the agent answered again 34.1 s after the crash: the 30 s wait, then the usual return |
+| Failed `assert` | the message with file, line and function; `pc` on the `bl` to `__assert_func`, which `addr2line` maps to `main.c:17` |
+| `rc3ds stop` after a crash | the agent answered after 2.9 s |
+
+The exception handler leaves with `exit`, so the game's `atexit` functions run, the probe's among them, and `aptExit` jumps to the agent. A crash inside a function that holds a lock the exit path needs, such as `malloc`'s, would stop that return; the console then needs a button press as before.
+
+`rc3ds crash --elf` with the demo's ELF:
+- **The write.** `pc` was located in `crash_on_request` at `main.c:15`, inlined into `main` at line 47. `lr` was located at the `hidKeysDown()` call on line 13.
+- **The write's stack.** It held the address of `exit`, which crt0 leaves as `main`'s return. No instruction before that address is a call, so the scan listed no calls, which is correct.
+- **The assert.** The scan found the return into `main.c:17` first. Below it were return addresses left by calls that had already returned: `snprintf` inside the wrapper, and `printf` in `report_input`. Without unwind tables a scan cannot tell those apart from live ones, so the command says that some may be left over.
+
+### Soak
+
+`python -m rc3ds.soak GAME --host HOST --minutes 60 --log soak.jsonl` repeats one cycle until the time is up, and writes each cycle as a JSON line:
+
+1. Install the game's CIA over the last one.
+2. Launch it and wait until its probe answers discovery.
+3. Play A and wait until the game has read it.
+4. Take a screenshot; it must have been taken between frames and its top screen must not be blank.
+5. End the game. Odd cycles press SELECT, wait for the data abort report and stop the crashed game; even cycles stop it.
+6. Wait until the agent answers discovery again.
+
+A failed step ends the cycle, stops any game left running and waits for the agent, so the next cycle starts clean. The script ends with a Markdown summary.
+
+On 2026-12-08, Old 3DS XL, agent build 314, the probe demo:
+
+| Run | Demo | Result |
+|---|---|---|
+| 1, stopped by hand | before the exit fix | 23 of 23 cycles |
+| 2 | before the exit fix | 34 cycles passed, then the console hung on the 18th crash: [Exit after a crash](#exit-after-a-crash) |
+| 3, one hour | with the exit fix | 286 of 286 cycles in 60.1 min, 143 of them crashes |
+
+Run 3, step by step:
+
+| Step | Median | p95 | Longest |
+|---|---|---|---|
+| Install, 250,816 bytes | 5.76 s | 7.85 s | 16.07 s |
+| Launch until the probe answers | 3.07 s | 3.22 s | 5.07 s |
+| Input | 0.13 s | 0.27 s | 2.30 s |
+| Screenshot | 0.19 s | 0.35 s | 2.97 s |
+| End | 0.07 s | 0.15 s | 0.59 s |
+| Return until the agent answers | 2.98 s | 3.03 s | 3.14 s |
+
+A cycle took 12.3 s at the median and 23.8 s at most. The slow steps came in bursts, cycles 1 to 24, 50 to 68 and 182 to 195, and hit installs, input and screenshots alike, which points to the Wi-Fi rather than to one step. Return, which waits on the console alone, never took more than 3.14 s.
+
+### Exit after a crash
+
+The second soak run hung the console in its 35th cycle. The demo had crashed on SELECT, the host had read the report and sent `stop`, and the agent never answered again. Luma showed an ARM11 prefetch abort in kernel mode while the demo was the current process: CPSR `0x60000033`, `pc` `0x60000012`, `lr` `0xFFF25D58`. The last data fault on record was a write to `0x0800B874`, in the game's heap, which was no longer mapped.
+
+libctru's `__libctru_exit` unmaps the linear heap and the heap, then calls `svcExitProcess`; the unmapping lets a homebrew loader reuse the memory. Every `threadCreate` stack lives in that heap. A diagnostic build printed where the threads' stacks were:
+
+| Thread | Address in the demo |
+|---|---|
+| GSP's event thread, a local in a VBlank callback | `0x0800B86C` |
+| The probe's socket buffer | `0x0800D000` to `0x0808D000` |
+| The probe's network thread, a local in its loop | `0x0809520C` |
+
+The fault was 8 bytes from the GSP event thread's frame. A game that leaves normally calls `gfxExit`, which stops that thread; a crashed game never does. When a VBlank woke the thread between the unmapping and the end of the process, it wrote to its stack, and the kernel died handling that fault: once in 30 crash exits over both runs, and never in 28 stops.
+
+Widening the window to 200 ms did not make it happen every time, since GSP stops waking the thread once the game has handed the screens over. A thread that wrote to its heap stack every millisecond did:
+
+| Build | Result |
+|---|---|
+| libctru's exit, with that thread | Hung at the first exit, a plain stop, with the same Luma screen: `pc` `0x60000012`, `lr` `0xFFF25D58` |
+| The probe's exit, with that thread | 10 of 10 soak cycles, 5 crashes and 5 stops |
+
+So the probe wraps `__libctru_exit`. When no homebrew loader started the game, it calls `svcExitProcess` at once, and the kernel ends every thread before it frees the memory. A game that leaves its own threads running, such as an audio thread, is covered too.
+
+### Frame capture
+
+A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.
+
+| Screen | Format | Bytes | Request to image | Result |
+|---|---|---|---|---|
+| Top, citro2d | BGR8 | 288,000 | 420 to 436 ms | 0 of 96,000 pixels differ, with either API |
+| Bottom, text console | RGB565 | 153,600 | 229 ms | readable |
+
+### Screenshot compression
+
+Ten frames, both screens each, captured from devkitPro's citro3d and citro2d examples linked with the probe: textured, lit and fogged models, a gradient, sprites, particles and text. Compressed on the console from the SD card, best of 3 runs; memory is what the codec takes from the game's heap.
+
+| Codec | Ratio | Time per frame | Memory |
+|---|---|---|---|
+| LZ4 | 6.6 | 26 ms | 16 KiB |
+| zstd level 1 | 8.2 | 55 ms | 565 KiB |
+| zlib level 1 | 8.4 | 135 ms | about 256 KiB |
+| Difference from the pixel before, then LZ4 | 8.4 | 54 ms | 16 KiB |
+| Difference from the pixel before, then zstd level 1 | 11.6 | 81 ms | 565 KiB |
+
+The benchmark's difference pass, one branch per byte, took 31 ms of those 54. The difference turns gradients into runs (a gradient frame: 204 KB with LZ4, 44 KB after the difference) and costs little on busy textures (sprites: 181 KB, 198 KB after). A pure Python LZ4 decoder takes 2.7 ms per frame on the host and undoing the difference 19.5 ms.
+
+The probe uses the difference and LZ4: zstd's better ratio would take 565 KiB from the game. Both screens, request to image on the host, median of 8:
+
+| Scene | Raw | Difference and LZ4 | Compressed size |
+|---|---|---|---|
+| Text console | 799 ms | 80 ms | 3,944 bytes |
+| Textured cube in fog | 776 ms | 79 ms | 3,143 bytes |
+| Gradient | 771 ms | 198 ms | 45,929 bytes |
+| Normal-mapped cube | 829 ms | 309 ms | 126,496 bytes |
+| 300 sprites | 941 ms | 483 ms | 190,314 bytes |
+
+Capturing and encoding take 44 to 108 ms of those; the rest is Wi-Fi.
+
+### Input
+
+The probe demo, build 172, printed every key it saw pressed or released, with the frame and the touch and circle pad positions.
+
+| Played | Seen by the game |
+|---|---|
+| `a:3 wait a+b:2` | A pressed at frame 15, released at 18; A and B pressed at 19, released at 21 |
+| `touch=160,120:2` | `KEY_TOUCH` at 160,120 for 2 frames, then the real position again |
+| `circle=0,156:5` | `KEY_CPAD_UP` and 0,156 for 5 frames |
+| `circle=30,-30` | `KEY_CPAD_RIGHT` and `KEY_CPAD_DOWN` |
+| `wait:60` | played in 1.01 s |
+| `start` | the demo left its loop; the agent answered 3.8 s after the command |
+
+When no step moved the circle pad, the game read its real resting position, -5,-8.
+
+### Metrics
+
+The `spike/metrics` branch measured each frame from the wrapped `aptMainLoop`. CPU time was the frame minus the time in `gspWaitForEvent`, `gspWaitForAnyEvent`, `gxCmdQueueWait` and `aptMainLoop` itself. GPU time was the change in the P3D entry of `GSPGPU_GetPerfLog`. Each figure is the median of 120 frames.
+
+| Scene | Frame | CPU | GPU | citro3d's own CPU and GPU |
+|---|---|---|---|---|
+| Probe demo | 16,713 µs | 274 µs | 0 | |
+| Probe demo with a 5 ms busy loop each frame | 16,713 µs | 5,288 µs | 0 | |
+| `gpusprites`, 384 sprites | 16,712 µs | 1,987 µs | 6,435 µs | 1,323 µs, 7,184 µs |
+| `gpusprites`, 768 sprites | 16,708 µs | 3,728 µs | 12,839 µs | 2,641 µs, 13,938 µs |
+| `gpusprites`, 768 sprites, with its 4 console lines per frame | 17,523 µs; 72 of 120 frames over 17.5 ms | 6,685 µs | 13,439 µs | 2,662 µs, 14,125 µs |
+
+- **CPU.** The busy loop added 5,014 µs to CPU time, for 5,000 µs spent. citro3d counts only the time between `C3D_FrameBegin` and `C3D_FrameEnd`; the gap to the probe's figure grew with the sprite count, the sprite movement the example does outside that span. The bottom-screen console text cost about 3 ms of CPU per frame, enough to push 768 sprites past the frame.
+- **GPU.** The perf log reads 5 to 11 % below citro3d's drawing time.
+- **Probe cost.** The probe's wrappers cost 50 µs a frame in `gpusprites` and 89 µs in the demo. Of that, the perf log query took 37 and 78 µs.
+- **Memory.** `mallinfo` reported 577 KiB of heap in use in the demo and 581 KiB in `gpusprites`. `linearSpaceFree` was 31.9 MB and 30.6 MB. `vramSpaceFree` was 0 in the demo, which allocates no VRAM, and 5.7 MB in `gpusprites`. `osGetMemRegionUsed(MEMREGION_APPLICATION)` read 64 MiB in both.
+
+`rc3ds metrics` against the probe's own timing, build 200, each figure from the frames of 3 or 4 s:
+
+| Scene | Frame p50 / p99 / max | CPU p50 / p99 | Late frames |
+|---|---|---|---|
+| Probe demo | 16.71 / 16.73 / 16.74 ms | 0.23 / 0.48 ms | 0 of 249 |
+| Probe demo, X: 5 ms of busy work per frame | 16.71 / 16.74 / 16.74 ms | 5.22 / 5.45 ms | 0 of 189 |
+| `gpusprites`, 384 sprites, with its console lines | 16.71 / 16.91 / 17.20 ms | 4.41 / 4.85 ms | 0 of 189 |
+| `gpusprites`, 768 sprites, with its console lines | 17.19 / 22.91 / 23.08 ms | 6.18 / 6.66 ms | 12 of 181 |
+
+At 768 sprites the longest frames came every 19 frames: #865, #884, #903 and #922.
+
+GPU time and memory, build 210, frames of 2 s:
+
+| Scene | GPU p50 / p99 | Heap in use of its size | Linear free of its size | VRAM free |
+|---|---|---|---|---|
+| Probe demo | 0 / 0 ms | 564 KiB of 31.3 MiB | 30.5 of 32.0 MiB | 0: none allocated |
+| `gpusprites`, 384 sprites | 7.02 / 7.58 ms | 568 KiB of 31.2 MiB | 29.2 of 32.0 MiB | 5.5 MiB |
+| `gpusprites`, 768 sprites | 13.62 / 14.83 ms | 568 KiB of 31.2 MiB | 29.2 of 32.0 MiB | 5.5 MiB |
+
+The demo's idle CPU median was 0.28 ms with the performance log read on the main thread each frame, against 0.23 ms in build 200 without it.
+
+`rc3ds metrics --seconds 2` with four budgets, `frame.p95<=16.8ms`, `late==0`, `gpu.p95<10ms` and `heap_used<1MiB`, on `gpusprites`:
+
+| Sprites | Failed | Exit status |
+|---|---|---|
+| 384 | `frame.p95` at 16.80 ms, just over the limit: 1 of 4 | 1 |
+| 768 | `frame.p95` at 22.73 ms, 40 late frames, `gpu.p95` at 14.23 ms: 3 of 4 | 1 |
+
+At two decimals the first failure read as 16.80 ms against a limit of 16.8. Budget lines now show times to the microsecond.
+
+### State values
+
+The probe demo, build 226, watched four values through `rc3ds_game.h`: its frame counter, the times A was pressed, the busy-work switch and its scene name. `rc3ds state` read them from the copy taken at the start of each frame.
+
+| Check | Result |
+|---|---|
+| After launch | frame 64: `frames = 64`, `a_presses = 0`, `busy = false`, `scene = "title"` |
+| After `rc3ds input a wait:10 a x wait:5` | `a_presses = 2`, `busy = true`, `scene = "playing"` |
+| 300 reads in a row over one connection | the frame counter equalled the copy's frame in all 300, and frames never went back; round trip 5.9 ms median, 23.1 ms p95, 34.2 ms max |
+| A name the demo does not watch | refused with the names it does watch, exit status 1 |
+| Frames meanwhile | 191 over 3.19 s, none late; CPU median 0.28 ms, as before the change |
+
+### Frame stepping
+
+The probe demo, build 233, paused, stepped and resumed through `rc3ds` and `Probe`, over Wi-Fi.
+
+| Check | Result |
+|---|---|
+| `rc3ds pause`, `step`, `step 60`, `resume` | held at frame 75, then 76 and 136; `rc3ds state` read frame 136, and a screenshot came while held |
+| Input `a wait a x` played while held, then four steps of one frame, three times | each run read A in the first step, A in the third and X in the fourth, the same way every time |
+| 50 steps of one frame | 26.3 ms median, 43.1 ms p95, 57.7 ms max, request to hold |
+| One step of 60 frames | 1.02 s |
+| Held for 10 minutes, read every minute | still at frame 2139 after 601 s; a screenshot, then a step of 30 frames to 2169 |
+| HOME pressed while held, then back to the game | the probe answered throughout and the game stayed at frame 11945; it then stepped 5 frames, took a screenshot and ran on |
+| Frames after these runs | 0 late; frames that held were left out of the summaries, 70 after the one-frame steps |
+
+A step of several frames holds only in its first and last frames; the frames between run at the game's own pace and count as timed frames.
+
+### Launch paused
+
+Agent and probe demo, build 243. The launch argument gained a flags byte after the return title id.
+
+| Check | Result |
+|---|---|
+| `rc3ds launch 000400000F3D5B00 --paused --wait` | the probe answered 2.8 s later, held at frame 0 with `frames = 0` and the scene still `"title"` |
+| The same launch, input `a wait:2 touch=100,50 circle=0,100:3 x` queued, then `rc3ds step 70`, twice | both runs held at frame 70 with the same state, and the two screenshots were byte for byte the same; the demo logged the input on frames 0, 1, 3, 4, 7 and 8 |
+
+The agent that installed its own update kept running its old build until it was launched again. Build 147 could not read the new `title_launch`, so it was relaunched with the request in its old form.
+
+### Golden images
+
+The probe demo, build 243, launched paused with `a:3` queued and stepped 70 frames, then checked with `rc3ds screenshot --expect` over Wi-Fi.
+
+| Check | Result |
+|---|---|
+| `--update` with no golden | recorded both screens, 400x480 |
+| The same launch again, stepped 70 frames | 0 of 192,000 pixels differ |
+| One more frame, 71 | 0 differ: the demo draws nothing new until the next second |
+| Frame 130 | exit 1 in 0.34 s: 140 pixels differ, the largest channel difference 198; the difference image marks only the new line, `second 2`, in red |
+| Frame 130, `--ignore 0,80,400,8` around that line | 0 of 188,800 pixels differ |
+| Frame 130, `--max-different 0.5%` | matches, 140 of 960 allowed; the files the mismatch left were removed |
+| `--screen top` against the golden of both screens | refused: the golden image is 400x480, the screenshot 400x240 |
+
+On the host, comparing two full screenshots in which every pixel differs takes 0.15 s, the difference image 0.20 s, and reading a 400x480 PNG filtered with Paeth on every row 0.12 s.
+
+### Scenarios
+
+Three scenarios of the probe demo, build 243, run twice in a row with `rc3ds test` over Wi-Fi.
+
+| Scenario | Result, both runs |
+|---|---|
+| Launch paused, check frame 0, `a:3`, step 70, check the state and a golden image of both screens, wait for the log line `second 2`, until `frames >= 150`, resume, then 2 s of metrics with `frame.p95<=17ms` and `late==0` | passed in 12.9 and 13.3 s; the log and until steps stepped the held game one frame at a time |
+| Launch paused, `a:3`, step 10, expect `a_presses == 2` | failed at step 4 with `a_presses is 1` at frame 10, a screenshot and the demo's output |
+| Launch, SELECT, until `frames > 100000` with a timeout of 3 s | failed at once with the data abort at address 0 |
+
+Each run began with the demo crashed by the run before; the first launch stopped it. A launch that met the console between the crashed demo and the agent first found nothing listening, so a launch now waits for the agent through discovery when no one answers.
+
+### The game through MCP
+
+The `rc3ds-mcp` tools drove the probe demo, build 180, from one client session.
+
+| Tool | Result |
+|---|---|
+| `launch_title`, `wait_for_game` | the probe answered 3.1 s after the launch; 3.30 s for the call |
+| `read_game_log` | the demo's output from cursor 0, 66 bytes, in 0.03 s |
+| `take_screenshot`, `save_to` | both screens, 400x480, as an image and a file, in 0.17 s |
+| `play_input` of `a:3 wait touch=160,120:2`, `screenshot` | 3 steps, 6 frames, played in 0.12 s, then both screens; 0.23 s for the call |
+| `crash_report` after SELECT | data abort at address 0, with registers and stack, in 0.02 s |
+| `stop_game` after the crash | the agent answered 2.8 s later |
+| `game_metrics`, 2 s of `gpusprites`, budgets `frame.p95<=16.8ms`, `late==0`, `gpu.p95<10ms` | 384 sprites: 120 frames, every budget held; 768 sprites: 122 frames, 36 late, p95 22.40 ms, GPU p95 14.19 ms, every budget failed; 2.06 and 2.22 s for the calls |
+
+### Hardware suite
+
+`uv run pytest -m hardware` on the console with the probe demo, rebuilt with the deadzone below and still reporting build 243: 3 passed in 40.4 s. The demo's three scenarios, its golden images included, took 27.9 s, and a crash reported and the return to the agent 6.0 s. The same scenarios passed three times in a row through `rc3ds test`, in 28.0 to 30.3 s.
+
+The first golden images showed `circle -5,-8` on every line the demo printed: this console's circle pad reads a few units off centre at rest, and another console reads other figures. The demo now reads the pad through a deadzone of 15, so it prints `circle 0,0` at rest and `0,100` for the input played, the same on every console.
+
+### Tests through MCP
+
+The `rc3ds-mcp` tools drove the probe demo, build 243, from one client session.
+
+| Tool | Result |
+|---|---|
+| `launch_title` paused, `wait_for_game` | held at its first frame; the probe answered 2.8 s later |
+| `game_state` | frame 0: `frames` 0, `a_presses` 0, `busy` false, `scene` "title", in 0.04 s |
+| `play_input` of `a:3`, then `step_frames` of 70 | the input was queued, then the game held at frame 70 after 1.19 s |
+| `game_state` of `scene`, `a_presses` and `frames` | frame 70: "playing", 1 and 70, in 0.02 s |
+| `step_frames` resume, then pause | ran from frame 70, then held at frame 72 |
+| `game_state` of `level` | refused, naming the four values the demo watches |
+| `run_test` of two scenarios | 1 passed in 13.3 s and 1 failed, with the step, the reason and a screenshot; 19.4 s for the call |
+
+### The agent
+
+Builds 84 and 85 of `rc3ds-agent`, driven with the `rc3ds` command line from the host.
+
+| Operation | Result |
+|---|---|
+| First install of the agent, 225 KiB, through the spike | 19.0 s (write 16.6 s, finish 2.4 s) |
+| `rc3ds install --launch` of the agent onto itself, 3 runs | install 5.3 to 6.4 s; agent answering again 9.3 to 10.3 s after the command started |
+| `rc3ds info` | model, system version, Luma version, battery, Wi-Fi and SD space all match the console |
+| `rc3ds delete` of a title that is not installed | refused with `0xD8A083FA`; the agent keeps serving |
+
+IANA assigns TCP 17500, the first default port, to Dropbox LAN sync (`db-lsp`). A PC on the test network listened on it and reset every connection. The default moved to 33300, which IANA leaves unassigned.
+
+For a while the console answered neither ping nor TCP ("no route to host"). It came back on the same address without any action on the host. The address comes from DHCP, so it can change between sessions.
+
+### Discovery
+
+Builds 93 (queries) and 95 (announcements) on UDP 33300, host on the same Wi-Fi network, the console behind a repeater.
+
+| Path | Result |
+|---|---|
+| Unicast query to the console | 20 of 20 answered, 7 to 57 ms |
+| Broadcast query, to 255.255.255.255 and to 192.168.1.255 | 2 of 40 answered |
+| Announcement broadcast by the console every 2 s | 14 of 14 received over 30 s, the first 3 s after launch |
+| `rc3ds info` with no address | console found and answered in 1.2 s end to end |
+
+Broadcasts from another PC on the network did reach the host, so the loss is on the console's receive side. That matches 802.11 power saving, where a station may sleep through the beacons that carry buffered broadcasts while unicast frames wait for it. The console's MAC seen by the host is locally administered (`ae:…`), which suggests the repeater translates addresses.
+
+### Files
+
+Builds 123 and 124, driven from the host on the same Wi-Fi network.
+
+| Operation | Result |
+|---|---|
+| Write 1 MiB, then read it back | 297 KiB/s write, 390 KiB/s read, identical |
+| `rc3ds push`, then `rc3ds pull`, 2 MiB | 373 KiB/s up, 438 KiB/s down, identical |
+| List 300 entries with 200-byte names | 24.4 s through stdio, 0.84 s through `FSDIR_Read` |
+| List the SD card root, 20 entries | 0.05 s |
+| Read a missing file; list a missing directory | `0x2` (`ENOENT` from stdio); `0xC8804478` (FS service) |
+
+- `readdir` in devkitARM gives no size, and `stat` costs about 80 ms per entry on the console. The agent therefore lists directories with `FSUSER_OpenDirectory` and `FSDIR_Read`, which return name, attributes and size in batches.
+- `rename` on the console does not replace an existing file. A write goes to `<path>.rc3ds-part`, and committing it removes the old file first.
+- File transfers reach about half to two thirds of the raw TCP rates measured above. Whether the SD card or the agent loop takes the rest is not measured yet.
+
+### First install
+
+Build 135 of the agent, served by `rc3ds bootstrap` from the host and installed by FBI's Remote Install, Scan QR Code, over build 124.
+
+| Step | Result |
+|---|---|
+| QR code from `--qr`, shown on another screen | scanned by the console's camera |
+| Download | one GET from 192.168.1.64, served whole |
+| Install | FBI replaced the installed agent without asking |
+| Agent opened from the HOME Menu | answered `rc3ds info` with build 135 |
+
+### Sealing cost
+
+Monocypher 4.0.2, built with the probe's flags (`-O2`, ARM11 at 268 MHz), in a throwaway title on the Old 3DS XL. The input was a fixed pattern. Each figure is the mean of 10 to 2,000 runs. The title ran twice, the second time with the 190 KiB rows added; the figures both runs measured agree to within 4%.
+
+| Operation | Size | Time | Throughput |
+|---|---|---|---|
+| `PS_GenerateRandomBytes` | 32 bytes | 2.1 to 2.4 ms | |
+| X25519 public key | | 8.1 ms | |
+| X25519 shared secret | | 8.1 ms | |
+| ChaCha20-Poly1305 | 64 bytes | 0.03 ms | 2.6 MB/s |
+| ChaCha20-Poly1305 | 16 KiB | 2.6 ms | 6.4 MB/s |
+| ChaCha20-Poly1305 | 190 KiB | 32 ms | 6.1 MB/s |
+| ChaCha20-Poly1305 | 518,400 bytes, both screens raw | 85 ms | 6.1 MB/s |
+| Poly1305 alone | 190 KiB | 13 ms | 15 MB/s |
+| ChaCha20 alone | 190 KiB | 19 ms | 10 MB/s |
+| Keyed BLAKE2b | 16 KiB | 5.4 ms | 3.0 MB/s |
+| Keyed BLAKE2b | 518,400 bytes | 173 ms | 3.0 MB/s |
+
+Screenshots travel compressed: 3 to 190 KB in the scenes measured under [Screenshot compression](#screenshot-compression), 80 to 483 ms from request to image. Sealing them adds under 1 ms to 32 ms, at most 7% of the round trip. A tag alone would save 19 ms on the largest and leave game output, files and CIAs readable on the network, so every frame is sealed. BLAKE2b is half as fast as the seal and stays on small inputs: key derivation and the proof after `hello`. Pairing costs two X25519 operations on the console, 16 ms.
+
+With sessions in place, agent build 304, on the same console and network the same evening:
+
+| Measure | Plain, build 291 | Sealed, build 304 |
+|---|---|---|
+| `rc3ds install` of the agent, 267,200 bytes | 7.1 s | 4.9 and 5.4 s |
+| `pytest -m hardware`, 3 tests with the demo's scenarios | 40.4 s | 42.6 s |
+
+The install varies more with the Wi-Fi than with sealing, which adds about 45 ms over 267 KB at 6 MB/s.
+
+## Azahar
+
+Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
+
+| Finding | Status |
+|---|---|
+| `soc:U` maps onto host sockets, so a listener inside the emulator is reachable from the host. | confirmed by running the spike in Azahar 2127.1 and driving it from the host |
+| CIA install and title delete are implemented. Overwrite install is not. | source (`src/core/hle/service/am/am_net.cpp`) |
+| UDP RPC on 45987: memory, screenshot, input, performance stats, save states. Off by default (`enable_rpc_server`). | source (`src/core/rpc/`) |
+| Only the Qt frontend builds. No confirmed headless mode. | source |
+
+## MCP and Claude Code
+
+| Finding | Status |
+|---|---|
+| Current MCP revision is `2026-07-28`: stateless, no `initialize`, no sessions. Stateful servers pass explicit handles as arguments. | source ([changelog](https://modelcontextprotocol.io/specification/latest/changelog)) |
+| Python SDK `mcp` 2.x renamed `FastMCP` to `MCPServer`; in-process tests use `mcp.Client(server)`. | source ([migration guide](https://py.sdk.modelcontextprotocol.io/migration/)) |
+| TypeScript SDK 2.x split into `@modelcontextprotocol/server` and others; its in-memory transport covers the 2025 protocol only. | source |
+| Tool results in Claude Code: 25k token default cap, 2 minute foreground limit, images shown inline and downscaled. | source ([Claude Code MCP docs](https://code.claude.com/docs/en/mcp.md)) |
+| Plugins: `.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`, `.mcp.json`, `userConfig` for values such as a device address, `.claude-plugin/marketplace.json` to make a repository installable. | source ([plugin reference](https://code.claude.com/docs/en/plugins/manifest-reference.md)) |
+| Launching the server with `uvx` works as a plain stdio command but is not a documented plugin pattern. | inferred |
+| Skill names: lowercase, digits and hyphens, matching the directory, without `claude` or `anthropic`. | source ([Agent Skills spec](https://agentskills.io/specification)) |

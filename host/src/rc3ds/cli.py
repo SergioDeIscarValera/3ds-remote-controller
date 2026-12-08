@@ -1,0 +1,908 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import codecs
+import posixpath
+import socket
+import sys
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from importlib.metadata import version
+from pathlib import Path
+from typing import get_args
+
+from rc3ds import (
+    bootstrap,
+    cia,
+    crash,
+    discovery,
+    golden,
+    junit,
+    metrics,
+    pairing,
+    runner,
+    scenario,
+    screens,
+    session,
+    state,
+    symbols,
+    target,
+)
+from rc3ds.agent import Agent
+from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.device import luma_version, model_name
+from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
+from rc3ds.probe import (
+    HELD_INPUT,
+    MOST_FRAMES_A_STEP,
+    FrameStalledError,
+    InputStalledError,
+    Probe,
+    Screen,
+)
+from rc3ds.protocol.errors import ProtocolError
+from rc3ds.protocol.messages import (
+    DeviceInfoResponse,
+    DirectoryEntry,
+    EntryKind,
+    HelloResponse,
+    InputStep,
+    Role,
+)
+from rc3ds.target import TargetError
+
+HOST_VARIABLE = target.HOST_VARIABLE
+CLIENT_NAME = "rc3ds"
+LOG_POLL_SECONDS = 0.25
+METRICS_MAX_SECONDS = 15.0
+_BEYOND_THE_LAST = 0xFFFFFFFF
+SCREENSHOT_FILE = Path("screenshot.png")
+KIBIBYTE = 1024
+GIBIBYTE = 1024**3
+
+Command = Callable[[Connection, argparse.Namespace], Awaitable[None]]
+
+
+def _title_id(text: str) -> int:
+    try:
+        return int(text, 16)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a hexadecimal title id") from None
+
+
+def _describe(info: DeviceInfoResponse) -> str:
+    charging = ", charging" if info.is_charging else ""
+    free, total = info.sd_free_bytes / GIBIBYTE, info.sd_total_bytes / GIBIBYTE
+    return "\n".join(
+        [
+            f"model    {model_name(info.model)}",
+            f"system   {info.system_version}",
+            f"luma     {luma_version(info.luma_version)}",
+            f"battery  {info.battery_percent}%{charging}",
+            f"wifi     {info.wifi_strength}/3",
+            f"sd free  {free:.1f} of {total:.1f} GiB",
+        ]
+    )
+
+
+def _transfer(size: int, seconds: float) -> str:
+    rate = size / KIBIBYTE / max(seconds, 1e-3)
+    return f"{size} bytes in {seconds:.1f} s ({rate:.0f} KiB/s)"
+
+
+def _listing_line(entry: DirectoryEntry) -> str:
+    if entry.kind is EntryKind.DIRECTORY:
+        return f"{'':>10}  {entry.name}/"
+    return f"{entry.size:>10}  {entry.name}"
+
+
+def _card(console: discovery.Console) -> str:
+    return (
+        f"{console.address}:{console.port}  {console.name}  "
+        f"{console.role.name.lower()} build {console.build}, title {console.title_id:016X}"
+    )
+
+
+async def _discover(arguments: argparse.Namespace) -> None:
+    consoles = await discovery.discover(arguments.timeout)
+    if not consoles:
+        raise TargetError("no console answered")
+    for console in consoles:
+        print(_card(console))
+
+
+async def _bootstrap(arguments: argparse.Namespace) -> None:
+    data = arguments.file.read_bytes()
+    identifier = cia.title_id(data)
+    address = arguments.address or bootstrap.local_address()
+
+    def served(client: str) -> None:
+        print(f"{client} downloaded {arguments.file.name}; FBI installs it now", flush=True)
+
+    with bootstrap.CiaServer(data, arguments.file.name, address, arguments.port, served) as server:
+        code = bootstrap.qr_code(server.url)
+        if arguments.qr is not None:
+            code.save(arguments.qr, scale=10, border=4)
+        code.terminal(out=sys.stdout, compact=True)
+        print(f"serving {arguments.file.name} ({identifier:016X}) at {server.url}")
+        print("on the console: FBI, Remote Install, Scan QR Code", flush=True)
+        if not await asyncio.to_thread(server.wait, arguments.timeout):
+            raise TimeoutError(
+                f"nobody downloaded {arguments.file.name} in {arguments.timeout:g} s"
+            )
+
+
+async def _confirm_code(code: str) -> bool:
+    print(f"The console should now show the code {code}.", flush=True)
+    try:
+        answer = await asyncio.to_thread(
+            input, f"Press A on the console if it shows {code}, B if not. Same code here? [y/N] "
+        )
+    except EOFError:
+        return False
+    return answer.strip().lower() in {"y", "yes"}
+
+
+async def _pair(connection: Connection, arguments: argparse.Namespace) -> None:
+    console: target.Target = arguments.console
+    name = console.name or console.address
+    print(f"pairing this host as {arguments.name!r} with {name}", flush=True)
+    paired = await pairing.pair(
+        connection, arguments.name, _confirm_code, address=console.address, name=name
+    )
+    store = pairing.PairingStore()
+    store.keep(paired)
+    print(f"paired with console {paired.console_id}; the key is kept in {store.path}")
+
+
+def _pairings(arguments: argparse.Namespace) -> None:
+    pairings = pairing.PairingStore().load()
+    if not pairings:
+        print("no console is paired with this host")
+    for paired in pairings.values():
+        print(f"{paired.console_id}  {paired.name}  {paired.address}  {paired.paired_at}")
+
+
+def _unpair(arguments: argparse.Namespace) -> None:
+    store = pairing.PairingStore()
+    if arguments.all:
+        print(f"forgot {store.forget_all()} console(s)")
+        return
+    if arguments.console_id is None:
+        raise pairing.PairingError("name a console id from rc3ds pairings, or pass --all")
+    prefix = arguments.console_id.lower()
+    matches = [paired for key, paired in store.load().items() if key.startswith(prefix)]
+    if len(matches) != 1:
+        found = "no paired console" if not matches else f"{len(matches)} paired consoles"
+        raise pairing.PairingError(f"{found} with an id starting {arguments.console_id!r}")
+    store.forget(matches[0].console_id)
+    print(f"forgot {matches[0].name} ({matches[0].console_id}); the console keeps its own record")
+
+
+async def _info(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await connection.hello(CLIENT_NAME)
+    print(f"{hello.role.name.lower():<8} build {hello.build}, title {hello.title_id:016X}")
+    if hello.role is Role.AGENT:
+        print(_describe(await Agent(connection).device_info()))
+
+
+async def _install(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    data = arguments.file.read_bytes()
+    identifier = cia.title_id(data)
+    report = await agent.install(data, title_id=identifier)
+    print(
+        f"installed {arguments.file.name} as {identifier:016X}: {report.size} bytes in "
+        f"{report.elapsed_seconds:.1f} s (write {report.write_ms} ms, finish {report.finish_ms} ms)"
+    )
+    if report.restarted_build is not None:
+        print(
+            f"the agent updated itself: build {report.restarted_build} answered after "
+            f"{report.restart_seconds:.1f} s"
+        )
+        return
+    if arguments.launch:
+        await agent.launch(identifier, paused=arguments.paused)
+        print(f"launched {identifier:016X}{_PAUSED if arguments.paused else ''}")
+
+
+async def _launch(connection: Connection, arguments: argparse.Namespace) -> None:
+    started = time.monotonic()
+    await Agent(connection).launch(arguments.title, paused=arguments.paused)
+    print(f"launched {arguments.title:016X}{_PAUSED if arguments.paused else ''}", flush=True)
+    if arguments.wait:
+        await connection.close()
+        await _wait_for(connection.peer_address, Role.PROBE, started, arguments.title)
+
+
+_PAUSED = ", held at its first frame"
+
+
+async def _require_probe(connection: Connection) -> HelloResponse:
+    hello = await connection.hello(CLIENT_NAME)
+    if hello.role is not Role.PROBE:
+        raise TargetError("the console runs the agent, not a game that links the probe")
+    return hello
+
+
+async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    started = time.monotonic()
+    await Probe(connection).stop()
+    print(f"stopped {hello.title_id:016X}", flush=True)
+    if arguments.wait:
+        await connection.close()
+        await _wait_for(connection.peer_address, Role.AGENT, started)
+
+
+async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    probe = Probe(connection)
+    text = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    cursor = 0
+    try:
+        while True:
+            chunk = await probe.read_log(cursor)
+            if chunk.start > cursor:
+                print(f"rc3ds: {chunk.start - cursor} bytes of output were lost", file=sys.stderr)
+            sys.stdout.write(text.decode(chunk.text))
+            sys.stdout.flush()
+            cursor = chunk.next
+            if not chunk.text and not arguments.follow:
+                return
+            if not chunk.text:
+                await asyncio.sleep(LOG_POLL_SECONDS)
+    except ConnectionLostError:
+        print("rc3ds: the game ended", file=sys.stderr)
+
+
+async def _capture(probe: Probe, screen: Screen) -> tuple[screens.Image, float]:
+    started = time.monotonic()
+    shot = await probe.screenshot()
+    if not shot.between_frames:
+        print(
+            "rc3ds: the game did not reach its main loop in time; the image may show a frame "
+            "half drawn",
+            file=sys.stderr,
+        )
+    return shot.image(screen), time.monotonic() - started
+
+
+def _save(image: screens.Image, file: Path, screen: Screen, elapsed: float) -> None:
+    file.write_bytes(screens.png(image))
+    shown = "both screens" if screen == "both" else f"the {screen} screen"
+    print(f"saved {shown} to {file} ({image.width}x{image.height}) in {elapsed:.2f} s")
+
+
+async def _save_screenshot(probe: Probe, file: Path, screen: Screen) -> None:
+    image, elapsed = await _capture(probe, screen)
+    _save(image, file, screen, elapsed)
+
+
+def _expectation(arguments: argparse.Namespace) -> golden.Expectation | None:
+    if arguments.expect is None:
+        if arguments.tolerance or arguments.allowance or arguments.ignore or arguments.update:
+            raise golden.GoldenError(
+                "--tolerance, --max-different, --ignore and --update need --expect GOLDEN"
+            )
+        return None
+    return golden.Expectation(
+        arguments.expect, arguments.tolerance, arguments.allowance, tuple(arguments.ignore)
+    )
+
+
+async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> None:
+    expectation = _expectation(arguments)
+    await _require_probe(connection)
+    image, elapsed = await _capture(Probe(connection), arguments.screen)
+    if expectation is None or arguments.file is not None:
+        _save(image, arguments.file or SCREENSHOT_FILE, arguments.screen, elapsed)
+    if expectation is not None:
+        print(golden.check(image, expectation, update=arguments.update))
+
+
+async def _metrics(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    probe = Probe(connection)
+    cursor = 0
+    if arguments.seconds is not None:
+        cursor = (await probe.read_metrics(cursor=_BEYOND_THE_LAST)).next
+        await asyncio.sleep(arguments.seconds)
+    timed = await probe.read_metrics(cursor)
+    if arguments.seconds is not None and timed.start > cursor:
+        print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
+    memory = await probe.memory_status()
+    budgets: list[metrics.Budget] = arguments.budgets
+    summary = metrics.summarize(timed.start, timed.frames)
+    if summary is None:
+        print(
+            f"every frame, {len(timed.frames)}, was held for stepping"
+            if timed.frames
+            else "no frames timed yet: the game has not called aptMainLoop twice"
+        )
+        print()
+        print(metrics.describe_memory(memory))
+        if budgets:
+            raise BudgetError("no frames were timed to check the budgets against")
+        return
+    print(metrics.describe(summary))
+    print()
+    print(metrics.describe_memory(memory))
+    if not budgets:
+        return
+    report, failed = metrics.describe_budgets(budgets, summary, memory)
+    print()
+    print(report)
+    if failed:
+        raise BudgetError(f"{failed} of {len(budgets)} budgets failed")
+
+
+async def _pause(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    held = await Probe(connection).pause()
+    print(f"held at frame {held.frame}")
+
+
+async def _step(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    held = await Probe(connection).step(arguments.frames)
+    print(f"held at frame {held.frame}")
+
+
+async def _resume(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    running = await Probe(connection).resume()
+    print(f"running from frame {running.frame}")
+
+
+async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    probe = Probe(connection)
+    await probe.wait_for_main_loop()
+    watched = state.read(await probe.read_state())
+    print(state.describe(watched, arguments.names))
+
+
+async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
+    elf = None if arguments.elf is None else symbols.Elf.read(arguments.elf)
+    await _require_probe(connection)
+    report = await Probe(connection).crash_report()
+    if report is None:
+        print("the game has not crashed")
+        return
+    found = None
+    if elf is not None:
+        path = elf.path
+        found = crash.symbolicate(report, elf, lambda addresses: symbols.locate(path, addresses))
+    print(crash.describe(report, found))
+
+
+class ScenariosFailedError(Exception):
+    """A scenario given to rc3ds test failed."""
+
+
+async def _test(arguments: argparse.Namespace) -> None:
+    scenarios = scenario.load_all(arguments.paths)
+    console = await target.locate(arguments.host)
+    tests = runner.Runner(
+        console.address, console.port, arguments.artifacts, update_goldens=arguments.update
+    )
+    started = time.monotonic()
+    results = []
+    for each in scenarios:
+        result = await tests.run(each)
+        print(runner.describe(result), flush=True)
+        results.append(result)
+    seconds = time.monotonic() - started
+    print(runner.summarize(results, seconds), flush=True)
+    if arguments.junit is not None:
+        junit.write(arguments.junit, results, seconds)
+    failed = sum(not result.passed for result in results)
+    if failed:
+        raise ScenariosFailedError(f"{failed} of {len(results)} scenarios failed")
+
+
+class BudgetError(Exception):
+    """A budget given to rc3ds metrics did not hold."""
+
+
+def _budget(text: str) -> metrics.Budget:
+    try:
+        return metrics.parse_budget(text)
+    except metrics.BudgetSyntaxError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _tolerance(text: str) -> int:
+    if not text.isdecimal() or int(text) > golden.MOST_CHANNEL_DIFFERENCE:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a channel difference from 0 to {golden.MOST_CHANNEL_DIFFERENCE}"
+        )
+    return int(text)
+
+
+def _allowance(text: str) -> golden.Allowance:
+    try:
+        return golden.parse_allowance(text)
+    except golden.GoldenError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _region(text: str) -> golden.Region:
+    try:
+        return golden.parse_region(text)
+    except golden.GoldenError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _frames(text: str) -> int:
+    try:
+        frames = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of frames") from None
+    if not 1 <= frames <= MOST_FRAMES_A_STEP:
+        raise argparse.ArgumentTypeError(f"a step runs 1 to {MOST_FRAMES_A_STEP} frames")
+    return frames
+
+
+def _seconds(text: str) -> float:
+    try:
+        seconds = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds") from None
+    if not 0 < seconds <= METRICS_MAX_SECONDS:
+        raise argparse.ArgumentTypeError(
+            f"seconds must be over 0 and at most {METRICS_MAX_SECONDS:g}, "
+            "what the game keeps at 60 fps"
+        )
+    return seconds
+
+
+def _input_step(text: str) -> InputStep:
+    try:
+        return parse_step(text)
+    except InputSyntaxError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
+    steps: list[InputStep] = arguments.steps
+    if len(steps) > MAX_STEPS:
+        raise InputSyntaxError(f"at most {MAX_STEPS} steps, not {len(steps)}")
+    await _require_probe(connection)
+    probe = Probe(connection)
+    started = time.monotonic()
+    await probe.play_input(steps)
+    played = describe_steps(steps)
+    if not arguments.wait and arguments.screenshot is None:
+        print(f"playing {played}")
+        return
+    if not await probe.runs_freely():
+        print(f"queued {played}: {HELD_INPUT}")
+        return
+    await probe.wait_for_input()
+    print(f"played {played}, in {time.monotonic() - started:.2f} s")
+    if arguments.screenshot is not None:
+        await _save_screenshot(probe, arguments.screenshot, "both")
+
+
+async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
+    console = await discovery.wait_for(address, role, title_id=title_id)
+    if console is None:
+        raise TimeoutError(
+            f"no {role.name.lower()} answered at {address} in {discovery.RETURN_TIMEOUT:g} s"
+        )
+    elapsed = time.monotonic() - started
+    print(f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s")
+
+
+async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    await agent.delete(arguments.title)
+    print(f"deleted {arguments.title:016X}")
+
+
+async def _push(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    data = arguments.file.read_bytes()
+    remote: str = arguments.destination
+    if remote.endswith("/"):
+        remote += arguments.file.name
+    started = time.monotonic()
+    await agent.write_file(remote, data)
+    elapsed = time.monotonic() - started
+    print(f"pushed {arguments.file.name} to {remote}: {_transfer(len(data), elapsed)}")
+
+
+async def _pull(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    local: Path = arguments.destination
+    if local.is_dir():
+        local /= posixpath.basename(arguments.source)
+    started = time.monotonic()
+    data = await agent.read_file(arguments.source)
+    local.write_bytes(data)
+    elapsed = time.monotonic() - started
+    print(f"pulled {arguments.source} to {local}: {_transfer(len(data), elapsed)}")
+
+
+async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    entries = await agent.list_directory(arguments.path)
+    for entry in sorted(
+        entries, key=lambda e: (e.kind is not EntryKind.DIRECTORY, e.name.casefold())
+    ):
+        print(_listing_line(entry))
+
+
+async def _remove(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    await agent.delete_path(arguments.path)
+    print(f"deleted {arguments.path}")
+
+
+async def _make_directory(connection: Connection, arguments: argparse.Namespace) -> None:
+    agent = Agent(connection)
+    await agent.create_directory(arguments.path)
+    print(f"created {arguments.path}")
+
+
+_PAUSED_HELP = (
+    "hold a game built with the probe at the start of its first frame, for rc3ds step or resume"
+)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="rc3ds", description="Drive the rc3ds agent on a 3DS.")
+    parser.add_argument("--version", action="version", version=f"rc3ds {version('rc3ds')}")
+    parser.add_argument(
+        "--host",
+        help="console address, optionally with :port "
+        f"(default: ${HOST_VARIABLE}, else the first console discovered)",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    find = commands.add_parser("discover", help="list the consoles on the local network")
+    find.add_argument(
+        "--timeout",
+        type=float,
+        default=discovery.DEFAULT_TIMEOUT,
+        help="seconds to listen (default: %(default)s)",
+    )
+
+    first_install = commands.add_parser(
+        "bootstrap", help="serve a CIA for FBI to install from a QR code, such as the agent itself"
+    )
+    first_install.add_argument("file", type=Path)
+    first_install.add_argument(
+        "--address", help="address the console reaches this machine on (default: found by route)"
+    )
+    first_install.add_argument(
+        "--port", type=int, default=bootstrap.DEFAULT_PORT, help="HTTP port (default: %(default)s)"
+    )
+    first_install.add_argument("--qr", type=Path, help="also save the QR code as a PNG image")
+    first_install.add_argument(
+        "--timeout", type=float, default=600, help="seconds to wait (default: %(default)s)"
+    )
+
+    paired = commands.add_parser(
+        "pair", help="pair this host with the console; the person there accepts with A"
+    )
+    paired.add_argument(
+        "--name",
+        default=socket.gethostname(),
+        help="name the console shows for this host (default: %(default)s)",
+    )
+    paired.set_defaults(run=_pair)
+
+    commands.add_parser("pairings", help="list the consoles this host is paired with")
+
+    unpaired = commands.add_parser("unpair", help="forget a console this host is paired with")
+    unpaired.add_argument("console_id", nargs="?", help="its id, or the start of it")
+    unpaired.add_argument("--all", action="store_true", help="forget every console")
+
+    commands.add_parser("info", help="show the console and agent state").set_defaults(run=_info)
+
+    install = commands.add_parser("install", help="install a CIA")
+    install.add_argument("file", type=Path)
+    install.add_argument("--launch", action="store_true", help="start the title afterwards")
+    install.add_argument("--paused", action="store_true", help=_PAUSED_HELP)
+    install.set_defaults(run=_install)
+
+    launch = commands.add_parser("launch", help="start an installed title")
+    launch.add_argument("title", type=_title_id, help="title id in hexadecimal")
+    launch.add_argument("--wait", action="store_true", help="wait until the game's probe answers")
+    launch.add_argument("--paused", action="store_true", help=_PAUSED_HELP)
+    launch.set_defaults(run=_launch)
+
+    delete = commands.add_parser("delete", help="delete an installed title")
+    delete.add_argument("title", type=_title_id, help="title id in hexadecimal")
+    delete.set_defaults(run=_delete)
+
+    logs = commands.add_parser("logs", help="print the running game's stdout and stderr")
+    logs.add_argument(
+        "--follow", "-f", action="store_true", help="keep printing until the game ends"
+    )
+    logs.set_defaults(run=_logs)
+
+    screenshot = commands.add_parser(
+        "screenshot", help="save what the running game shows, or check it against a golden image"
+    )
+    screenshot.add_argument(
+        "file",
+        nargs="?",
+        type=Path,
+        help=f"PNG file to write; {SCREENSHOT_FILE} unless --expect is given",
+    )
+    screenshot.add_argument(
+        "--screen",
+        choices=get_args(Screen),
+        default="both",
+        help="both stacks the bottom screen under the top one",
+    )
+    screenshot.add_argument(
+        "--expect",
+        type=Path,
+        metavar="GOLDEN",
+        help="fail unless the screenshot matches this PNG; a mismatch leaves GOLDEN's name "
+        "with .actual.png and .diff.png beside it",
+    )
+    screenshot.add_argument(
+        "--tolerance",
+        type=_tolerance,
+        default=0,
+        metavar="N",
+        help="how far each channel may differ, 0 to 255; 0 by default",
+    )
+    screenshot.add_argument(
+        "--max-different",
+        dest="allowance",
+        type=_allowance,
+        metavar="N|P%",
+        help="how many pixels may differ past the tolerance, as a count or a share; none by "
+        "default",
+    )
+    screenshot.add_argument(
+        "--ignore",
+        type=_region,
+        action="append",
+        default=[],
+        metavar="X,Y,W,H",
+        help="a region left out of the comparison, such as a clock; may be repeated",
+    )
+    screenshot.add_argument(
+        "--update",
+        action="store_true",
+        help="record the screenshot as the golden image when it is missing or does not match",
+    )
+    screenshot.set_defaults(run=_screenshot)
+
+    play = commands.add_parser(
+        "input",
+        help="play buttons, touches and circle pad moves to the running game",
+        description=(
+            "Each step is PART+PART...[:FRAMES]: a button (a b x y l r zl zr start select up "
+            "down left right), wait, touch=X,Y or circle=X,Y, held for FRAMES calls to "
+            "hidScanInput, 1 by default. Buttons missing from the next step are released, "
+            "so pressing one twice needs a wait between: a wait a."
+        ),
+    )
+    play.add_argument("steps", nargs="+", type=_input_step, metavar="step")
+    play.add_argument(
+        "--no-wait",
+        dest="wait",
+        action="store_false",
+        help="return once the game has the steps, before they play",
+    )
+    play.add_argument(
+        "--screenshot", type=Path, metavar="FILE", help="save both screens once the steps played"
+    )
+    play.set_defaults(run=_input)
+
+    timed = commands.add_parser(
+        "metrics",
+        help="summarise the running game's frame, CPU and GPU times and its memory",
+        description=(
+            "Frame time is the time between two calls to aptMainLoop; CPU time is the part "
+            "the main thread did not spend waiting for the GPU, the display or the system; "
+            "GPU time is the time the GPU spent drawing. The game keeps its last 1024 "
+            "frames, about 17 s at 60 fps."
+        ),
+    )
+    timed.add_argument(
+        "--seconds",
+        type=_seconds,
+        metavar="N",
+        help=f"time the next N seconds, up to {METRICS_MAX_SECONDS:g}, instead of the frames kept",
+    )
+    timed.add_argument(
+        "--assert",
+        dest="budgets",
+        action="append",
+        default=[],
+        type=_budget,
+        metavar="BUDGET",
+        help=(
+            "fail unless NAME OP VALUE holds, such as 'frame.p95<=16.8ms', 'late==0' or "
+            "'heap_used<20MiB'; NAME is frame, cpu or gpu with .p50, .p95, .p99 or .max, "
+            "late, heap_used, linear_free or vram_free; repeat for several"
+        ),
+    )
+    timed.set_defaults(run=_metrics)
+
+    test = commands.add_parser(
+        "test", help="run scenario files: steps that drive the game and check it"
+    )
+    test.add_argument(
+        "paths",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="a .toml scenario, or a directory of them",
+    )
+    test.add_argument(
+        "--update",
+        action="store_true",
+        help="record each screenshot step's golden image when it is missing or does not match",
+    )
+    test.add_argument(
+        "--artifacts",
+        type=Path,
+        default=Path("rc3ds-results"),
+        metavar="DIR",
+        help="where a failed scenario leaves its screenshot; rc3ds-results by default",
+    )
+    test.add_argument(
+        "--junit", type=Path, metavar="FILE", help="also write the results as JUnit XML, for CI"
+    )
+    test.set_defaults(run=None)
+
+    pause = commands.add_parser(
+        "pause",
+        help="hold the running game at the start of its next frame",
+        description=(
+            "The game holds where it calls aptMainLoop, with its last frame on screen. "
+            "Screenshots, logs, state and stop still answer, and the HOME Menu still works. "
+            "Input played while it holds waits for the frames that read it."
+        ),
+    )
+    pause.set_defaults(run=_pause)
+
+    step = commands.add_parser(
+        "step",
+        help="run the game a number of frames, then hold it again",
+        description="Input is read once a frame, so the same input and steps give the same frames.",
+    )
+    step.add_argument(
+        "frames",
+        nargs="?",
+        default=1,
+        type=_frames,
+        help="how many frames to run, 1 by default",
+    )
+    step.set_defaults(run=_step)
+
+    commands.add_parser("resume", help="let a held game run freely again").set_defaults(run=_resume)
+
+    watched = commands.add_parser(
+        "state",
+        help="show the values the running game watches",
+        description=(
+            "A game watches values through rc3ds_game.h, from device/probe/game. Each is "
+            "shown as it was at the start of the frame named, the number of frames that "
+            "ended before it."
+        ),
+    )
+    watched.add_argument("names", nargs="*", metavar="NAME", help="show only these values")
+    watched.set_defaults(run=_state)
+
+    crashed = commands.add_parser(
+        "crash",
+        help="show how the running game crashed, if it did",
+        description=(
+            "A game that crashes waits 30 s for this before it returns to the agent; "
+            "rc3ds stop ends the wait sooner. With the game's ELF, the crash and the calls "
+            f"that led to it are shown as source lines, through {symbols.ADDR2LINE} from "
+            f"${symbols.ADDR2LINE_VARIABLE}, $DEVKITARM/bin or PATH."
+        ),
+    )
+    crashed.add_argument(
+        "--elf", type=Path, metavar="FILE", help="the game's ELF, built with debug information"
+    )
+    crashed.set_defaults(run=_crash)
+
+    stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
+    stop.add_argument(
+        "--no-wait",
+        dest="wait",
+        action="store_false",
+        help="return without waiting for the agent to answer again",
+    )
+    stop.set_defaults(run=_stop)
+
+    push = commands.add_parser("push", help="copy a file to the SD card")
+    push.add_argument("file", type=Path)
+    push.add_argument("destination", help="SD card path; one ending in / keeps the file name")
+    push.set_defaults(run=_push)
+
+    pull = commands.add_parser("pull", help="copy a file from the SD card")
+    pull.add_argument("source", help="SD card path")
+    pull.add_argument(
+        "destination", type=Path, nargs="?", default=Path(), help="file or directory (default: .)"
+    )
+    pull.set_defaults(run=_pull)
+
+    listing = commands.add_parser("ls", help="list a directory on the SD card")
+    listing.add_argument("path", nargs="?", default="/", help="SD card path (default: /)")
+    listing.set_defaults(run=_list)
+
+    remove = commands.add_parser("rm", help="delete a file or an empty directory on the SD card")
+    remove.add_argument("path", help="SD card path")
+    remove.set_defaults(run=_remove)
+
+    make_directory = commands.add_parser("mkdir", help="create a directory on the SD card")
+    make_directory.add_argument("path", help="SD card path")
+    make_directory.set_defaults(run=_make_directory)
+    return parser
+
+
+async def _run(arguments: argparse.Namespace) -> None:
+    if arguments.command == "discover":
+        await _discover(arguments)
+        return
+    if arguments.command == "bootstrap":
+        await _bootstrap(arguments)
+        return
+    if arguments.command == "test":
+        await _test(arguments)
+        return
+    if arguments.command == "pairings":
+        _pairings(arguments)
+        return
+    if arguments.command == "unpair":
+        _unpair(arguments)
+        return
+    console = await target.locate(arguments.host)
+    arguments.console = console
+    if console.name is not None:
+        print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
+    if arguments.command == "pair":
+        opening = Connection.open(console.address, console.port)
+    else:
+        opening = session.connect(console.address, console.port, CLIENT_NAME)
+    async with await opening as connection:
+        command: Command = arguments.run
+        await command(connection, arguments)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _parser()
+    arguments = parser.parse_args(argv)
+    try:
+        asyncio.run(_run(arguments))
+    except (
+        RemoteError,
+        ConnectionLostError,
+        ProtocolError,
+        cia.CiaError,
+        TargetError,
+        InputSyntaxError,
+        InputStalledError,
+        FrameStalledError,
+        symbols.SymbolsError,
+        BudgetError,
+        state.StateError,
+        golden.GoldenError,
+        scenario.ScenarioError,
+        ScenariosFailedError,
+        pairing.PairingError,
+        OSError,
+    ) as error:
+        print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

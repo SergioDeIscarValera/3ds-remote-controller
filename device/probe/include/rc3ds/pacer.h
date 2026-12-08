@@ -1,0 +1,44 @@
+#ifndef RC3DS_PACER_H
+#define RC3DS_PACER_H
+
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#define RC3DS_PACER_FREE UINT32_MAX
+
+/* Whether the game runs freely, holds at the start of its next frame, or runs
+   a number of frames and then holds. The game's main thread starts frames and
+   holds; another thread orders and reads without a lock. */
+typedef struct {
+    atomic_uint_least32_t to_run;
+    atomic_uint_least32_t started;
+    atomic_bool held;
+} rc3ds_pacer;
+
+typedef struct {
+    bool held;
+    uint32_t frame;
+    uint32_t to_run;
+} rc3ds_pacer_status;
+
+void rc3ds_pacer_init(rc3ds_pacer *pacer);
+
+/* A frame starts. True when the game must hold before running it; it then
+   calls rc3ds_pacer_holding until that returns false. */
+bool rc3ds_pacer_frame(rc3ds_pacer *pacer);
+
+/* True while the game must go on holding; false once it may run the frame. */
+bool rc3ds_pacer_holding(rc3ds_pacer *pacer);
+
+void rc3ds_pacer_run(rc3ds_pacer *pacer);
+void rc3ds_pacer_pause(rc3ds_pacer *pacer);
+
+/* Runs frames frames from where the game is, then holds; frames is 1 to
+   RC3DS_PACER_FREE - 1. */
+void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames);
+
+/* frame counts the frames that ended before the current one started. */
+rc3ds_pacer_status rc3ds_pacer_status_now(rc3ds_pacer *pacer);
+
+#endif

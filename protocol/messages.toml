@@ -1,0 +1,492 @@
+# Wire messages of the rc3ds protocol. Field order is wire order.
+#
+# Field types: u8, u16, u32, u64, i32, text (u16 length prefix, UTF-8),
+# bytes (u16 length prefix, any bytes), rest (every remaining byte; only as
+# the last field).
+# An unsigned field may name an enum; the wire format does not change.
+#
+# After editing run: python3 protocol/generate.py
+
+[constants]
+default_port = 33300
+
+[enums.role]
+agent = 0
+probe = 1
+
+[enums.error_code]
+unknown_type = 1
+malformed_payload = 2
+unsupported_version = 3
+not_a_request = 4
+operation_failed = 5
+invalid_state = 6
+invalid_argument = 7
+pairing_declined = 8
+not_paired = 9
+
+[enums.entry_kind]
+file = 0
+directory = 1
+
+# The framebuffer formats of the 3DS display.
+[enums.pixel_format]
+rgba8 = 0
+bgr8 = 1
+rgb565 = 2
+rgb5a1 = 3
+rgba4 = 4
+
+# raw: the pixels as the display keeps them.
+# lz4_delta: each byte of a screen minus the same byte of the pixel before it,
+# modulo 256, so colours that change smoothly turn into runs; then both screens
+# as one LZ4 block.
+[enums.screenshot_encoding]
+raw = 0
+lz4_delta = 1
+
+[records.directory_entry]
+fields = [
+    { name = "kind", type = "u8", enum = "entry_kind" },
+    { name = "size", type = "u32" },
+    { name = "name", type = "text" },
+]
+
+[enums.crash_kind]
+none = 0
+prefetch_abort = 1
+data_abort = 2
+undefined_instruction = 3
+vfp = 4
+assertion = 5
+abort = 6
+
+# One step of input the game sees on top of the real one, for frames calls to
+# hidScanInput. keys are libctru's KEY_* bits. KEY_TOUCH touches the bottom
+# screen at touch_x, touch_y. A circle pad position other than 0, 0 replaces
+# the real one and sets the KEY_CPAD_* bits it points to.
+[records.input_step]
+fields = [
+    { name = "keys", type = "u32" },
+    { name = "touch_x", type = "u16" },
+    { name = "touch_y", type = "u16" },
+    { name = "circle_x", type = "i32" },
+    { name = "circle_y", type = "i32" },
+    { name = "frames", type = "u16" },
+]
+
+# held is 1 when the game was held for stepping during the frame, whose
+# times then say nothing about the game.
+[records.frame_sample]
+fields = [
+    { name = "frame_us", type = "u32" },
+    { name = "cpu_us", type = "u32" },
+    { name = "gpu_us", type = "u32" },
+    { name = "held", type = "u8" },
+]
+
+# How the game holds a value it lets the host read.
+[enums.state_kind]
+i32 = 0
+u32 = 1
+f32 = 2
+bool = 3
+text = 4
+
+# A value the game watches, as it was at the start of a frame. number holds
+# i32, u32, bool as 0 or 1, and f32 as its IEEE 754 bits; text holds text.
+[records.state_value]
+fields = [
+    { name = "name", type = "text" },
+    { name = "kind", type = "u8", enum = "state_kind" },
+    { name = "number", type = "u32" },
+    { name = "text", type = "text" },
+]
+
+# status: changes nothing. run: the game runs freely. pause: it holds at the
+# start of its next frame. step: it runs frames frames, then holds.
+[enums.frame_action]
+status = 0
+run = 1
+pause = 2
+step = 3
+
+[operations.error]
+type = 0
+response = [
+    { name = "code", type = "u16", enum = "error_code" },
+    { name = "platform_result", type = "u32" },
+    { name = "detail", type = "text" },
+]
+
+[operations.hello]
+type = 1
+request = [
+    { name = "client", type = "text" },
+]
+response = [
+    { name = "role", type = "u8", enum = "role" },
+    { name = "build", type = "u32" },
+    { name = "title_id", type = "u64" },
+    { name = "features", type = "u32" },
+    { name = "console_id", type = "bytes" },
+]
+
+[operations.ping]
+type = 2
+request = [
+    { name = "token", type = "u32" },
+]
+response = [
+    { name = "token", type = "u32" },
+]
+
+# Sent alone in a UDP datagram to the default port, usually as a broadcast.
+# The agent also broadcasts the response as an event, request id 0, every 2 s.
+[operations.discover]
+type = 3
+request = []
+response = [
+    { name = "role", type = "u8", enum = "role" },
+    { name = "build", type = "u32" },
+    { name = "title_id", type = "u64" },
+    { name = "port", type = "u16" },
+    { name = "name", type = "text" },
+]
+
+# Pairing, specified in docs/architecture.md. commitment is the BLAKE2b hash
+# of "rc3ds pair commitment" and host_public; the console answers pair_finish
+# once the person accepts, or fails it with pairing_declined.
+[operations.pair_begin]
+type = 4
+request = [
+    { name = "host", type = "text" },
+    { name = "commitment", type = "bytes" },
+]
+response = [
+    { name = "console_public", type = "bytes" },
+]
+
+[operations.pair_finish]
+type = 5
+request = [
+    { name = "host_public", type = "bytes" },
+]
+response = [
+    { name = "console_id", type = "bytes" },
+]
+
+# A session, specified in docs/architecture.md. Every frame after the
+# session_proof reply is sealed.
+[operations.session_begin]
+type = 6
+request = [
+    { name = "pairing_id", type = "bytes" },
+    { name = "client_nonce", type = "bytes" },
+]
+response = [
+    { name = "console_nonce", type = "bytes" },
+    { name = "proof", type = "bytes" },
+]
+
+[operations.session_proof]
+type = 7
+request = [
+    { name = "proof", type = "bytes" },
+]
+response = []
+
+[operations.device_info]
+type = 16
+request = []
+response = [
+    { name = "model", type = "u8" },
+    { name = "is_new_3ds", type = "u8" },
+    { name = "battery_percent", type = "u8" },
+    { name = "is_charging", type = "u8" },
+    { name = "wifi_strength", type = "u8" },
+    { name = "luma_version", type = "u32" },
+    { name = "sd_free_bytes", type = "u64" },
+    { name = "sd_total_bytes", type = "u64" },
+    { name = "system_version", type = "text" },
+]
+
+[operations.install_begin]
+type = 32
+request = [
+    { name = "size", type = "u32" },
+    { name = "title_id", type = "u64" },
+]
+response = []
+
+[operations.install_chunk]
+type = 33
+request = [
+    { name = "data", type = "rest" },
+]
+response = [
+    { name = "received", type = "u32" },
+]
+
+[operations.install_finish]
+type = 34
+request = []
+response = [
+    { name = "write_ms", type = "u32" },
+    { name = "finish_ms", type = "u32" },
+    { name = "relaunching", type = "u8" },
+]
+
+[operations.install_abort]
+type = 35
+request = []
+response = []
+
+# paused 1 holds the title at the start of its first frame, when it links the
+# probe; the host then steps or resumes it.
+[operations.title_launch]
+type = 48
+request = [
+    { name = "title_id", type = "u64" },
+    { name = "paused", type = "u8" },
+]
+response = []
+
+[operations.title_delete]
+type = 49
+request = [
+    { name = "title_id", type = "u64" },
+]
+response = []
+
+# Paths are absolute on the SD card, such as /3ds/game/save.bin; see rc3ds/path.h.
+# A file is written under a temporary name and takes its own name on finish.
+[operations.file_write_begin]
+type = 64
+request = [
+    { name = "path", type = "text" },
+    { name = "size", type = "u32" },
+]
+response = []
+
+[operations.file_write_chunk]
+type = 65
+request = [
+    { name = "data", type = "rest" },
+]
+response = [
+    { name = "received", type = "u32" },
+]
+
+[operations.file_write_finish]
+type = 66
+request = []
+response = []
+
+[operations.file_write_abort]
+type = 67
+request = []
+response = []
+
+[operations.file_read]
+type = 68
+request = [
+    { name = "path", type = "text" },
+    { name = "offset", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "file_size", type = "u32" },
+    { name = "data", type = "rest" },
+]
+
+# Entries from index start on, as many as fit; complete is 1 when none are left.
+[operations.directory_list]
+type = 69
+request = [
+    { name = "path", type = "text" },
+    { name = "start", type = "u32" },
+]
+response = [
+    { name = "complete", type = "u8" },
+    { name = "entries", type = "rest", record = "directory_entry" },
+]
+
+# Deletes a file or an empty directory.
+[operations.path_delete]
+type = 70
+request = [
+    { name = "path", type = "text" },
+]
+response = []
+
+[operations.directory_create]
+type = 71
+request = [
+    { name = "path", type = "text" },
+]
+response = []
+
+# Served by a game that links the probe.
+
+# Makes the game leave its main loop; it then returns to the agent.
+[operations.probe_stop]
+type = 128
+request = []
+response = []
+
+# The game's stdout and stderr, from a byte cursor. When older bytes were
+# overwritten, or the cursor belongs to an earlier run, start is where the
+# returned text begins.
+[operations.log_read]
+type = 129
+request = [
+    { name = "cursor", type = "u32" },
+]
+response = [
+    { name = "start", type = "u32" },
+    { name = "next", type = "u32" },
+    { name = "text", type = "rest" },
+]
+
+# Keeps the frame both screens show until the next screenshot; read its size
+# bytes, in the encoding asked for, with screenshot_read. The top screen comes
+# first. A screen is stored as the display reads it: width columns from left
+# to right, each one height pixels from the bottom up. between_frames is 0 when
+# the game did not reach its main loop in time and the frame was read while it
+# may have been drawing.
+[operations.screenshot]
+type = 130
+request = [
+    { name = "encoding", type = "u8", enum = "screenshot_encoding" },
+]
+response = [
+    { name = "top_format", type = "u8", enum = "pixel_format" },
+    { name = "top_width", type = "u16" },
+    { name = "bottom_format", type = "u8", enum = "pixel_format" },
+    { name = "bottom_width", type = "u16" },
+    { name = "height", type = "u16" },
+    { name = "encoding", type = "u8", enum = "screenshot_encoding" },
+    { name = "size", type = "u32" },
+    { name = "between_frames", type = "u8" },
+]
+
+# Bytes of the last screenshot from offset on, at most length of them.
+[operations.screenshot_read]
+type = 131
+request = [
+    { name = "offset", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "data", type = "rest" },
+]
+
+# Replaces any input still playing with steps, played from the game's next call
+# to hidScanInput; no steps stops it. Each step needs at least one frame.
+[operations.input_play]
+type = 132
+request = [
+    { name = "steps", type = "rest", record = "input_step" },
+]
+response = []
+
+# remaining_frames counts the calls to hidScanInput still to play; scans counts
+# every call since the game started, so a host can tell a game that stopped
+# reading input.
+[operations.input_status]
+type = 133
+request = []
+response = [
+    { name = "remaining_frames", type = "u32" },
+    { name = "scans", type = "u32" },
+]
+
+# How the game crashed, once it has. The game then waits for probe_stop, or
+# 30 s, before it returns to the agent. For a CPU exception fault_address and
+# status are the fault address and status registers and the registers are the
+# faulting thread's; for an assertion or an abort pc is the caller and message
+# says what failed. stack is up to 1 KiB from sp.
+[operations.crash_report]
+type = 134
+request = []
+response = [
+    { name = "kind", type = "u8", enum = "crash_kind" },
+    { name = "fault_address", type = "u32" },
+    { name = "status", type = "u32" },
+    { name = "r0", type = "u32" },
+    { name = "r1", type = "u32" },
+    { name = "r2", type = "u32" },
+    { name = "r3", type = "u32" },
+    { name = "r4", type = "u32" },
+    { name = "r5", type = "u32" },
+    { name = "r6", type = "u32" },
+    { name = "r7", type = "u32" },
+    { name = "r8", type = "u32" },
+    { name = "r9", type = "u32" },
+    { name = "r10", type = "u32" },
+    { name = "r11", type = "u32" },
+    { name = "r12", type = "u32" },
+    { name = "sp", type = "u32" },
+    { name = "lr", type = "u32" },
+    { name = "pc", type = "u32" },
+    { name = "cpsr", type = "u32" },
+    { name = "message", type = "text" },
+    { name = "stack", type = "rest" },
+]
+
+# The game's frames from cursor on, oldest first, as many as the probe keeps:
+# the last 1024. frame_us is the time between two calls to aptMainLoop; cpu_us
+# is that time less what the game's main thread spent waiting for the GPU, the
+# display or the system; gpu_us is the time the GPU spent drawing. A frame is numbered by how many came before it; start
+# is later than cursor when older frames were overwritten, and is the oldest
+# kept frame when cursor lies beyond the last.
+[operations.metrics_read]
+type = 135
+request = [
+    { name = "cursor", type = "u32" },
+]
+response = [
+    { name = "start", type = "u32" },
+    { name = "next", type = "u32" },
+    { name = "frames", type = "rest", record = "frame_sample" },
+]
+
+# The game's memory now, in bytes. heap_used is what malloc holds of the heap.
+# Linear memory is what the GPU and the DSP read. vram_free is also 0 when the
+# game never allocated VRAM through libctru.
+[operations.memory_status]
+type = 136
+request = []
+response = [
+    { name = "heap_used", type = "u32" },
+    { name = "heap_size", type = "u32" },
+    { name = "linear_free", type = "u32" },
+    { name = "linear_size", type = "u32" },
+    { name = "vram_free", type = "u32" },
+]
+
+# The values the game watches, copied at the start of the frame after frame
+# frames ended. No values and frame 0 until the first copy.
+[operations.state_read]
+type = 137
+request = []
+response = [
+    { name = "frame", type = "u32" },
+    { name = "values", type = "rest", record = "state_value" },
+]
+
+# frame: the frames that ended before the current one started. held: the game
+# waits at the start of that frame. to_run: the frames it may still start
+# before it holds, 0xFFFFFFFF while it runs freely.
+[operations.frame_control]
+type = 138
+request = [
+    { name = "action", type = "u8", enum = "frame_action" },
+    { name = "frames", type = "u32" },
+]
+response = [
+    { name = "held", type = "u8" },
+    { name = "frame", type = "u32" },
+    { name = "to_run", type = "u32" },
+]

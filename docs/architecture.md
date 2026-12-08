@@ -1,0 +1,356 @@
+# Architecture
+
+Status: scope and license confirmed on 2026-12-06. The five hardware risks were measured the same day on an Old 3DS XL. Phases 1 to 3 are complete and validated on the console. The facts behind each choice are in [research.md](research.md).
+
+## Goal
+
+An AI agent, or a person at a terminal, builds a 3DS homebrew game and then deploys, runs, observes, tests and debugs it on a real console over Wi-Fi. After the console is switched on and the agent app is opened, nobody touches it.
+
+## Scope
+
+In scope for v1:
+
+- Games built from source with devkitARM and libctru, packaged as `.cia`.
+- A console running Luma3DS, on the same LAN as the host.
+- Old 3DS as the performance baseline: one application core at 268 MHz. New 3DS only gets faster.
+
+Out of scope for v1:
+
+- Titles that cannot be rebuilt (commercial games). They need code injected by a 3GX plugin or a replaced system module.
+- Video streaming. Screenshots are on demand.
+- `.3dsx` deployment. The path exists (`hb:ldr`) but is unproven from a CIA app.
+
+## Constraints that shape the design
+
+1. Only one application runs at a time. A resident app cannot stay alive while the game runs.
+2. Luma cannot start a new background module, so there is no always-on daemon without forking Luma or replacing a system module.
+3. The Rosalina debugger and input redirection must be enabled by hand after every boot.
+4. An unhandled crash leaves the console waiting for a button press.
+5. FBI prompts on every install and is frozen.
+
+Consequence: control is split between a resident app that owns the console while no game runs, and a library inside the game while it does.
+
+## Components
+
+```
+ host                                        console
+┌───────────────────────────────┐           ┌──────────────────────────────┐
+│ MCP server ─┐                 │           │ agent (CIA, resident)        │
+│ CLI ────────┼─► application   │   TCP     │   install, launch, files,    │
+│             │   services      │◄─────────►│   device info, self-update   │
+│             │      │          │           ├──────────────────────────────┤
+│             │   device port   │           │ game + probe (static lib)    │
+│             │   ├ console     │◄─────────►│   logs, screenshot, input,   │
+│             │   ├ simulator   │           │   metrics, state, crashes    │
+│             │   └ emulator    │           └──────────────────────────────┘
+│ toolchain: make, makerom, gdb │              both built on the same core
+└───────────────────────────────┘
+```
+
+| Component | Language | Role |
+|---|---|---|
+| `core` | C17 | Wire codec, framing, command dispatch. No libctru calls: everything reaches the platform through a small interface, so it also builds for the host. |
+| `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, updates itself. |
+| `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, and returns to the agent on exit. |
+| `simulator` | C17 | `core` plus a POSIX platform layer. A Linux process that speaks the real protocol, for tests without hardware. |
+| host package | Python | One core used by a CLI and an MCP server. Build orchestration, transport client, image decoding, crash symbolication, test runner, first-install server with QR. |
+| plugin | Markdown, JSON | Claude Code plugin: MCP registration, skills, marketplace manifest. |
+
+Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds`, Python module `rc3ds`).
+
+## Decisions
+
+| # | Decision | Reason | Rejected alternative |
+|---|---|---|---|
+| 1 | Resident `agent` app plus in-game `probe` library | Works on stock Luma with normal application permissions | Background system module: Luma cannot start one; replacing a system title risks the boot path |
+| 2 | Portable `core` behind a platform interface | The protocol and dispatch logic get unit tests, sanitizers and fuzzing on the host; the simulator gives end-to-end tests in CI | libctru calls spread through the code: only testable on the console |
+| 3 | Own binary protocol over TCP | Framebuffers and CIA streams are binary; fixed headers need no allocation on a 268 MHz CPU | HTTP and JSON on the console: parser weight and copies for no gain. The host still presents JSON to agents |
+| 4 | Host in Python with `mcp` 2.x pinned | In-process tests cover the current protocol; one package gives CLI and server; image and GDB tooling are mature | TypeScript: equal stability, weaker test transport for the 2026 protocol |
+| 5 | Input injected by wrapping libctru HID at link time (`-Wl,--wrap`) | The game source does not change; no dependency on Rosalina | Rosalina InputRedirection: manual enable every boot |
+| 6 | Crashes captured with `threadOnException` | The game reports its own registers and stack, then returns to the agent; the loop stays unattended | Luma dump files: written only after a button press |
+| 7 | FBI and a QR code for the first install only | It is the installer every modded console already has | FBI for every deploy: one prompt per install |
+| 8 | Rosalina GDB as an optional backend | Real breakpoints and watchpoints when a person is present to enable it | Reimplementing a debugger |
+| 9 | MIT license | `probe` is linked statically into other people's games | Copyleft: would bind every game that links the probe |
+| 10 | Titles are always installed with `AM_StartCiaInstallOverwrite` | Measured: it works whether or not the title exists and on the running title itself; a first install costs about 10 s more than an overwrite | Delete then install, as FBI does: pays the first-install cost every time |
+| 11 | The agent announces itself by UDP broadcast every 2 s; hosts also query | Measured: the console missed 38 of 40 broadcast queries, but every announcement arrived. Wi-Fi power saving makes a 3DS a poor receiver of broadcasts and a good sender | Query-only discovery, as 3dslink does: needs retries and still fails often |
+| 12 | Default port 33300, TCP and UDP | Unassigned by IANA | 17500: assigned to Dropbox LAN sync, which a PC on the test network was running |
+
+## Protocol
+
+- One TCP connection per client. Little-endian. Every frame starts with a 16-byte header:
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 0 | 4 | Magic `RC3D` |
+  | 4 | 1 | Protocol version, currently 1 |
+  | 5 | 1 | Flags: bits 0-1 kind (0 request, 1 response, 2 event), bit 2 more frames follow, other bits zero |
+  | 6 | 2 | Message type |
+  | 8 | 4 | Request id |
+  | 12 | 4 | Payload length, at most 65,536 |
+
+  A receiver rejects a wrong magic, an unknown version, a reserved flag or an oversized payload before reading further, so its buffers stay bounded.
+- First exchange is `hello`: protocol version, role (`agent` or `probe`), feature bits, title id. The host refuses a major version it does not know.
+- Requests carry an id; responses echo it. Unsolicited events (log lines, crash, exit) use id 0.
+- Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
+- Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
+- Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
+- Pairing and sealed sessions: the console serves only a host it was paired with, and every frame after `hello` is sealed. See [Sessions](#sessions).
+
+## Launch and return
+
+1. Host asks the agent to launch a title. The agent stores its own title id in the 0x300-byte deliver argument, sets the chainloader and exits.
+2. The game starts. The probe reads the deliver argument and listens on the same port the agent used. The host reconnects to the console; the hello reply says whether it reached the agent or a probe.
+3. On exit, on host request or after a crash report, the probe chainloads to the agent.
+
+The deliver argument starts with a magic number. `APT_ReceiveDeliverArg` reports an argument as received on a cold boot too, so the flag alone does not identify a chainload.
+
+## Probe
+
+A static library, `librc3ds-probe.a`, linked into the development build of a game. The game's Makefile includes `device/probe/probe.mk`, which adds the library and its `-Wl,--wrap` flags; the game's source does not change.
+
+| Concern | How |
+|---|---|
+| Start | The first call to the wrapped `aptMainLoop` starts one network thread on the game's core, at a priority above the game's main thread. It serves the shared endpoint with role `probe`, so discovery finds the game too |
+| Sockets | The probe owns `soc:`. `socInit` refuses a second user and `socExit` has no reference count, so the wrapped pair answers the game with success and leaves the service running |
+| Return to the agent | A launch from the agent leaves the agent's title id in the deliver argument. The probe makes it the chainload target at start, so every normal exit of the game returns to the agent. A stop request makes the wrapped `aptMainLoop` return false: the game leaves its loop, runs its own cleanup, and `aptExit` jumps. A close ordered from the HOME Menu skips the jump. The wrapped `__libctru_exit` then ends the process with its heap still mapped, unless a homebrew loader started the game: threads the game left running, such as GSP's event thread after a crash, must never run on a freed stack, as [the soak found](research.md#exit-after-a-crash) |
+| Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
+| Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
+| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
+| Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
+
+Pull requests, each validated on the console with a sample game that links the probe:
+
+1. The probe serves `hello` and `stop` from inside the sample game, and the game returns to the agent. Host: wait for a probe after a launch, `rc3ds stop`
+2. Logs
+3. Screenshots
+4. Input
+5. Crash reports and symbolication
+6. MCP tools for the above, and documentation
+
+## Metrics
+
+The probe measures the game from inside, every frame, and keeps the last frames in memory for the host to read. Nothing is sent unless the host asks.
+
+| Measure | How | Source |
+|---|---|---|
+| Frame time | Interval between calls to the wrapped `aptMainLoop`, with `svcGetSystemTick` at 268 MHz | `os.h` |
+| CPU time of the main thread | The frame time minus the time spent in the wrapped waits: `gspWaitForEvent`, `gspWaitForAnyEvent`, `gxCmdQueueWait` and `aptMainLoop` itself. `gspWaitForVBlank` is `gspWaitForEvent`, and citro3d waits through all three. The kernel gives no CPU time per thread. A main thread that waits on another thread of the game, on a `LightEvent` for example, has that wait counted as CPU time | `gspgpu.h`, `svc.h`, symbols of `libcitro3d.a` |
+| GPU time | Difference of `totalDurationUs` of the P3D entry of `GSPGPU_GetPerfLog` between frames, after `GSPGPU_SetPerfLogMode(true)` | `gspgpu.h` |
+| Memory | Heap in use from `mallinfo` of `envGetHeapSize`, `linearSpaceFree` of `envGetLinearHeapSize`, and `vramSpaceFree`, read when asked. `vramSpaceFree` is also 0 when the game never allocated VRAM through libctru. `osGetMemRegionUsed(MEMREGION_APPLICATION)` is left out: libctru takes the whole region at start, so it always reads 64 MiB | `linear.h`, `vram.h`, [measured](research.md#metrics) |
+| Probe cost | Time inside the probe's own wrappers per frame, measured the same way | |
+
+The [spike](research.md#metrics) checked each source on the console. CPU time followed a known 5 ms load to within 14 µs. The GPU time read 5 to 11 % below citro3d's own figure. The probe then cost 50 to 89 µs a frame, most of it the perf log query, under the 1 % budget. The perf log is therefore read every frame, and the measures are always on.
+
+Pull requests, each validated on the console:
+
+1. Spike, on the `spike/metrics` branch: done, see [research.md](research.md#metrics)
+2. Frame and CPU time: a ring of the last 1024 frames, `metrics_read`, and `rc3ds metrics` with percentiles, the longest frames and the frames over 16.7 ms
+3. GPU time and memory
+4. Budget assertions: `rc3ds metrics --assert` fails when a percentile or a memory figure is over its limit, for scripts and CI
+5. The `metrics` MCP tool, and documentation
+
+## Tests
+
+A test drives the game from the host and checks what it shows, what it logs, the values it exposes and how fast it runs. The game stays the one the player gets, with the probe linked in.
+
+| Concern | How |
+|---|---|
+| State values | The game names the values a test may read: `rc3ds_watch_i32("score", &score)`, and the same for `u32`, `float`, `bool` and text. The calls come from `rc3ds_game.h`, a single header the game may copy into its tree; without `RC3DS_PROBE`, which `probe.mk` defines, they compile to nothing. The wrapped `aptMainLoop` copies every watched value at the start of each frame, on the game's thread, so a reading never mixes two frames. `state_read` returns the frame number and the copies. Up to 64 values, names up to 31 bytes, text up to 64 bytes |
+| Frame stepping | `frame_control` pauses the game, steps it a number of frames, or resumes it. The game stops at the start of the wrapped `aptMainLoop`, after the last frame was shown, and waits there for the next order. Input sequences are timed in scans, so a test that pauses, queues input and steps sees the same frames on every run. While paused the probe still serves screenshots, state, logs and stop. The HOME Menu still opens and returns, since the probe keeps running libctru's own loop while it holds. Paused time is a wait to the metrics and the frame that held it is marked, so it is left out of the summaries. The agent can launch a title paused before its first frame, through a flag in the launch argument |
+| Golden images | The host compares a screenshot with a PNG: a pixel differs when any channel differs by more than a tolerance, and the check fails when more pixels differ than allowed. Rectangles can be left out, for a clock or an animation. A failure writes the screenshot and a picture of the differences next to the golden. An update mode writes the golden instead. The PNG reader is pure Python, for 8-bit RGB and RGBA without interlacing, the form the host writes and image editors keep |
+| Scenarios | A TOML file lists the steps of one test: launch, input, wait a time or a number of frames, wait until a state value holds, pause and step, expect a state value, a screenshot, a log line or a metrics budget. The first step that fails ends the test, and the result carries its reason with the game's crash report, the last log lines and a screenshot. `rc3ds test` runs files or directories and can write JUnit XML for CI; `run_test` does the same for agents |
+| Hardware suite | pytest tests marked `hardware` run the whole loop on a console named by `RC3DS_HOST`: install, launch, logs, screenshots, input, crash, return, metrics, state, stepping and the demo's scenarios. CI runs the rest and skips them. The demo game gains watched values and a scene that holds still under stepping, so its goldens stay valid |
+
+Frame stepping holds the game's thread at a point the probe already owns. The risk is what the system does to a title that does not run its loop for minutes: the pull request that adds it checks a ten-minute pause on the console, with the HOME button pressed during the pause.
+
+Pull requests, each validated on the console:
+
+1. State values: `rc3ds_game.h`, `state_read`, the simulator, `Probe.read_state` and `rc3ds state`
+2. Frame stepping: `frame_control`, paused frames in the metrics, screenshots while paused, and `rc3ds pause`, `step` and `resume`
+3. Launch paused, before the first frame: a flag in the launch argument, `rc3ds launch --paused` and the `paused` argument of the MCP tools
+4. Golden images: the PNG reader, the comparison and `rc3ds screenshot --expect`
+5. Scenarios: the file format, the runner and `rc3ds test`
+6. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation
+7. The hardware suite and the demo's scenarios
+
+## Release
+
+Version 0.1.0 is the first a person outside the project can install and trust on their network.
+
+| Concern | How |
+|---|---|
+| Threat | Anyone on the local network can reach the agent's port and install, launch or delete titles and read the SD card. Pairing must stop a passive listener and an active attacker on the same network. Someone holding the console is out of scope |
+| Pairing | On first contact the host and the agent exchange X25519 public keys. Both show a six-digit code taken from a hash of the exchange, and the person presses A on the console when the codes match, B otherwise. That stops a man in the middle, who would make the codes differ. A shared key derived from the exchange is kept on the SD card by the agent and in `~/.config/rc3ds/` by the host, under the console's id |
+| Sessions | After `hello` the client and the console each prove the shared key: each sends a random nonce and answers the other's with an HMAC. Every later frame is sealed with ChaCha20-Poly1305 under keys derived for that session, with the frame's sequence number as nonce, so a frame cannot be read, altered, replayed or reordered. `hello`, `pair` and discovery stay plain |
+| The probe | A game launched by the agent reads the shared keys from the SD card, so the probe accepts the same hosts. A game started from the HOME Menu does too |
+| Refusal | An unpaired host gets `hello` and `pair` answered and every other request refused with `not_paired`. `rc3ds unpair` forgets a console on the host; holding L, R and START on the agent's screen forgets every host on the console |
+| Crypto | Monocypher, one C file, vendored at a pinned release with its checksum checked in CI: X25519, BLAKE2b, ChaCha20-Poly1305. The same code runs on the console, in the simulator and in the C tests, which check it against the published test vectors. The host uses Python's `cryptography` and checks the same vectors. The console's randomness comes from `PS_GenerateRandomBytes` |
+| Self-update | When the agent installs its own title, it launches itself again once the reply is sent, as the spike did 50 times, and the host waits for the new build |
+| Soak | `python -m rc3ds.soak` repeats install, launch, input, screenshot, crash or stop, and return, and records failures and timings. [Its hour](research.md#soak) passed 286 of 286 cycles, once the probe's exit no longer raced the game's threads |
+| Skills and plugin | A Claude Code plugin registers `rc3ds-mcp` and ships skills: build and deploy, test a game with scenarios, debug a crash, measure performance. A marketplace manifest lets others install it |
+| Release | `release/0.1.0` from `develop`: version, changelog, the agent and demo CIAs as GitHub release assets, then a tag on `main` |
+
+### Pairing exchange
+
+1. The host makes an X25519 key pair for this pairing and sends `pair_begin`: its name and a commitment, the BLAKE2b hash of `rc3ds pair commitment` and its public key.
+2. The agent makes its own key pair and answers with its public key. One pairing runs at a time; another `pair_begin` meanwhile is refused with `invalid_state`.
+3. The host sends `pair_finish` with its public key. The agent refuses it with `invalid_argument` unless it hashes to the commitment.
+4. Both compute the code: the BLAKE2b hash of `rc3ds pair code`, the host's public key and the console's, whose first 8 bytes are read as a little-endian number modulo 1,000,000 and shown as two groups of three digits.
+5. The agent shows the host's name and the code, and waits up to 60 s. A accepts, B declines. The reply to `pair_finish` waits for the answer: on A it carries the console's id; on B or after 60 s the request fails with `pairing_declined`.
+6. The host asks the person at the same time whether the console shows the same code, and keeps the pairing only when both sides accept.
+
+The commitment is what makes six digits enough. The host's key is fixed before the console's is known, and the console's is sent before the host's is revealed, so a man in the middle cannot search for keys that give both sides the same code: he matches by chance, one time in a million. Asking on the host too stops him from telling the host the console accepted.
+
+Both sides derive the pairing key as the BLAKE2b hash, keyed with the X25519 shared secret, of `rc3ds pair key` and both public keys, and the pairing id as the first 16 bytes of the BLAKE2b hash of `rc3ds pair id` and the key. Hashes are 32 bytes long unless said otherwise. A shared secret of all zeros, which a key of low order gives, ends the exchange with `invalid_argument`. The private keys are then wiped.
+
+| Side | Keeps |
+|---|---|
+| Agent | `sdmc:/3ds/rc3ds/console.id`: 16 random bytes made on first start. `sdmc:/3ds/rc3ds/pairings`: up to 16 records of pairing id, key and host name; a seventeenth pairing replaces the oldest |
+| Host | `$XDG_CONFIG_HOME/rc3ds/pairings.json`, mode 0600: per console id, the pairing id, key, console name and date |
+
+`rc3ds pair` runs the exchange; `rc3ds unpair` drops the host's record. Holding L and R, then START, for 2 s on the agent's screen deletes `pairings`. The simulator answers as `RC3DS_SIMULATOR_PAIRING` says: `accept`, the default, `decline` or `wait`.
+
+### Sessions
+
+1. The client sends `hello` as before. The reply now carries the console's id, which the host uses to find its pairing.
+2. The client sends `session_begin` with the pairing id and 16 random bytes, its nonce. The console looks the id up in `pairings`; an unknown id fails with `not_paired`. Otherwise it answers with its own 16-byte nonce and its proof.
+3. The client checks the console's proof and sends `session_proof` with its own. A wrong proof fails with `not_paired` and closes the connection. Otherwise the console replies, still plain, and from the next frame on both sides seal.
+
+Every value below is a BLAKE2b hash keyed with the pairing key, of a label, the pairing id, the client's nonce and the console's nonce, in that order:
+
+| Value | Label |
+|---|---|
+| Console's proof | `rc3ds console proof` |
+| Client's proof | `rc3ds client proof` |
+| Key for frames from the client | `rc3ds client to console` |
+| Key for frames from the console | `rc3ds console to client` |
+
+A sealed frame keeps its 16-byte header in clear and authenticates it as associated data. Its payload is the message sealed with ChaCha20-Poly1305 followed by the 16-byte tag, and the header's payload length counts both, so a frame may carry up to 65,552 bytes. The nonce is four zero bytes, then the frame's sequence number in that direction as 8 little-endian bytes, starting at 0. A frame that does not open closes the connection, without a reply. Fresh nonces on both sides make the keys new for every session, so a sequence number never repeats under one key.
+
+Before a session, the agent and the probe answer `hello`, `pair_begin`, `pair_finish`, `session_begin` and `session_proof`, and refuse anything else with `not_paired`. Discovery stays plain. The host never sends anything else without a session: `rc3ds pair` is its only plain command. An endpoint given no way to find keys or make nonces does not open, so no title serves in clear.
+
+The probe reads `console.id` when the game starts and `pairings` at each `session_begin`, so a host paired after the game started is accepted. It takes its nonces from `PS_GenerateRandomBytes`, which it starts itself; when `ps:ps` cannot be started, the game runs without the probe's port.
+
+The risk was the cost of sealing every frame on the console's ARM11. Measured in the first pull request, ChaCha20-Poly1305 runs at 6 MB/s there: the largest compressed screenshot, 190 KB, takes 32 ms, at most 7% of its round trip. Every frame is sealed. The figures are in [research](research.md#sealing-cost).
+
+### Self-update
+
+`install_begin` carries the title id the host reads from the CIA. When it names the agent itself, the agent arranges the jump to its own title before it replies to `install_finish`, and the reply sets `relaunching`. As for any launch, the endpoint reads no further requests, the reply goes out and the agent leaves its main loop; the console then starts the new build.
+
+The host waits for the old build to drop the connection, so that its last announcement is not taken for the new build. Then it waits for the agent to answer discovery again and reports the build that answered. `rc3ds install` skips `--launch` in that case, and `install_title` returns the build as `agent_restarted_as_build`. The simulator opens its port again on the same number when it installs itself.
+
+### Plugin
+
+The `plugin` directory is a Claude Code plugin, and `.claude-plugin/marketplace.json` at the root makes the repository its marketplace. The plugin starts `rc3ds-mcp` with `uvx` from the tag of the release it ships with, `v` and the plugin's version, so a plugin always runs the server it was tested with. Its four skills, build and deploy, test with scenarios, debug a crash and measure performance, say when to use each tool and how to read what it returns. A host test keeps the plugin true to the package: the manifests agree, the command names the package's MCP extra, its script and the release tag, a skill that shows a `uvx` command names the same source, and every tool call a skill shows exists on the server with those parameters.
+
+Pull requests, each validated on the console:
+
+1. Monocypher vendored, its test vectors in C and Python, and a throughput measurement on the console
+2. Pairing: the `pair` exchange, the codes, the A and B prompt on the agent, keys on both sides, and `rc3ds pair` and `unpair`
+3. Sessions: the nonce proof after `hello`, sealed frames, `not_paired`, in the agent, the probe, the simulator, the Python client and the MCP server
+4. The agent launches itself again after a self-update
+5. The soak script and its results
+6. Skills and the plugin
+7. The 0.1.0 release
+
+The owner gave the go-ahead on 2026-12-08: the repository is public, its marketplace offers the plugin, `v0.1.0` is tagged on `main`, and `main` is the default branch, so visitors and the marketplace see the released version.
+
+## Tool surface for agents
+
+Few task-level tools, each returning a short structured result:
+
+| Tool | Does |
+|---|---|
+| `device_status` | Reachability, model, firmware, battery, Wi-Fi, free space, what is running |
+| `build` | Runs the project build, returns artifacts or compiler diagnostics |
+| `deploy` | Installs a CIA and optionally launches it |
+| `launch`, `stop` | Start a title, return to the agent |
+| `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
+| `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
+| `logs` | Buffered output since a cursor |
+| `metrics` | Frame time distribution, CPU and GPU time, memory, over a window |
+| `state` | Named values the game registered |
+| `step` | Pause the game, run it a number of frames, resume it |
+| `run_test` | A scenario file: inputs, waits, assertions, golden screenshots |
+| `crash_report` | Last crash, symbolicated against the ELF |
+| `files` | List, push and pull on the SD card |
+
+The same operations exist in the CLI, so nothing requires an AI client.
+
+## Validation
+
+| Level | What runs | Where |
+|---|---|---|
+| Static | `-Wall -Wextra -Werror -Wconversion`, clang-tidy, cppcheck, clang-format; ruff, strict type checking | CI, every PR |
+| Unit, C | `core` with ASan and UBSan, codec fuzzing | CI |
+| Unit, Python | pytest, property-based tests of the codec against the golden vectors | CI |
+| Integration | Host client against the simulator, including dropped connections and truncated streams | CI |
+| Build | `agent` and `probe` in the `devkitpro/devkitarm` image, CIA as artifact | CI |
+| Emulator | `agent` and a sample game in Azahar | Development host |
+| Hardware | Full loop on a real console: deploy, launch, input, screenshot, crash, recovery; soak runs of repeated cycles; fault injection | Development host with a console |
+
+A feature is done when its hardware test passes. Emulator and simulator results do not substitute for it.
+
+## Performance budgets
+
+Set against the measurements in [research.md](research.md#hardware-measurements), taken on an Old 3DS XL behind a Wi-Fi repeater.
+
+| Metric | Measured baseline | Budget |
+|---|---|---|
+| Probe cost per frame when idle | 50 to 89 µs with the metrics spike, 37 to 78 µs of it the GPU perf log query | under 1% of a 16.7 ms frame, no allocation |
+| Probe memory, excluding the socket buffer | not measured yet | under 256 KiB |
+| Top screen screenshot, request to image on the host | 430 ms uncompressed; both screens, compressed, 79 to 309 ms for most scenes and 483 ms for a screen full of sprites | under 300 ms |
+| Return from game to agent | 3.1 s | no regression |
+| Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
+
+Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
+
+- Development builds should keep large assets on the SD card, outside the CIA, so each deploy rewrites only code.
+- The agent accepts a file push to the SD card as a separate operation from installing a title.
+
+## Roadmap
+
+Each phase is a series of small pull requests into `develop`.
+
+| Phase | Outcome | Needs the console |
+|---|---|---|
+| 0 Foundations | Repository, license, CI skeleton, conventions, these documents | no |
+| 1 Spikes | Done 2026-12-06: the five risks below measured on hardware | yes |
+| 2 Protocol | Done 2026-12-06: `core`, schema and code generation, simulator, Python client, golden bytes, fuzzing | no |
+| 3 Agent | Done 2026-12-07: device info, install, launch, delete, self-update, discovery, SD card files and the QR first install, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
+| 4 Probe | Done 2026-12-07: logs, screenshots, input, return to the agent, crash reports and symbolication, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
+| 5 Metrics | Done 2026-12-07: frame, CPU and GPU time, memory and budget assertions, through the `rc3ds` command line and the `rc3ds-mcp` server | yes |
+| 6 Tests | Done 2026-12-07: state values, frame stepping, paused launch, golden images, scenarios and `rc3ds test`, the MCP test tools and the hardware suite | yes |
+| 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
+| Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
+
+## Risks and spikes
+
+Measured on 2026-12-06 with the throwaway app on the `spike/hardware-risks` branch. Numbers are in [research.md](research.md#hardware-measurements).
+
+| # | Risk | Outcome |
+|---|---|---|
+| 1 | Self-update of a running CIA has no settled recipe | Settled: overwrite install onto the running title, then chainload to self. 50 of 50 consecutive cycles passed |
+| 2 | Chainload and return with a deliver argument | Works: 175 of 175 chainloads came back, 3.0 to 3.8 s each |
+| 3 | `threadOnException` delivery on a retail unit | Works for data abort, prefetch abort and undefined instruction. The handler can `longjmp` back into the main loop and the process keeps running |
+| 4 | Wi-Fi throughput is unknown | 550 to 600 KiB/s to the console, 620 to 790 KiB/s from it; chunks of 16 KiB or more |
+| 5 | Reading the finished frame from a citro3d game | Works: 0 of 96,000 pixels differ from the test pattern, through `gfxGetFramebuffer` and through `GSPGPU_ImportDisplayCaptureInfo` |
+
+Open after the spikes:
+
+- Install time for the same CIA varied between 4.5 and 7.2 s across runs. Cause unknown. Host timeouts must allow for it.
+- Nothing was measured on a New 3DS.
+
+## What still needs a person
+
+- Switching the console on and opening the agent once per boot.
+- Enabling the Rosalina debugger, when the GDB backend is wanted.
+- Pressing a button after a crash in a title built without the probe.
+
+## Engineering conventions
+
+- Git flow: `main` holds releases, `develop` integrates, work happens on `feature/<area>-<topic>`.
+- Conventional Commits, one concern per commit, every commit builds and passes tests.
+- Pull requests stay small: one behaviour, a body of a few lines stating what changed and how it was verified.
+- Code explains itself through names and structure. Comments are for constraints the code cannot show, such as a hardware quirk.
+- Dependencies point inwards: application services know interfaces, adapters implement them.
