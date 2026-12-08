@@ -24,6 +24,7 @@ from rc3ds.protocol.messages import (
     ScreenshotEncoding,
 )
 from rc3ds.screens import Image, png
+from tests.test_cia import build_cia
 from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
 
 GAME = 0x000400000F3D5B00
@@ -63,6 +64,42 @@ def test_info_names_the_probe_and_asks_nothing_else(
     assert run(probe_port, "info") == 0
 
     assert capsys.readouterr().out.splitlines() == [f"probe    build 0, title {GAME:016X}"]
+
+
+async def test_a_session_keeps_the_hello_it_began_with(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert connection.greeting is not None
+        assert connection.greeting.role is Role.PROBE
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["install", "game.cia"],
+        ["launch", "000400000F3D5B00"],
+        ["delete", "000400000F3D5B00"],
+        ["push", "game.cia", "/"],
+        ["pull", "/game.cia", "."],
+        ["ls", "/"],
+        ["rm", "/game.cia"],
+        ["mkdir", "/games"],
+    ],
+)
+def test_the_agent_commands_say_a_game_runs(
+    probe_port: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "game.cia").write_bytes(build_cia())
+
+    assert run(probe_port, *command) == 1
+
+    assert f"runs the game {GAME:016X}, not the agent: rc3ds stop ends it" in (
+        capsys.readouterr().err
+    )
 
 
 def test_stop_ends_the_game_without_waiting(

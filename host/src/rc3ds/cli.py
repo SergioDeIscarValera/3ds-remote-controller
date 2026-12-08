@@ -180,15 +180,29 @@ def _unpair(arguments: argparse.Namespace) -> None:
     print(f"forgot {matches[0].name} ({matches[0].console_id}); the console keeps its own record")
 
 
+async def _greeting(connection: Connection) -> HelloResponse:
+    """The hello the session began with, so asking again costs no round trip."""
+    return connection.greeting or await connection.hello(CLIENT_NAME)
+
+
+async def _require_agent(connection: Connection) -> Agent:
+    hello = await _greeting(connection)
+    if hello.role is not Role.AGENT:
+        raise TargetError(
+            f"the console runs the game {hello.title_id:016X}, not the agent: rc3ds stop ends it"
+        )
+    return Agent(connection)
+
+
 async def _info(connection: Connection, arguments: argparse.Namespace) -> None:
-    hello = await connection.hello(CLIENT_NAME)
+    hello = await _greeting(connection)
     print(f"{hello.role.name.lower():<8} build {hello.build}, title {hello.title_id:016X}")
     if hello.role is Role.AGENT:
         print(_describe(await Agent(connection).device_info()))
 
 
 async def _install(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     data = arguments.file.read_bytes()
     identifier = cia.title_id(data)
     report = await agent.install(data, title_id=identifier)
@@ -209,7 +223,7 @@ async def _install(connection: Connection, arguments: argparse.Namespace) -> Non
 
 async def _launch(connection: Connection, arguments: argparse.Namespace) -> None:
     started = time.monotonic()
-    await Agent(connection).launch(arguments.title, paused=arguments.paused)
+    await (await _require_agent(connection)).launch(arguments.title, paused=arguments.paused)
     print(f"launched {arguments.title:016X}{_PAUSED if arguments.paused else ''}", flush=True)
     if arguments.wait:
         await connection.close()
@@ -220,7 +234,7 @@ _PAUSED = ", held at its first frame"
 
 
 async def _require_probe(connection: Connection) -> HelloResponse:
-    hello = await connection.hello(CLIENT_NAME)
+    hello = await _greeting(connection)
     if hello.role is not Role.PROBE:
         raise TargetError("the console runs the agent, not a game that links the probe")
     return hello
@@ -498,13 +512,13 @@ async def _wait_for(address: str, role: Role, started: float, title_id: int | No
 
 
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     await agent.delete(arguments.title)
     print(f"deleted {arguments.title:016X}")
 
 
 async def _push(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     data = arguments.file.read_bytes()
     remote: str = arguments.destination
     if remote.endswith("/"):
@@ -516,7 +530,7 @@ async def _push(connection: Connection, arguments: argparse.Namespace) -> None:
 
 
 async def _pull(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     local: Path = arguments.destination
     if local.is_dir():
         local /= posixpath.basename(arguments.source)
@@ -528,7 +542,7 @@ async def _pull(connection: Connection, arguments: argparse.Namespace) -> None:
 
 
 async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     entries = await agent.list_directory(arguments.path)
     for entry in sorted(
         entries, key=lambda e: (e.kind is not EntryKind.DIRECTORY, e.name.casefold())
@@ -537,13 +551,13 @@ async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
 
 
 async def _remove(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     await agent.delete_path(arguments.path)
     print(f"deleted {arguments.path}")
 
 
 async def _make_directory(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = Agent(connection)
+    agent = await _require_agent(connection)
     await agent.create_directory(arguments.path)
     print(f"created {arguments.path}")
 
