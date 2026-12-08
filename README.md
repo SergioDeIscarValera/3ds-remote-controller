@@ -2,6 +2,7 @@
 
 <img src="docs/readme/hero.svg" width="100%" alt="rc3ds, the 3DS remote controller. A gold handheld console with a wolf's eyes on its top screen and a red bow tie at the hinge. The command rc3ds install game.cia --launch types itself out. Deploy, observe and test 3DS homebrew on a real console.">
 
+[![Release](https://img.shields.io/github/v/release/SergioDeIscarValera/3ds-remote-controller?label=release&color=f2c230&labelColor=111111)](https://github.com/SergioDeIscarValera/3ds-remote-controller/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-f2c230?labelColor=111111)](LICENSE)
 ![Console: Nintendo 3DS](https://img.shields.io/badge/console-Nintendo%203DS-c8102e?labelColor=111111)
 ![MCP server](https://img.shields.io/badge/MCP-server-c8102e?labelColor=111111)
