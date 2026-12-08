@@ -207,7 +207,7 @@ Where the time goes, from separate runs on the same day:
 - **Requests.** The agent read the network once per frame, so a request waited up to 16.7 ms before it was read. A hello took exactly one frame.
 - **Install.** The first 64 KiB chunk took 2 to 3 s and each later one about 120 ms; finishing took 2.4 s. AM reads the CIA's headers in the first chunk and commits the title at the end. Deleting the title first made it worse: the first chunk then took 13.5 s.
 - **Launch and return.** The agent closed the connection 12 ms after the launch request. When the host reached the probe, the game had run 12 frames, 0.2 s. The other 2.8 s belong to the system closing one application and starting the next.
-- **Files.** Reading 16 bytes took 33 ms against 10 ms for a hello: the agent opens the file for every chunk. Socket buffers of 64 KiB on the client socket changed neither push nor pull beyond the Wi-Fi's own variation, nor did 1, 2, 4 or 8 chunks in flight.
+- **Files.** A 64 KiB chunk took 120 to 200 ms each way. One run showed 33 ms for a 16-byte read against 10 ms for a hello. Later runs of the same build showed both at 6.7 ms, so opening the file per chunk is not what costs. Socket buffers of 64 KiB on the client socket changed neither push nor pull beyond the Wi-Fi's own variation. Neither did 1, 2, 4 or 8 chunks in flight.
 
 ### Exit after a crash
 
