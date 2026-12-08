@@ -310,14 +310,20 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
 @asynccontextmanager
 async def _agent(host: str | None) -> AsyncIterator[tuple[str, Agent]]:
     async with _connection(host) as (address, connection):
-        yield address, Agent(connection, client_name=CLIENT_NAME)
+        agent = Agent(connection, client_name=CLIENT_NAME)
+        hello = connection.greeting or await agent.hello()
+        if hello.role is not Role.AGENT:
+            raise ToolError(
+                f"{address} runs the game {hello.title_id:016X}, not the agent; stop_game ends it"
+            )
+        yield address, agent
 
 
 @asynccontextmanager
 async def _probe(host: str | None) -> AsyncIterator[tuple[str, Probe, HelloResponse]]:
     async with _connection(host) as (address, connection):
         probe = Probe(connection, client_name=CLIENT_NAME)
-        hello = await probe.hello()
+        hello = connection.greeting or await probe.hello()
         if hello.role is not Role.PROBE:
             raise ToolError(
                 f"{address} runs the agent, not a game built with the probe; "
