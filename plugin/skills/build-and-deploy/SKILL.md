@@ -14,7 +14,7 @@ These steps need a person, so hand them over rather than running them:
 1. The agent is installed once through FBI: `rc3ds bootstrap rc3ds-agent.cia --qr agent-qr.png`, then FBI's Remote Install, Scan QR Code. After that, installing a new `rc3ds-agent.cia` updates the agent by itself.
 2. The host pairs once: `rc3ds pair` shows a six-digit code on both screens. The person compares them, presses A on the console and answers `y`. Until then every tool fails with "not paired"; the fix is always `rc3ds pair`, never a retry.
 
-Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller#subdirectory=host" rc3ds pair`.
+Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.1.0#subdirectory=host" rc3ds pair`.
 
 ## Build
 
