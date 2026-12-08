@@ -41,10 +41,10 @@ from rc3ds.probe import (
     FrameStalledError,
     InputStalledError,
     Probe,
-    Screen,
 )
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
+from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
 
 CLIENT_NAME = "rc3ds-mcp"
@@ -607,16 +607,22 @@ async def take_screenshot(
     ] = None,
     host: Host = None,
 ) -> list[TextContent | Image]:
-    """What the running game shows, as a PNG."""
-    async with _probe(host) as (_, probe, _):
-        return await _screenshot(probe, screen, save_to)
+    """What the console shows, as a PNG: the running game, or the agent when no game runs."""
+    async with _connection(host) as (_, connection):
+        hello = connection.greeting or await connection.hello(CLIENT_NAME)
+        console: Probe | Agent = (
+            Agent(connection, client_name=CLIENT_NAME)
+            if hello.role is Role.AGENT
+            else Probe(connection, client_name=CLIENT_NAME)
+        )
+        return await _screenshot(console, screen, save_to)
 
 
 async def _screenshot(
-    probe: Probe, screen: Screen, save_to: str | None
+    console: Probe | Agent, screen: Screen, save_to: str | None
 ) -> list[TextContent | Image]:
     started = time.monotonic()
-    shot = await probe.screenshot()
+    shot = await console.screenshot()
     image = shot.image(screen)
     data = screens.png(image)
     shown = "both screens" if screen == "both" else f"the {screen} screen"

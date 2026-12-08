@@ -39,7 +39,6 @@ from rc3ds.probe import (
     FrameStalledError,
     InputStalledError,
     Probe,
-    Screen,
 )
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
@@ -50,6 +49,7 @@ from rc3ds.protocol.messages import (
     InputStep,
     Role,
 )
+from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
 
 HOST_VARIABLE = target.HOST_VARIABLE
@@ -271,9 +271,9 @@ async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
         print("rc3ds: the game ended", file=sys.stderr)
 
 
-async def _capture(probe: Probe, screen: Screen) -> tuple[screens.Image, float]:
+async def _capture(console: Probe | Agent, screen: Screen) -> tuple[screens.Image, float]:
     started = time.monotonic()
-    shot = await probe.screenshot()
+    shot = await console.screenshot()
     if not shot.between_frames:
         print(
             "rc3ds: the game did not reach its main loop in time; the image may show a frame "
@@ -308,8 +308,9 @@ def _expectation(arguments: argparse.Namespace) -> golden.Expectation | None:
 
 async def _screenshot(connection: Connection, arguments: argparse.Namespace) -> None:
     expectation = _expectation(arguments)
-    await _require_probe(connection)
-    image, elapsed = await _capture(Probe(connection), arguments.screen)
+    hello = await _greeting(connection)
+    console = Agent(connection) if hello.role is Role.AGENT else Probe(connection)
+    image, elapsed = await _capture(console, arguments.screen)
     if expectation is None or arguments.file is not None:
         _save(image, arguments.file or SCREENSHOT_FILE, arguments.screen, elapsed)
     if expectation is not None:

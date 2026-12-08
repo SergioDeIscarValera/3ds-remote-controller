@@ -34,8 +34,9 @@ from typing import cast, get_args
 
 from rc3ds import golden, metrics, state
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
-from rc3ds.probe import MOST_FRAMES_A_STEP, Screen
+from rc3ds.probe import MOST_FRAMES_A_STEP
 from rc3ds.protocol.messages import InputStep
+from rc3ds.screenshot import Screen
 
 WAIT_TIMEOUT = 10.0
 """Seconds an until or a log step waits by default."""
