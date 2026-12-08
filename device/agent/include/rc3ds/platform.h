@@ -1,6 +1,8 @@
 #ifndef RC3DS_PLATFORM_H
 #define RC3DS_PLATFORM_H
 
+#include "rc3ds/screens.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -37,6 +39,8 @@ typedef struct {
     /* Arranges the jump. It happens when the application leaves its main loop. A
        paused title that links the probe holds at the start of its first frame. */
     rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id, bool paused);
+    /* Both screens as they show now, as a screen source captures them. */
+    uint32_t (*capture_screens)(void *context, rc3ds_screenshot *out);
 } rc3ds_platform;
 
 #endif

@@ -4,11 +4,12 @@
 #include "rc3ds/file_service.h"
 #include "rc3ds/pairing.h"
 #include "rc3ds/platform.h"
+#include "rc3ds/screenshot_service.h"
 #include "rc3ds/server.h"
 
 #include <stdbool.h>
 
-#define RC3DS_AGENT_OWN_ROUTE_COUNT 7
+#define RC3DS_AGENT_OWN_ROUTE_COUNT 9
 #define RC3DS_AGENT_ROUTE_COUNT                                                                    \
     (RC3DS_AGENT_OWN_ROUTE_COUNT + RC3DS_FILE_ROUTE_COUNT + RC3DS_PAIRING_ROUTE_COUNT)
 
@@ -26,6 +27,7 @@ typedef struct {
     rc3ds_install install;
     rc3ds_file_service files;
     rc3ds_pairing_service pairing;
+    rc3ds_screenshot_service screenshots;
     rc3ds_route routes[RC3DS_AGENT_ROUTE_COUNT];
 } rc3ds_agent;
 
