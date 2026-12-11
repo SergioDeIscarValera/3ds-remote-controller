@@ -199,7 +199,7 @@ int main(void)
     run(&app, listening);
 
     if (listening)
-        rc3ds_endpoint_close(&app.endpoint);
+        rc3ds_endpoint_close_after_replies(&app.endpoint, RC3DS_ENDPOINT_CLOSE_WAIT_MS);
     socExit();
     ctr_platform_stop();
     gfxExit();

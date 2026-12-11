@@ -10,6 +10,7 @@
 #define PORT_ATTEMPTS 16
 #define READS_PER_STEP 8
 #define WATCHED_SOCKETS 3
+#define CLOSE_POLL_MS 10
 
 static bool write_all(void *context, const uint8_t *data, size_t size)
 {
@@ -267,6 +268,27 @@ bool rc3ds_endpoint_discoverable(const rc3ds_endpoint *endpoint)
 bool rc3ds_endpoint_connected(const rc3ds_endpoint *endpoint)
 {
     return endpoint->client != NO_SOCKET;
+}
+
+/* Ends the stream after what was sent, then reads until the host closes its side. */
+static void wait_for_the_host_to_close(int client, int wait_ms)
+{
+    uint8_t ignored[64];
+    struct pollfd watched = {.fd = client, .events = POLLIN};
+
+    if (shutdown(client, SHUT_WR) < 0)
+        return;
+    for (int waited = 0; waited < wait_ms; waited += CLOSE_POLL_MS) {
+        if (poll(&watched, 1, CLOSE_POLL_MS) > 0 && recv(client, ignored, sizeof ignored, 0) <= 0)
+            return;
+    }
+}
+
+void rc3ds_endpoint_close_after_replies(rc3ds_endpoint *endpoint, int wait_ms)
+{
+    if (endpoint->client != NO_SOCKET)
+        wait_for_the_host_to_close(endpoint->client, wait_ms);
+    rc3ds_endpoint_close(endpoint);
 }
 
 void rc3ds_endpoint_close(rc3ds_endpoint *endpoint)
