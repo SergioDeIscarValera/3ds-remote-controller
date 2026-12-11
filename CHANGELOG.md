@@ -2,11 +2,22 @@
 
 ## Unreleased
 
+The agent's own look on the console, at no measurable cost. Measured on an Old 3DS XL with the agent's own timer, around its drawing: an idle frame spends 5.2 µs on the screens, 0.03% of a frame; a redraw takes 2.5 ms and comes only when the state changes. The network bench was not repeated: the console was reached over a VPN whose latency hides differences of this size. The figures are in [research](docs/research.md#agent-screens).
+
 ### Console agent
 
 - Wears the project's look in the HOME Menu: its own icon, banner and banner sound. The probe demo gets its own icon and banner.
 - Draws its top screen: the logo, the state with its pairing code or install progress, and its address and build. The bottom screen shows its log in the brand's colours with the time of day. Both are redrawn only when they change.
 - Takes screenshots of its own screens: `rc3ds screenshot` and `take_screenshot` show the agent when no game runs.
+- Lets the host read its last replies before it exits. Over a slow link the reply to the install that updated the agent was sometimes lost, and the host waited 120 s for it although the update had worked.
+
+### Probe
+
+- Lets the host read its last replies before the game returns to the agent.
+
+### Host
+
+- Closes its side of a connection as soon as the console ends the stream.
 
 ## 0.2.0, 2026-12-08
 
