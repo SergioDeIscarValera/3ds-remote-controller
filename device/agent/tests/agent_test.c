@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-enum { SINK_CAPACITY = 1024, WRITTEN_CAPACITY = 64, CLOCK_STEP_MS = 10 };
+enum { SINK_CAPACITY = 1024, WRITTEN_CAPACITY = 64, CLOCK_STEP_MS = 10, SCREEN_BYTES = 10 };
 
 static const uint32_t PLATFORM_FAILURE = 0xC8E083FC;
 static const uint64_t TITLE_ID = 0x000400000F3D5000;
@@ -27,6 +27,7 @@ typedef struct {
     uint64_t deleted;
     int file_writes_begun;
     int file_writes_abandoned;
+    uint8_t screens[SCREEN_BYTES];
 } fake_platform;
 
 typedef struct {
@@ -133,6 +134,26 @@ static void fake_file_write_abort(void *context)
     ((fake_platform *)context)->file_writes_abandoned++;
 }
 
+static const rc3ds_screenshot_response SCREEN_LAYOUT = {
+    .top_format = RC3DS_PIXEL_FORMAT_BGR8,
+    .top_width = 2,
+    .bottom_format = RC3DS_PIXEL_FORMAT_RGB565,
+    .bottom_width = 2,
+    .height = 1,
+    .encoding = RC3DS_SCREENSHOT_ENCODING_RAW,
+    .size = SCREEN_BYTES,
+};
+
+static uint32_t fake_capture_screens(void *context, rc3ds_screenshot *out)
+{
+    fake_platform *fake = context;
+    for (uint8_t index = 0; index < SCREEN_BYTES; index++)
+        fake->screens[index] = (uint8_t)(0xA0 + index);
+    out->layout = SCREEN_LAYOUT;
+    out->pixels = fake->screens;
+    return 0;
+}
+
 static bool write_to_sink(void *context, const uint8_t *data, size_t size)
 {
     sink *out = context;
@@ -160,6 +181,7 @@ static void start(fixture *test)
         .install_abort = fake_install_abort,
         .title_delete = fake_title_delete,
         .title_launch = fake_title_launch,
+        .capture_screens = fake_capture_screens,
     };
     test->files = (rc3ds_file_system){
         .context = &test->fake,
@@ -488,6 +510,29 @@ static void serves_files_and_abandons_a_file_write_on_close(void)
     CHECK(test.fake.file_writes_begun == 1 && test.fake.file_writes_abandoned == 1);
 }
 
+static void takes_a_screenshot_of_its_own_screens(void)
+{
+    fixture test;
+    rc3ds_screenshot_response layout = {0};
+    rc3ds_screenshot_read_response bytes = {0};
+    start(&test);
+
+    rc3ds_screenshot_request take = {.encoding = RC3DS_SCREENSHOT_ENCODING_RAW};
+    response reply = call(&test, &RC3DS_SCREENSHOT_REQUEST_LAYOUT, &take);
+    CHECK(reply.header.type == RC3DS_TYPE_SCREENSHOT);
+    CHECK(rc3ds_message_decode(&RC3DS_SCREENSHOT_RESPONSE_LAYOUT, reply.payload,
+                               reply.header.payload_length, &layout) == RC3DS_MESSAGE_OK);
+    CHECK(layout.size == SCREEN_BYTES && layout.top_width == 2);
+
+    rc3ds_screenshot_read_request read = {.offset = 3, .length = 4};
+    reply = call(&test, &RC3DS_SCREENSHOT_READ_REQUEST_LAYOUT, &read);
+    CHECK(reply.header.type == RC3DS_TYPE_SCREENSHOT_READ);
+    CHECK(rc3ds_message_decode(&RC3DS_SCREENSHOT_READ_RESPONSE_LAYOUT, reply.payload,
+                               reply.header.payload_length, &bytes) == RC3DS_MESSAGE_OK);
+    const uint8_t expected[] = {0xA3, 0xA4, 0xA5, 0xA6};
+    CHECK(bytes.data.length == 4 && memcmp(bytes.data.data, expected, 4) == 0);
+}
+
 int main(void)
 {
     RUN(reports_the_device_state);
@@ -505,5 +550,6 @@ int main(void)
     RUN(launches_and_deletes_titles);
     RUN(refuses_to_launch_during_an_install);
     RUN(serves_files_and_abandons_a_file_write_on_close);
+    RUN(takes_a_screenshot_of_its_own_screens);
     return check_failures == 0 ? 0 : 1;
 }

@@ -119,6 +119,16 @@ static rc3ds_platform_result title_launch(void *context, uint64_t title_id, bool
     return RC3DS_PLATFORM_OK;
 }
 
+/* The agent serves requests between its frames, so the screens it reads are whole. */
+static uint32_t capture_screens(void *context, rc3ds_screenshot *out)
+{
+    ctr_platform_state *state = context;
+    uint32_t result = rc3ds_copy_screens(&state->screens);
+    state->screens.taken.layout.between_frames = 1;
+    *out = state->screens.taken;
+    return result;
+}
+
 rc3ds_platform ctr_platform(ctr_platform_state *state)
 {
     return (rc3ds_platform){
@@ -132,5 +142,6 @@ rc3ds_platform ctr_platform(ctr_platform_state *state)
         .install_abort = install_abort,
         .title_delete = title_delete,
         .title_launch = title_launch,
+        .capture_screens = capture_screens,
     };
 }

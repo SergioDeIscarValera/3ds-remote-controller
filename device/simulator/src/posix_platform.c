@@ -2,6 +2,8 @@
 
 #include "posix_platform.h"
 
+#include "test_screens.h"
+
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -145,5 +147,6 @@ rc3ds_platform posix_platform(posix_platform_state *state)
         .install_abort = install_abort,
         .title_delete = title_delete,
         .title_launch = title_launch,
+        .capture_screens = test_screens_capture,
     };
 }

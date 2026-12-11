@@ -51,7 +51,6 @@ def a_console(role: Role, build: int = 147) -> Console:
     [
         ("stop_game", {}),
         ("read_game_log", {}),
-        ("take_screenshot", {}),
         ("play_input", {"steps": ["a"]}),
         ("crash_report", {}),
         ("game_metrics", {}),
@@ -217,6 +216,13 @@ async def test_a_screenshot_comes_back_as_an_image(game: str) -> None:
     assert not result.is_error, text(result)
     assert images(result) == [(400, 480)]
     assert text(result).startswith("both screens, 400x480, in ")
+
+
+async def test_a_screenshot_shows_the_agent_when_no_game_runs(agent: str) -> None:
+    result = await call("take_screenshot", {"host": agent})
+
+    assert not result.is_error, text(result)
+    assert images(result) == [(400, 480)]
 
 
 async def test_a_screenshot_of_one_screen_can_be_saved(game: str, tmp_path: Path) -> None:
