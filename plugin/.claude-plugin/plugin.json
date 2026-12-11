@@ -1,7 +1,7 @@
 {
   "name": "rc3ds",
   "displayName": "3DS Remote Controller",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Build, deploy, test, debug and measure Nintendo 3DS homebrew on a real console, through the rc3ds MCP tools",
   "author": {
     "name": "Sergio de Iscar Valera"

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0, 2026-12-11
 
 The agent's own look on the console, at no measurable cost. Measured on an Old 3DS XL with the agent's own timer, around its drawing: an idle frame spends 5.2 µs on the screens, 0.03% of a frame; a redraw takes 2.5 ms and comes only when the state changes. The network bench was not repeated: the console was reached over a VPN whose latency hides differences of this size. The figures are in [research](docs/research.md#agent-screens).
 
