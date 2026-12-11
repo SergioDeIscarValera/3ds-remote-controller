@@ -1,5 +1,6 @@
 #include "check.h"
 #include "rc3ds/agent.h"
+#include "rc3ds/launch.h"
 #include "rc3ds/messages.h"
 
 #include <string.h>
@@ -23,7 +24,7 @@ typedef struct {
     uint8_t written[WRITTEN_CAPACITY];
     size_t written_size;
     uint64_t launched;
-    bool launched_paused;
+    uint8_t launched_flags;
     uint64_t deleted;
     int file_writes_begun;
     int file_writes_abandoned;
@@ -114,11 +115,11 @@ static rc3ds_platform_result fake_title_delete(void *context, uint64_t title_id)
     return fake->title_result;
 }
 
-static rc3ds_platform_result fake_title_launch(void *context, uint64_t title_id, bool paused)
+static rc3ds_platform_result fake_title_launch(void *context, uint64_t title_id, uint8_t flags)
 {
     fake_platform *fake = context;
     fake->launched = title_id;
-    fake->launched_paused = paused;
+    fake->launched_flags = flags;
     return fake->title_result;
 }
 
@@ -321,7 +322,8 @@ static void installing_itself_launches_the_new_build_once_replied(void)
     rc3ds_install_finish_response finished = install_whole(&test, AGENT_TITLE_ID);
 
     CHECK(finished.relaunching == 1);
-    CHECK(test.fake.launched == AGENT_TITLE_ID && !test.fake.launched_paused);
+    CHECK(test.fake.launched == AGENT_TITLE_ID && test.fake.launched_flags == RC3DS_LAUNCH_UPDATED);
+    CHECK(test.agent.updating);
 }
 
 static void says_so_when_the_new_build_cannot_be_launched(void)
@@ -475,7 +477,8 @@ static void launches_and_deletes_titles(void)
 
     launch.paused = 1;
     reply = call(&test, &RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT, &launch);
-    CHECK(is_empty_reply(&reply, RC3DS_TYPE_TITLE_LAUNCH) && test.fake.launched_paused);
+    CHECK(is_empty_reply(&reply, RC3DS_TYPE_TITLE_LAUNCH) &&
+          test.fake.launched_flags == RC3DS_LAUNCH_PAUSED);
 
     test.fake.title_result = PLATFORM_FAILURE;
     reply = call(&test, &RC3DS_TITLE_LAUNCH_REQUEST_LAYOUT, &launch);

@@ -18,7 +18,7 @@ VENDORED := $(BUILD)/monocypher.o
 
 SHARED   := src/arguments.c src/test_screens.c $(wildcard $(CORE)/src/*.c) $(wildcard $(NET)/src/*.c) \
             $(wildcard $(SCREENS)/src/*.c) $(LZ4)/lz4.c
-AGENT_SOURCES := src/main.c src/posix_platform.c $(wildcard $(AGENT)/src/*.c) \
+AGENT_SOURCES := src/main.c src/posix_platform.c src/agent_screens.c $(wildcard $(AGENT)/src/*.c) \
                  $(wildcard $(AGENT)/stdio/*.c)
 PROBE_SOURCES := src/probe_main.c $(wildcard $(PROBE)/src/*.c)
 HEADERS  := $(wildcard src/*.h) $(wildcard $(CORE)/include/rc3ds/*.h) \

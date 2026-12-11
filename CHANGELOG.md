@@ -4,6 +4,8 @@
 
 ### Console agent
 
+- Wears the project's look in the HOME Menu: its own icon, banner and banner sound. The probe demo gets its own icon and banner.
+- Draws its top screen: the logo, the state with its pairing code or install progress, and its address and build. The bottom screen shows its log in the brand's colours with the time of day. Both are redrawn only when they change.
 - Takes screenshots of its own screens: `rc3ds screenshot` and `take_screenshot` show the agent when no game runs.
 
 ## 0.2.0, 2026-12-08

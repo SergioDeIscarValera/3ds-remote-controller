@@ -10,6 +10,7 @@ typedef struct {
     Handle install;
     u64 install_offset;
     bool launch_pending;
+    uint64_t launch_title_id;
     rc3ds_screen_copy screens;
 } ctr_platform_state;
 

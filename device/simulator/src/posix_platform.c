@@ -2,7 +2,7 @@
 
 #include "posix_platform.h"
 
-#include "test_screens.h"
+#include "rc3ds/launch.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -124,14 +124,21 @@ static rc3ds_platform_result title_delete(void *context, uint64_t title_id)
     return RC3DS_PLATFORM_OK;
 }
 
-static rc3ds_platform_result title_launch(void *context, uint64_t title_id, bool paused)
+static rc3ds_platform_result title_launch(void *context, uint64_t title_id, uint8_t flags)
 {
+    bool paused = (flags & RC3DS_LAUNCH_PAUSED) != 0;
     if (title_id == 0)
         return POSIX_PLATFORM_REFUSAL;
     posix_platform_state *state = context;
     record(state, "launch %016" PRIx64 "%s", title_id, paused ? " paused" : "");
     state->launched = title_id;
     return RC3DS_PLATFORM_OK;
+}
+
+static uint32_t capture_screens(void *context, rc3ds_screenshot *out)
+{
+    posix_platform_state *state = context;
+    return agent_screens_capture(state->screens, out);
 }
 
 rc3ds_platform posix_platform(posix_platform_state *state)
@@ -147,6 +154,6 @@ rc3ds_platform posix_platform(posix_platform_state *state)
         .install_abort = install_abort,
         .title_delete = title_delete,
         .title_launch = title_launch,
-        .capture_screens = test_screens_capture,
+        .capture_screens = capture_screens,
     };
 }

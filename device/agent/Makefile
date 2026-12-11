@@ -17,12 +17,21 @@ HEADERS  := $(wildcard include/rc3ds/*.h) $(wildcard $(CORE)/include/rc3ds/*.h) 
             $(wildcard $(SCREENS)/include/rc3ds/*.h) $(LZ4)/lz4.h
 TESTS    := $(patsubst tests/%_test.c,$(BUILD)/%_test,$(wildcard tests/*_test.c))
 
-.PHONY: test clean
+.PHONY: test preview clean
 
 test: $(TESTS)
 	@for test in $(TESTS); do echo "== $$test"; ./$$test || exit 1; done
 
 $(BUILD)/%_test: tests/%_test.c $(SOURCES) $(HEADERS) $(VENDORED)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $< $(SOURCES) $(VENDORED) -o $@
+
+# Draws the top screen in each state into $(BUILD)/preview, as PPM files.
+preview: $(BUILD)/home_preview
+	@mkdir -p $(BUILD)/preview
+	./$(BUILD)/home_preview $(BUILD)/preview
+
+$(BUILD)/home_preview: tests/home_preview.c $(SOURCES) $(HEADERS) $(VENDORED)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $< $(SOURCES) $(VENDORED) -o $@
 
