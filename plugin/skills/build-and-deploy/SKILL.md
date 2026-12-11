@@ -51,4 +51,4 @@ On an Old 3DS an install of about 250 KB takes 5 to 8 s, most of it in the conso
 | runs the agent, not a game built with the probe | The game is not running, or was built without `probe.mk` |
 | `agent_restarted_as_build` is set | The CIA was the agent itself; it restarted as that build and launched nothing |
 
-Use `console_info()` to see the console's model, system version, battery, free space and agent build.
+Use `console_info()` to see the console's model, system version, battery, free space and agent build. When no game runs, `take_screenshot()` shows the agent itself: its state, such as a pairing code waiting for an answer or an install's progress, and its last log lines in red when something failed.
