@@ -163,6 +163,7 @@ On 2026-12-08, Old 3DS XL, agent build 314, the probe demo:
 | 2 | before the exit fix | 34 cycles passed, then the console hung on the 18th crash: [Exit after a crash](#exit-after-a-crash) |
 | 3, one hour | with the exit fix | 286 of 286 cycles in 60.1 min, 143 of them crashes |
 | 4, half an hour | 0.2.0, agent build 360 | 138 of 138 cycles in 30.1 min, 69 of them crashes; longest install 7.44 s, longest input 0.62 s |
+| 5, half an hour, over a VPN | agent build 389, with its screens | 108 of 109 cycles, 55 of them crashes: [Agent screens](#agent-screens) |
 
 Run 3, step by step:
 
@@ -464,6 +465,35 @@ Builds 84 and 85 of `rc3ds-agent`, driven with the `rc3ds` command line from the
 IANA assigns TCP 17500, the first default port, to Dropbox LAN sync (`db-lsp`). A PC on the test network listened on it and reset every connection. The default moved to 33300, which IANA leaves unassigned.
 
 For a while the console answered neither ping nor TCP ("no route to host"). It came back on the same address without any action on the host. The address comes from DHCP, so it can change between sessions.
+
+### Agent screens
+
+On 2026-12-11, Old 3DS XL, agent build 389, the first with its own screens. The console was away from the host's network and reached through ZeroTier, with a round trip of 37 to 227 ms instead of a few milliseconds, so network timings here are not comparable with the [bench](#bench).
+
+The agent timed its own drawing with `svcGetSystemTick`, over three installs of the probe demo, a screenshot after each and the time in between:
+
+| What | Count | Mean | Longest |
+|---|---|---|---|
+| A frame with nothing to redraw | 6,458 | 5.2 µs | 10.4 µs |
+| A redraw of the panel or the log | 28 | 2.5 ms | 4.9 ms |
+| The first draw of both screens | 1 | 8.6 ms | 8.6 ms |
+
+An idle frame spends 0.03% of its 16.7 ms on the screens. The 28 redraws of three installs, which took 7.7 to 8.8 s each, add up to about 70 ms.
+
+The agent's screenshots of its own screens took 0.13 to 0.16 s each on the local network, with build 373, and 0.43 to 0.49 s over the VPN.
+
+A soak of half an hour over the VPN passed 108 of 109 cycles, 55 of them crashes:
+
+| Step | Median | p95 | Longest |
+|---|---|---|---|
+| Install, 259,008 bytes | 8.18 s | 10.03 s | 13.20 s |
+| Launch until the probe answers | 3.32 s | 3.77 s | 9.12 s |
+| Input | 0.38 s | 1.26 s | 5.22 s |
+| Screenshot | 0.49 s | 1.09 s | 1.62 s |
+| End | 0.27 s | 0.49 s | 1.92 s |
+| Return until the agent answers | 3.13 s | 3.31 s | 4.18 s |
+
+The one failure was cycle 4: its install took 16.2 s, twice the median, and the launch after it got no reply within 10 s. The link stalled there; the agent kept serving and the 105 cycles after it passed. Return, which waits on the console alone, stayed within 0.2 s of the local network's.
 
 ### Discovery
 

@@ -92,6 +92,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - First exchange is `hello`: protocol version, role (`agent` or `probe`), feature bits, title id. The host refuses a major version it does not know.
 - Requests carry an id; responses echo it. Unsolicited events (log lines, crash, exit) use id 0.
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
+- A title that exits, the agent for a launch or the probe on its way back, ends the stream and waits up to 500 ms for the host to close its side before it resets the connection. Its last replies reach the host even over a slow link, and the title never waits longer on the socket service.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
 - Pairing and sealed sessions: the console serves only a host it was paired with, and every frame after `hello` is sealed. See [Sessions](#sessions).
@@ -120,7 +121,7 @@ The agent draws both screens itself, in software, without the GPU or libctru's c
 
 | Concern | How |
 |---|---|
-| Cost | Each screen is drawn whole once. After that, only the panel or the lines are redrawn, and only when they change, so an idle agent spends nothing on its screens. Both screens are single-buffered BGR8, written in the display's own column order |
+| Cost | Each screen is drawn whole once. After that, only the panel or the lines are redrawn, and only when they change, so an idle agent spends nothing on its screens. Both screens are single-buffered BGR8, written in the display's own column order. On an Old 3DS XL an idle frame spends 5.2 µs on them and a redraw 2.5 ms: [research](research.md#agent-screens) |
 | Artwork | `tools/brand/screens.py` generates `home_assets.c`. The background is stored as palette runs in the display's pixel order. The fonts are Inter and JetBrains Mono as four-bit glyphs. The panel and footer sit on flat colours, so a redraw is a fill and some text |
 | Checks | Host tests cover the state, the redraws and the clipping. `make -C device/agent preview` draws every state as PPM files. The simulated agent draws its screens with the same code, and an integration test checks their orientation and colours through a screenshot |
 
@@ -321,6 +322,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Probe memory, excluding the socket buffer | not measured yet | under 256 KiB |
 | Top screen screenshot, request to image on the host | 430 ms uncompressed; both screens, compressed, 79 to 309 ms for most scenes and 483 ms for a screen full of sprites | under 300 ms |
 | Return from game to agent | 3.1 s | no regression |
+| Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
