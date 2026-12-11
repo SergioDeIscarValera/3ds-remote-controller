@@ -42,10 +42,10 @@ RC3DS_BUILD		:=	$(shell git rev-list --count HEAD 2>/dev/null || echo 0)
 ICON			:=	icon.png
 BUILD		:=	build
 SOURCES		:=	source ../src ../../core/src ../stdio ../../net/src ../../ctr/src \
-				../../third_party/monocypher
+				../../screens/src ../../third_party/lz4 ../../third_party/monocypher
 DATA		:=	data
 INCLUDES	:=	../include ../../core/include ../stdio ../../net/include ../../ctr/include \
-				../../third_party/monocypher
+				../../screens/include ../../third_party/lz4 ../../third_party/monocypher
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 #GFXBUILD	:=	$(ROMFS)/gfx

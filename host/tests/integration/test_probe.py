@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from rc3ds import cli, connection, crash, discovery, golden, metrics, session, state, symbols
+from rc3ds.agent import Agent
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
 from rc3ds.probe import FrameStalledError, InputStalledError, Probe
@@ -271,13 +272,35 @@ def test_screenshot_saves_one_screen_when_asked(probe_port: int, tmp_path: Path)
     assert png_size(saved) == (320, 240)
 
 
-def test_screenshot_refuses_the_agent(
+def test_screenshot_shows_the_agent_when_no_game_runs(
     simulator_port: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run(simulator_port, "screenshot", str(tmp_path / "shot.png")) == 1
+    saved = tmp_path / "shot.png"
 
-    assert "not a game that links the probe" in capsys.readouterr().err
-    assert not (tmp_path / "shot.png").exists()
+    assert run(simulator_port, "screenshot", str(saved)) == 0
+
+    assert png_size(saved) == (400, 480)
+    assert "half drawn" not in capsys.readouterr().err
+
+
+INK, CARD, GOLD = (12, 11, 9), (21, 20, 17), (241, 195, 45)
+
+
+def colour_at(image: Image, x: int, y: int) -> tuple[int, ...]:
+    start = (y * image.width + x) * 3
+    return tuple(image.rgb[start : start + 3])
+
+
+async def test_the_agent_shows_its_own_screens_upright(simulator_port: int) -> None:
+    async with await session.connect("127.0.0.1", simulator_port, "rc3ds tests") as connection:
+        shot = await Agent(connection).screenshot()
+
+    assert (shot.top.width, shot.top.height, shot.bottom.width) == (400, 240, 320)
+    assert colour_at(shot.top, 0, 0) == INK
+    assert colour_at(shot.top, 34, 20) == GOLD, "the logo's shell, top left"
+    assert colour_at(shot.top, 30, 200) == CARD, "the state's panel, low on the screen"
+    assert colour_at(shot.bottom, 0, 0) == INK
+    assert shot.between_frames
 
 
 def top_golden(path: Path, *, changed: int = 0) -> Path:

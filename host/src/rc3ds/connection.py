@@ -211,6 +211,9 @@ class Connection:
             self._end_reason = error
         finally:
             self._fail_pending()
+            # The device waits for this side to close before it exits, as the agent does to
+            # launch a title; closing now spares it that wait.
+            self._writer.close()
 
     def _deliver(self, header: FrameHeader, payload: bytes) -> None:
         if header.kind is not FrameKind.RESPONSE:

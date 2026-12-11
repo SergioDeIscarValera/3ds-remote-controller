@@ -6,8 +6,8 @@
 #include "rc3ds/log.h"
 #include "rc3ds/metrics.h"
 #include "rc3ds/pacer.h"
-#include "rc3ds/screen_encoder.h"
 #include "rc3ds/screens.h"
+#include "rc3ds/screenshot_service.h"
 #include "rc3ds/server.h"
 #include "rc3ds/state.h"
 
@@ -38,10 +38,7 @@ typedef struct {
 typedef struct {
     atomic_bool stop_requested;
     rc3ds_probe_config config;
-    rc3ds_screenshot screenshot;
-    rc3ds_span served;
-    bool has_screenshot;
-    rc3ds_screen_encoder encoder;
+    rc3ds_screenshot_service screenshots;
     uint8_t text[RC3DS_LOG_CAPACITY];
     rc3ds_frame_sample frames[RC3DS_METRICS_FRAMES];
     rc3ds_state_copy state;

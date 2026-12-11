@@ -50,7 +50,7 @@ Consequence: control is split between a resident app that owns the console while
 | Component | Language | Role |
 |---|---|---|
 | `core` | C17 | Wire codec, framing, command dispatch. No libctru calls: everything reaches the platform through a small interface, so it also builds for the host. |
-| `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, updates itself. |
+| `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, draws its state and log on its screens, updates itself. |
 | `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, and returns to the agent on exit. |
 | `simulator` | C17 | `core` plus a POSIX platform layer. A Linux process that speaks the real protocol, for tests without hardware. |
 | host package | Python | One core used by a CLI and an MCP server. Build orchestration, transport client, image decoding, crash symbolication, test runner, first-install server with QR. |
@@ -92,6 +92,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - First exchange is `hello`: protocol version, role (`agent` or `probe`), feature bits, title id. The host refuses a major version it does not know.
 - Requests carry an id; responses echo it. Unsolicited events (log lines, crash, exit) use id 0.
 - Large payloads (CIA, framebuffers, files) are streamed in chunks with a final status, so neither side buffers a whole file.
+- A title that exits, the agent for a launch or the probe on its way back, ends the stream and waits up to 500 ms for the host to close its side before it resets the connection. Its last replies reach the host even over a slow link, and the title never waits longer on the socket service.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
 - Pairing and sealed sessions: the console serves only a host it was paired with, and every frame after `hello` is sealed. See [Sessions](#sessions).
@@ -104,6 +105,26 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 
 The deliver argument starts with a magic number. `APT_ReceiveDeliverArg` reports an argument as received on a cold boot too, so the flag alone does not identify a chainload.
 
+## Agent screens
+
+The agent draws both screens itself, in software, without the GPU or libctru's console:
+
+- **Top screen.** It shows the logo, the address and build, and a panel with the state:
+  - waiting;
+  - connected;
+  - a pairing code to accept with A or refuse with B;
+  - an install with its progress;
+  - a launch;
+  - an update of itself, then the build it updated to;
+  - an address it could not listen on.
+- **Bottom screen.** It shows the keys the agent answers to, then its last lines with the time of day: gold for what went well, blood for what failed.
+
+| Concern | How |
+|---|---|
+| Cost | Each screen is drawn whole once. After that, only the panel or the lines are redrawn, and only when they change, so an idle agent spends nothing on its screens. Both screens are single-buffered BGR8, written in the display's own column order. On an Old 3DS XL an idle frame spends 5.2 µs on them and a redraw 2.5 ms: [research](research.md#agent-screens) |
+| Artwork | `tools/brand/screens.py` generates `home_assets.c`. The background is stored as palette runs in the display's pixel order. The fonts are Inter and JetBrains Mono as four-bit glyphs. The panel and footer sit on flat colours, so a redraw is a fill and some text |
+| Checks | Host tests cover the state, the redraws and the clipping. `make -C device/agent preview` draws every state as PPM files. The simulated agent draws its screens with the same code, and an integration test checks their orientation and colours through a screenshot |
+
 ## Probe
 
 A static library, `librc3ds-probe.a`, linked into the development build of a game. The game's Makefile includes `device/probe/probe.mk`, which adds the library and its `-Wl,--wrap` flags; the game's source does not change.
@@ -115,7 +136,7 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Return to the agent | A launch from the agent leaves the agent's title id in the deliver argument. The probe makes it the chainload target at start, so every normal exit of the game returns to the agent. A stop request makes the wrapped `aptMainLoop` return false: the game leaves its loop, runs its own cleanup, and `aptExit` jumps. A close ordered from the HOME Menu skips the jump. The wrapped `__libctru_exit` then ends the process with its heap still mapped, unless a homebrew loader started the game: threads the game left running, such as GSP's event thread after a crash, must never run on a freed stack, as [the soak found](research.md#exit-after-a-crash) |
 | Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
 | Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
-| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
+| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
 | Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -301,6 +322,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Probe memory, excluding the socket buffer | not measured yet | under 256 KiB |
 | Top screen screenshot, request to image on the host | 430 ms uncompressed; both screens, compressed, 79 to 309 ms for most scenes and 483 ms for a screen full of sprites | under 300 ms |
 | Return from game to agent | 3.1 s | no regression |
+| Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
@@ -323,7 +345,7 @@ Each phase is a series of small pull requests into `develop`.
 | 6 Tests | Done 2026-12-07: state values, frame stepping, paused launch, golden images, scenarios and `rc3ds test`, the MCP test tools and the hardware suite | yes |
 | 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
 | 8 Optimization | Done 2026-12-08: the bench, a faster agent loop and file reads, 384 KiB less of the game's heap, faster input waits, clearer errors and tighter skills, v0.2.0 | yes |
-| 9 Branding | The Mr. Wolf look on the console: the agent's icon, banner and screen | yes |
+| 9 Branding | Done 2026-12-11: the agent's icon, banner and banner sound, its top screen and bottom log, screenshots of the agent, the last replies before a title exits, v0.3.0 | yes |
 | Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes

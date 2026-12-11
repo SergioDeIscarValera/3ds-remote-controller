@@ -14,7 +14,7 @@ These steps need a person, so hand them over rather than running them:
 1. The agent is installed once through FBI: `rc3ds bootstrap rc3ds-agent.cia --qr agent-qr.png`, then FBI's Remote Install, Scan QR Code. After that, installing a new `rc3ds-agent.cia` updates the agent by itself.
 2. The host pairs once: `rc3ds pair` shows a six-digit code on both screens. The person compares them, presses A on the console and answers `y`. Until then every tool fails with "not paired"; the fix is always `rc3ds pair`, never a retry.
 
-Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.2.0#subdirectory=host" rc3ds pair`.
+Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.3.0#subdirectory=host" rc3ds pair`.
 
 ## Build
 
@@ -51,4 +51,4 @@ On an Old 3DS an install of about 250 KB takes 5 to 8 s, most of it in the conso
 | runs the agent, not a game built with the probe | The game is not running, or was built without `probe.mk` |
 | `agent_restarted_as_build` is set | The CIA was the agent itself; it restarted as that build and launched nothing |
 
-Use `console_info()` to see the console's model, system version, battery, free space and agent build.
+Use `console_info()` to see the console's model, system version, battery, free space and agent build. When no game runs, `take_screenshot()` shows the agent itself: its state, such as a pairing code waiting for an answer or an install's progress, and its last log lines in red when something failed.

@@ -1,7 +1,7 @@
 #ifndef RC3DS_SIMULATOR_TEST_SCREENS_H
 #define RC3DS_SIMULATOR_TEST_SCREENS_H
 
-#include "rc3ds/probe.h"
+#include "rc3ds/screens.h"
 
 /* Both screens drawn with a pattern the host tests rebuild pixel by pixel:
    on the top screen, in BGR8, red is x mod 256, green is y and blue is 0x11

@@ -55,4 +55,13 @@ bool rc3ds_endpoint_connected(const rc3ds_endpoint *endpoint);
 
 void rc3ds_endpoint_close(rc3ds_endpoint *endpoint);
 
+/* Closes as rc3ds_endpoint_close does, once the host has had its last replies: it ends the
+   stream and waits up to wait_ms for the host to close its side. The reset that follows
+   would otherwise discard replies still on their way over a slow link. */
+void rc3ds_endpoint_close_after_replies(rc3ds_endpoint *endpoint, int wait_ms);
+
+/* Long enough for a host a few round trips away; a host that keeps its side open costs this
+   much on every exit. */
+#define RC3DS_ENDPOINT_CLOSE_WAIT_MS 500
+
 #endif
