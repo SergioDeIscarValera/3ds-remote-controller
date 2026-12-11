@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/b38d7201-8f5d-47eb-bd4f-d3b7d72ae726
 - **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI; agents run them with the `run_test` tool.
 - **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`: 1 MiB goes up in 2.5 s and comes back in 2.6 s.
 - **No address to type.** The agent announces itself on the network every 2 s.
-- **Paired and sealed.** A host pairs once, with a six-digit code shown on both screens; the console serves no other host, and every frame after that is sealed with ChaCha20-Poly1305. A sealed install of the agent takes 4.9 to 5.4 s.
+- **Paired and sealed.** A host pairs once, with a six-digit code shown on the console and on the host; the console serves no other host, and every frame after that is sealed with ChaCha20-Poly1305. A sealed install of the agent takes 4.9 to 5.4 s.
 - **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 800 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 4 tests in 75.4 s. An hour of install, launch, input, screenshot, crash and return passed 286 cycles out of 286.
 
 <div align="center">
@@ -64,7 +64,7 @@ The commands here run from the `host` directory of a checkout. Without one, `uvx
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
-Pair the host once. Both screens show a six-digit code: when they match, press A on the console and answer `y` on the host. The console then serves only paired hosts; holding L, R and START for 2 s on the agent's screen forgets them all.
+Pair the host once. The console and the host show a six-digit code: when they match, press A on the console and answer `y` on the host. The console then serves only paired hosts; holding L, R and START for 2 s on the agent's screen forgets them all.
 
 ```sh
 cd host
