@@ -272,7 +272,7 @@ static void shut_down(void)
     atomic_store(&probe.quitting, true);
     threadJoin(probe.thread, JOIN_TIMEOUT_NS);
     threadFree(probe.thread);
-    rc3ds_endpoint_close(&probe.endpoint);
+    rc3ds_endpoint_close_after_replies(&probe.endpoint, RC3DS_ENDPOINT_CLOSE_WAIT_MS);
     probe.running = false;
     stop_sockets();
     stop_randomness();

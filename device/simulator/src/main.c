@@ -48,7 +48,7 @@ static bool restart(rc3ds_endpoint *endpoint, rc3ds_endpoint_config *config,
 {
     state->launched = 0;
     config->port = rc3ds_endpoint_port(endpoint);
-    rc3ds_endpoint_close(endpoint);
+    rc3ds_endpoint_close_after_replies(endpoint, RC3DS_ENDPOINT_CLOSE_WAIT_MS);
     if (!rc3ds_endpoint_open(endpoint, config)) {
         perror("listen");
         return false;
