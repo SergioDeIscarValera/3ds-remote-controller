@@ -31,6 +31,7 @@ https://github.com/user-attachments/assets/b38d7201-8f5d-47eb-bd4f-d3b7d72ae726
 
 - **Deploys with nobody at the console.** An install overwrites the old build in place: 4.5 to 7.2 s for a small game. FBI and a QR code are needed once, for the agent itself; after that the agent updates itself, and its new build answers 2.9 s after the install.
 - **Both screens on demand.** The top and bottom screens as one PNG, back on the host in 79 to 309 ms for most scenes. With `--expect`, compared pixel by pixel with a golden image: on the console, one new line of text was flagged as exactly its 140 pixels, in 0.34 s.
+- **A console that says what it is doing.** With no game running, the agent shows its state on the top screen, from a pairing code to an install's progress, and its last lines on the bottom one. `rc3ds screenshot` brings them back to the host in 0.13 to 0.16 s. Idle, the screens cost the agent 5.2 µs a frame, 0.03% of it; a change is redrawn in 2.5 ms.
 - **Input, played for you.** Buttons, touches and circle pad moves, timed in frames. A press of A is back on the host, read by the game, in 46 ms.
 - **Frame stepping.** Launch a game paused, queue input, step it 70 frames: the same state and the same screenshot, byte for byte, on every run.
 - **Performance budgets.** Frame, CPU and GPU times and memory, with percentiles and the longest frames. `--assert 'frame.p95<=16.8ms'` turns them into an exit status for CI.
@@ -71,11 +72,18 @@ cd host
 uv run rc3ds discover
 uv run rc3ds pair
 uv run rc3ds info
+uv run rc3ds screenshot agent.png
 uv run rc3ds install game.cia --launch
 uv run rc3ds push assets.bin /3ds/game/
 uv run rc3ds ls /3ds/game
 uv run rc3ds pull /3ds/game/log.txt
 ```
+
+The agent's top screen shows what it is doing: waiting for a host, connected, a pairing code, an install with its progress, a launch, or an update of itself. Its bottom screen shows the keys it answers to, then its last lines with the time of day: gold for what went well, red for what failed. With no game running, `rc3ds screenshot` shows these two screens.
+
+<div align="center">
+<img src="docs/readme/agent.svg" width="100%" alt="The agent's screens. Connected, captured on an Old 3DS XL with rc3ds screenshot. Pairing with origin-master, with the code 042 917 to accept with A. Installing title 000400000F3D5B00 at 60 percent. On each bottom screen, the agent's keys and its last lines. Pairing and installing were drawn on the host by the agent's own drawing code, which redraws the console's capture pixel for pixel. Idle, the screens cost 5.2 µs a frame; a change is redrawn in 2.5 ms; a screenshot takes 0.13 to 0.16 s.">
+</div>
 
 ## Drive a game
 
@@ -145,7 +153,7 @@ claude plugin marketplace add SergioDeIscarValera/3ds-remote-controller
 claude plugin install rc3ds@3ds-remote-controller
 ```
 
-Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. When the game crashes, it reads the crash report and goes to the line.
+Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. Before the game runs, `take_screenshot` shows it the agent's screens, so it sees what the console is doing. When the game crashes, it reads the crash report and goes to the line.
 
 ## How it works
 
@@ -157,7 +165,7 @@ A 3DS runs one application at a time, and Luma cannot start a background service
 
 ## Status
 
-Tested on an Old 3DS XL; see the [changelog](CHANGELOG.md) for each release. Hosts pair with the console, every frame is sealed, and the agent updates itself. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+Tested on an Old 3DS XL; see the [changelog](CHANGELOG.md) for each release. Hosts pair with the console, every frame is sealed, and the agent updates itself. The agent shows its state on both screens, and screenshots show them when no game runs. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
 
 ## Documentation
 
