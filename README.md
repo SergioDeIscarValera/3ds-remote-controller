@@ -157,7 +157,7 @@ A 3DS runs one application at a time, and Luma cannot start a background service
 
 ## Status
 
-Version 0.1.1, tested on an Old 3DS XL; see the [changelog](CHANGELOG.md). Hosts pair with the console, every frame is sealed, and the agent updates itself. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+Tested on an Old 3DS XL; see the [changelog](CHANGELOG.md) for each release. Hosts pair with the console, every frame is sealed, and the agent updates itself. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
 
 ## Documentation
 
