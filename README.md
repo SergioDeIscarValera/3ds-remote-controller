@@ -54,7 +54,11 @@ You need:
 - A 3DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) and [FBI](https://github.com/Steveice10/FBI), on the same network as your computer. Tested on an Old 3DS XL.
 - [uv](https://docs.astral.sh/uv/) on the computer, and [devkitPro](https://devkitpro.org/wiki/Getting_Started)'s devkitARM to build the agent and your games.
 
-The first install goes through FBI. Download `rc3ds-agent.cia` from the [latest release](https://github.com/SergioDeIscarValera/3ds-remote-controller/releases/latest), or build it with `make -C device/agent/ctr cia`. Serve it, and scan the QR code with FBI's Remote Install, Scan QR Code:
+The first install goes through FBI. In FBI, open Remote Install, Scan QR Code, and scan this code: it installs `rc3ds-agent.cia` from the [latest release](https://github.com/SergioDeIscarValera/3ds-remote-controller/releases/latest), with no computer in between.
+
+<img src="docs/readme/agent-qr.svg" width="196" alt="QR code of https://github.com/SergioDeIscarValera/3ds-remote-controller/releases/latest/download/rc3ds-agent.cia, the agent of the latest release.">
+
+To install your own build instead, build it with `make -C device/agent/ctr cia`, serve it, and scan the QR code that `rc3ds bootstrap` writes:
 
 ```sh
 cd host
