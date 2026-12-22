@@ -24,6 +24,7 @@ from rc3ds import (
     metrics,
     pairing,
     runner,
+    running_code,
     scenario,
     screens,
     session,
@@ -32,6 +33,7 @@ from rc3ds import (
     target,
 )
 from rc3ds.agent import Agent
+from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
@@ -418,6 +420,7 @@ async def install_title(
 
     async with _progress(ctx) as report, _agent(host) as (address, agent):
         installed = await agent.install(data, report, title_id=identifier)
+        keep_build(Path(cia_path).expanduser(), identifier)
         launch = launch and installed.restarted_build is None
         if launch:
             await agent.launch(identifier, paused=paused)
@@ -680,8 +683,8 @@ async def crash_report(
     elf: Annotated[
         str | None,
         Field(
-            description="the game's ELF on this machine, to name the source lines; "
-            "needs arm-none-eabi-addr2line from devkitARM"
+            description="the game's ELF on this machine, to name the source lines; not needed "
+            "for a game installed or reloaded from here with its .elf beside its .cia"
         ),
     ] = None,
     host: Host = None,
@@ -691,20 +694,17 @@ async def crash_report(
     A crashed game waits 30 s for this, then returns to the agent; stop_game ends the wait.
     """
     try:
-        game = None if elf is None else symbols.Elf.read(Path(elf).expanduser())
+        given = None if elf is None else running_code.ElfCode(Path(elf).expanduser())
+        async with _probe(host) as (_, probe, hello):
+            report = await probe.crash_report()
+            if report is None:
+                return CrashSummary(
+                    crashed=False, kind=None, message="", report="the game has not crashed"
+                )
+            code = given or await running_code.of(probe, hello.title_id)
+        found = None if code is None else crash.symbolicate(report, code)
     except symbols.SymbolsError as error:
         raise ToolError(str(error)) from error
-    async with _probe(host) as (_, probe, _):
-        report = await probe.crash_report()
-    if report is None:
-        return CrashSummary(crashed=False, kind=None, message="", report="the game has not crashed")
-    found = None
-    if game is not None:
-        path = game.path
-        try:
-            found = crash.symbolicate(report, game, lambda wanted: symbols.locate(path, wanted))
-        except symbols.SymbolsError as error:
-            raise ToolError(str(error)) from error
     return CrashSummary(
         crashed=True,
         kind=report.kind.name.lower(),

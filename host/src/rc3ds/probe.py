@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from rc3ds import screenshot
 from rc3ds.connection import Connection
@@ -10,6 +10,8 @@ from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportRequest,
     CrashReportResponse,
+    CrashResumeRequest,
+    CrashResumeResponse,
     FrameAction,
     FrameControlRequest,
     FrameControlResponse,
@@ -19,10 +21,23 @@ from rc3ds.protocol.messages import (
     InputStatusRequest,
     InputStatusResponse,
     InputStep,
+    LiveInfoRequest,
+    LiveInfoResponse,
     LogReadRequest,
     LogReadResponse,
+    MemoryCopy,
+    MemoryDigestRequest,
+    MemoryDigestResponse,
+    MemoryPatchRequest,
+    MemoryPatchResponse,
+    MemoryReadRequest,
+    MemoryReadResponse,
+    MemoryReserveRequest,
+    MemoryReserveResponse,
     MemoryStatusRequest,
     MemoryStatusResponse,
+    MemoryWriteRequest,
+    MemoryWriteResponse,
     MetricsReadRequest,
     MetricsReadResponse,
     ProbeStopRequest,
@@ -44,6 +59,8 @@ MAIN_LOOP_SECONDS = 10.0
 RUNS_FREELY = 0xFFFFFFFF
 """to_run while the game runs without a step to finish."""
 MOST_FRAMES_A_STEP = RUNS_FREELY - 1
+MOST_BYTES_A_READ = 65536
+MOST_BYTES_A_WRITE = MOST_BYTES_A_READ - 4
 HELD_INPUT = "the game is paused, so they play on the frames it steps"
 
 
@@ -199,11 +216,61 @@ class Probe:
         report = await self._connection.request(CrashReportRequest(), CrashReportResponse)
         return None if report.kind is CrashKind.NONE else report
 
+    async def resume_after_crash(self) -> None:
+        """Makes a crashed game go on from the start of the frame that crashed."""
+        await self._connection.request(CrashResumeRequest(), CrashResumeResponse)
+
+    async def live_info(self) -> LiveInfoResponse:
+        """What a host needs to know to change the game while it runs."""
+        return await self._connection.request(LiveInfoRequest(), LiveInfoResponse)
+
+    async def read_memory(self, address: int, size: int) -> bytes:
+        parts = await asyncio.gather(
+            *(
+                self._connection.request(MemoryReadRequest(at, length), MemoryReadResponse)
+                for at, length in _parts(address, size, MOST_BYTES_A_READ)
+            )
+        )
+        return b"".join(part.data for part in parts)
+
+    async def write_memory(self, address: int, data: bytes) -> None:
+        """Writes memory that the game itself may write, at once, whatever it is doing."""
+        await asyncio.gather(
+            *(
+                self._connection.request(
+                    MemoryWriteRequest(at, data[at - address : at - address + length]),
+                    MemoryWriteResponse,
+                )
+                for at, length in _parts(address, len(data), MOST_BYTES_A_WRITE)
+            )
+        )
+
+    async def digest_memory(self, address: int, size: int) -> int:
+        """The CRC-32 of a range of the game's memory."""
+        response = await self._connection.request(
+            MemoryDigestRequest(address, size), MemoryDigestResponse
+        )
+        return response.crc32
+
+    async def reserve_memory(self, size: int) -> int:
+        """Takes memory that code may run from out of the game's heap, until it ends."""
+        response = await self._connection.request(MemoryReserveRequest(size), MemoryReserveResponse)
+        return response.address
+
+    async def patch_memory(self, copies: Sequence[MemoryCopy]) -> None:
+        """Copies ranges of the game's memory over others, all between two of its frames."""
+        await self._connection.request(MemoryPatchRequest(tuple(copies)), MemoryPatchResponse)
+
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
     ) -> Screenshot:
         """Both screens as they show now."""
         return await screenshot.take(self._connection, encoding)
+
+
+def _parts(address: int, size: int, most: int) -> Iterator[tuple[int, int]]:
+    for offset in range(0, size, most):
+        yield address + offset, min(most, size - offset)
 
 
 def input_pause(remaining_frames: int) -> float:

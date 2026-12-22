@@ -21,7 +21,9 @@ from rc3ds import (
     junit,
     metrics,
     pairing,
+    reload,
     runner,
+    running_code,
     scenario,
     screens,
     session,
@@ -30,8 +32,10 @@ from rc3ds import (
     target,
 )
 from rc3ds.agent import Agent
+from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
+from rc3ds.image import ImageError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
 from rc3ds.probe import (
     HELD_INPUT,
@@ -49,6 +53,8 @@ from rc3ds.protocol.messages import (
     InputStep,
     Role,
 )
+from rc3ds.relink import RelinkError
+from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
 
@@ -210,6 +216,7 @@ async def _install(connection: Connection, arguments: argparse.Namespace) -> Non
         f"installed {arguments.file.name} as {identifier:016X}: {report.size} bytes in "
         f"{report.elapsed_seconds:.1f} s (write {report.write_ms} ms, finish {report.finish_ms} ms)"
     )
+    keep_build(arguments.file, identifier)
     if report.restarted_build is not None:
         print(
             f"the agent updated itself: build {report.restarted_build} answered after "
@@ -380,17 +387,15 @@ async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
-    elf = None if arguments.elf is None else symbols.Elf.read(arguments.elf)
-    await _require_probe(connection)
-    report = await Probe(connection).crash_report()
+    given = None if arguments.elf is None else running_code.ElfCode(arguments.elf)
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    report = await probe.crash_report()
     if report is None:
         print("the game has not crashed")
         return
-    found = None
-    if elf is not None:
-        path = elf.path
-        found = crash.symbolicate(report, elf, lambda addresses: symbols.locate(path, addresses))
-    print(crash.describe(report, found))
+    code = given or await running_code.of(probe, hello.title_id)
+    print(crash.describe(report, None if code is None else crash.symbolicate(report, code)))
 
 
 class ScenariosFailedError(Exception):
@@ -510,6 +515,22 @@ async def _wait_for(address: str, role: Role, started: float, title_id: int | No
         )
     elapsed = time.monotonic() - started
     print(f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s")
+
+
+async def _reload(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    reloader = await Reloader.attach(
+        Probe(connection), hello.title_id, build=arguments.elf, known=arguments.running
+    )
+    if not arguments.watch:
+        print(reload.describe(await reloader.load(arguments.elf, reset=arguments.reset)))
+        return
+    print(f"watching {arguments.elf}; every build of it goes into the running game", flush=True)
+    async for elf in reload.builds_of(arguments.elf):
+        try:
+            print(reload.describe(await reloader.load(elf, reset=arguments.reset)), flush=True)
+        except (RelinkError, ReloadError, ImageError) as error:
+            print(f"rc3ds: {error}", file=sys.stderr, flush=True)
 
 
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -812,6 +833,34 @@ def _parser() -> argparse.ArgumentParser:
     watched.add_argument("names", nargs="*", metavar="NAME", help="show only these values")
     watched.set_defaults(run=_state)
 
+    reloading = commands.add_parser(
+        "reload",
+        help="put a new build into the running game, which keeps its state",
+        description=(
+            "Compares the ELF with the build that runs and puts each function and constant "
+            "that changed into the game, between two frames. Variables keep their values. A "
+            "game that has crashed goes on from the start of its last frame, with the new code. "
+            "The game must include probe.mk, which compiles it so that this works."
+        ),
+    )
+    reloading.add_argument("elf", type=Path, metavar="GAME.elf", help="the new build")
+    reloading.add_argument(
+        "--watch", action="store_true", help="stay, and reload each time the ELF is built again"
+    )
+    reloading.add_argument(
+        "--reset",
+        action="append",
+        default=[],
+        metavar="VARIABLE",
+        help="give this variable its initial value again; may be repeated",
+    )
+    reloading.add_argument(
+        "--running",
+        type=Path,
+        metavar="OLD.elf",
+        help="the build that runs, when rc3ds did not install it",
+    )
+    reloading.set_defaults(run=_reload)
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
@@ -912,6 +961,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         scenario.ScenarioError,
         ScenariosFailedError,
         pairing.PairingError,
+        ImageError,
+        RelinkError,
+        ReloadError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

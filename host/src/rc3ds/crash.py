@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import struct
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from rc3ds.protocol.messages import CrashKind, CrashReportResponse
-from rc3ds.symbols import Elf, Place, describe_places
+from rc3ds.running_code import Code
+from rc3ds.symbols import Place, describe_places
 
 _WORD = 4
 _WORDS_PER_LINE = 4
@@ -24,12 +25,9 @@ _HAS_FAULT_ADDRESS = (CrashKind.PREFETCH_ABORT, CrashKind.DATA_ABORT)
 _CPU_EXCEPTIONS = (*_HAS_FAULT_ADDRESS, CrashKind.UNDEFINED_INSTRUCTION, CrashKind.VFP)
 
 
-Locate = Callable[[Iterable[int]], Mapping[int, tuple[Place, ...]]]
-
-
 @dataclass(frozen=True, slots=True)
 class Symbols:
-    """Where the crash happened in the source, for a report and the game's ELF."""
+    """Where the crash happened in the source, for a report and the game's code."""
 
     places: Mapping[int, tuple[Place, ...]]
     """By address as the report shows it: pc, lr, and each return address in calls."""
@@ -37,23 +35,23 @@ class Symbols:
     """Where on the stack a return address was found, and the address, innermost first."""
 
 
-def symbolicate(report: CrashReportResponse, elf: Elf, locate: Locate) -> Symbols:
+def symbolicate(report: CrashReportResponse, code: Code) -> Symbols:
     """Locates pc, lr when a call returns there, and the stack words that do the same.
 
     A return address is looked up one byte back, inside the call, so the line
     is the call's and not the one after it.
     """
     lookups = {report.pc: report.pc}
-    if report.kind in _CPU_EXCEPTIONS and elf.follows_call(report.lr):
+    if report.kind in _CPU_EXCEPTIONS and code.follows_call(report.lr):
         lookups[report.lr] = _inside_the_call(report.lr)
     calls = tuple(
         (report.sp + index * _WORD, word)
         for index, word in enumerate(stack_words(report))
-        if elf.follows_call(word)
+        if code.follows_call(word)
     )
     for _, word in calls:
         lookups[word] = _inside_the_call(word)
-    located = locate(lookups.values())
+    located = code.places(lookups.values())
     return Symbols({shown: located[looked] for shown, looked in lookups.items()}, calls)
 
 
