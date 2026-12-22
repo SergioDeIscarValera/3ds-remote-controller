@@ -609,10 +609,13 @@ async def _reload(connection: Connection, arguments: argparse.Namespace) -> None
 
 
 async def _run_build(connection: Connection, arguments: argparse.Namespace) -> None:
-    done = await deploy.run_build(
-        connection, arguments.elf, known=arguments.running, paused=arguments.paused
-    )
+    elf, known, paused = arguments.elf, arguments.running, arguments.paused
+    if not arguments.record:
+        print(deploy.describe(await deploy.run_build(connection, elf, known=known, paused=paused)))
+        return
+    done, started = await deploy.run_and_record(connection, elf, known=known, paused=paused)
     print(deploy.describe(done))
+    print(recording.describe_start(started))
 
 
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -992,6 +995,11 @@ def _parser() -> argparse.ArgumentParser:
     running.add_argument("elf", type=Path, metavar="GAME.elf", help="the build to run")
     running.add_argument(
         "--paused", action="store_true", help="hold the first frame, for rc3ds step"
+    )
+    running.add_argument(
+        "--record",
+        action="store_true",
+        help="record it from its first frame, for rc3ds rewind, as rc3ds record does later",
     )
     running.add_argument(
         "--running",

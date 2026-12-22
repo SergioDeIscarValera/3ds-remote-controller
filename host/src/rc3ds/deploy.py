@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from rc3ds import cia, discovery, session
+from rc3ds import cia, discovery, recording, session
 from rc3ds.agent import Agent
 from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, RemoteError
@@ -30,6 +30,7 @@ CANNOT_START_OVER = (ReloadError, RelinkError, DwarfError, ImageError, RemoteErr
 class Launched:
     title_id: int
     size: int
+    port: int
     seconds: float
     """Until the new game answered."""
     reason: str
@@ -64,6 +65,36 @@ async def run_build(
     return await _launch(connection, package, title_id, paused, reason, client_name)
 
 
+async def run_and_record(
+    connection: Connection,
+    elf: Path,
+    *,
+    known: Path | None = None,
+    paused: bool = False,
+    client_name: str = "rc3ds",
+) -> tuple[StartedOver | Launched, recording.Started]:
+    """Runs a build from its beginning and records it from its first frame on."""
+    done = await run_build(connection, elf, known=known, paused=True, client_name=client_name)
+    if isinstance(done, StartedOver):
+        return done, await _record(connection, elf, paused, client_name)
+    address = connection.peer_address
+    async with await session.connect(address, done.port, client_name) as running:
+        return done, await _record(running, elf, paused, client_name)
+
+
+async def _record(
+    connection: Connection, elf: Path, paused: bool, client_name: str
+) -> recording.Started:
+    probe = Probe(connection, client_name=client_name)
+    hello = connection.greeting or await probe.hello()
+    try:
+        await probe.wait_for_main_loop()
+        return await recording.start(probe, hello.title_id, known=elf)
+    finally:
+        if not paused:
+            await probe.resume()
+
+
 async def _launch(
     connection: Connection,
     package: Path,
@@ -84,8 +115,8 @@ async def _launch(
         installed = await agent.install(package.read_bytes(), title_id=title_id)
         keep_build(package, title_id)
         await agent.launch(title_id, paused=paused)
-    await _wait_for(address, Role.PROBE, title_id)
-    return Launched(title_id, installed.size, time.monotonic() - started, reason)
+    port = await _wait_for(address, Role.PROBE, title_id)
+    return Launched(title_id, installed.size, port, time.monotonic() - started, reason)
 
 
 async def _wait_for(address: str, role: Role, title_id: int | None = None) -> int:

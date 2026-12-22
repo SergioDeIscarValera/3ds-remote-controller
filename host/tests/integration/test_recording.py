@@ -246,6 +246,17 @@ def test_a_count_is_at_least_one(count: str, capsys: pytest.CaptureFixture[str])
     assert "is not a number of at least 1" in capsys.readouterr().err
 
 
+def test_a_build_runs_recorded_from_its_first_frame(run: Run) -> None:
+    code, out, error = run("run", str(ELF), "--record", "--running", str(ELF))
+
+    assert (code, error) == (0, "")
+    started, recorded = out.splitlines()
+    assert started.startswith("the game starts over: the same build")
+    assert recorded.startswith("recording from frame 0, in ")
+    assert run("pause")[0] == 0
+    assert run("rewind", "--to", "0")[1].startswith("held at frame 0, ")
+
+
 async def test_agents_record_rewind_and_replay(probe_port: int) -> None:
     host = {"host": f"127.0.0.1:{probe_port}"}
     await call("reload_game", {"elf": str(ELF), **host})
@@ -270,3 +281,13 @@ async def test_agents_record_rewind_and_replay(probe_port: int) -> None:
     assert text(stopped) == "stopped recording"
     assert refused.is_error
     assert "not being recorded" in text(refused)
+
+
+async def test_agents_run_a_build_recorded(probe_port: int) -> None:
+    host = {"host": f"127.0.0.1:{probe_port}"}
+    await call("reload_game", {"elf": str(ELF), **host})
+
+    ran = await call("run_game", {"elf": str(ELF), "record": True, "paused": True, **host})
+
+    assert "recording from frame 0, in " in text(ran)
+    assert text(await call("rewind_game", dict(host))).startswith("held at frame 0, 0 back")

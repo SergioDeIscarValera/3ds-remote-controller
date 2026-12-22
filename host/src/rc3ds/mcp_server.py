@@ -890,7 +890,14 @@ async def reload_game(
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
-async def run_game(elf: NewBuild, paused: Paused = False, host: Host = None) -> str:
+async def run_game(
+    elf: NewBuild,
+    paused: Paused = False,
+    record: Annotated[
+        bool, Field(description="record it from its first frame, as record_game does later")
+    ] = False,
+    host: Host = None,
+) -> str:
     """Run a build of a game from its beginning, the fastest way there is.
 
     If the game runs already, or has crashed, it starts over in its process with the new
@@ -898,13 +905,18 @@ async def run_game(elf: NewBuild, paused: Paused = False, host: Host = None) -> 
     launched, which takes seconds. The result tells which it was.
     """
     async with _connection(host) as (_, connection):
+        path = Path(elf).expanduser()
         try:
-            done = await deploy.run_build(
-                connection, Path(elf).expanduser(), paused=paused, client_name=CLIENT_NAME
+            if not record:
+                return deploy.describe(
+                    await deploy.run_build(connection, path, paused=paused, client_name=CLIENT_NAME)
+                )
+            done, started = await deploy.run_and_record(
+                connection, path, paused=paused, client_name=CLIENT_NAME
             )
         except (*CANNOT_START_OVER, TargetError, cia.CiaError) as error:
             raise ToolError(str(error)) from error
-    return deploy.describe(done)
+    return f"{deploy.describe(done)}\n{recording.describe_start(started)}"
 
 
 @server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
