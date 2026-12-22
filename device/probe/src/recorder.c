@@ -178,6 +178,12 @@ bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory, rc3d
     return moment != NULL;
 }
 
+void rc3ds_recorder_rest(rc3ds_recorder *recorder, uint32_t frames)
+{
+    if (frames > recorder->interval)
+        recorder->next_moment = recorder->frame + frames;
+}
+
 static const rc3ds_moment *find(const rc3ds_recorder *recorder, uint32_t frame)
 {
     const rc3ds_moment *moment = rc3ds_history_find(&recorder->history, frame);

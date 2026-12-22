@@ -97,6 +97,10 @@ rc3ds_recorder_order rc3ds_recorder_frame(rc3ds_recorder *recorder, uint32_t fra
 bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory, rc3ds_memory_map except,
                          const void *machine, uint32_t machine_size);
 
+/* Puts the next moment off until at least so many frames after the last, for a game that
+   keeping one holds up. */
+void rc3ds_recorder_rest(rc3ds_recorder *recorder, uint32_t frames);
+
 /* Where a replay starts, or NULL when what it needs is not recorded. */
 const rc3ds_moment *rc3ds_recorder_aim(rc3ds_recorder *recorder, const rc3ds_replay *wanted);
 

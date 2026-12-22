@@ -44,6 +44,9 @@
 #define JOB_TIMEOUT_NS 2000000000LL
 #define GO_POLL_NS 500000LL
 #define GO_POLLS 4000
+#define TICKS_PER_FRAME (SYSCLOCK_ARM11 / 60)
+#define GAMES_SHARE 50u
+#define LONGEST_REST 600u
 #define DEFAULT_MAIN_PRIORITY 0x30
 #define HIGHEST_APPLICATION_PRIORITY 0x18
 
@@ -218,8 +221,19 @@ static void let_memory_go_on(void)
     LightLock_Unlock(&recording.guard);
 }
 
+/* Keeping a moment stops the game for as long as it takes to read all its memory. Many
+   frames then go by before the next, so that the game keeps nearly all of its time. */
+static void rest_after(u64 ticks)
+{
+    u64 frames = ticks * GAMES_SHARE / TICKS_PER_FRAME;
+    rc3ds_recorder_rest(recording.recorder,
+                        frames < LONGEST_REST ? (uint32_t)frames : LONGEST_REST);
+    ctr_metrics_held();
+}
+
 static bool keep(void)
 {
+    u64 began = ctr_clock_now();
     machine now = {.keys = ctr_input()->keys};
     ctr_frame_start_get_registers(now.registers);
     hold_memory_still();
@@ -229,6 +243,7 @@ static bool keep(void)
         rc3ds_recorder_keep(recording.recorder, (rc3ds_memory_map){memory.ranges, memory.count},
                             exceptions(), &now, sizeof now);
     let_memory_go_on();
+    rest_after(ctr_clock_now() - began);
     return kept;
 }
 

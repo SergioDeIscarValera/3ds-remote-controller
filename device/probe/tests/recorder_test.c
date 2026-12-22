@@ -261,6 +261,21 @@ static void tells_the_last_frame_that_changed_what_is_watched(void)
     CHECK(aim_and_watch(0, watched) == NULL);
 }
 
+static void moments_come_later_when_they_cost_the_game_too_much(void)
+{
+    record();
+    run(1);
+    rc3ds_recorder_rest(&recorder, 1);
+    run(INTERVAL);
+    CHECK(rc3ds_recorder_status_now(&recorder).moments == 2);
+
+    rc3ds_recorder_rest(&recorder, INTERVAL * 3);
+    run(INTERVAL * 3 - 1);
+    CHECK(rc3ds_recorder_status_now(&recorder).moments == 2);
+    run(1);
+    CHECK(rc3ds_recorder_status_now(&recorder).moments == 3);
+}
+
 static void tells_where_a_replay_strays(void)
 {
     record();
@@ -338,6 +353,7 @@ int main(void)
     RUN(taking_over_drops_what_lay_ahead);
     RUN(a_loop_runs_its_frames_again_and_again);
     RUN(tells_the_last_frame_that_changed_what_is_watched);
+    RUN(moments_come_later_when_they_cost_the_game_too_much);
     RUN(tells_where_a_replay_strays);
     RUN(a_wait_that_asks_the_time_does_not_fill_the_journal);
     RUN(a_long_recording_loses_its_oldest_frames);
