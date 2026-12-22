@@ -4,8 +4,13 @@
 
    The DSP has a queue of its own, so each channel drops it and gets again the buffers
    that were waiting then. This file's variables go back with the game too, and so tell
-   which they were. A buffer that was half played starts from its beginning. */
+   which they were. A buffer that was half played starts from its beginning.
+
+   A game may queue its sound from a thread of its own, so what it queued changes only while
+   no moment is kept. */
 #include "sound_ctr.h"
+
+#include "recording_ctr.h"
 
 #include <3ds.h>
 
@@ -52,16 +57,23 @@ Result __wrap_ndspInit(void)
     return started;
 }
 
+static void forget_all(int id)
+{
+    ctr_recording_hold_still();
+    queues[id].count = 0;
+    ctr_recording_let_go_on();
+}
+
 void __wrap_ndspChnReset(int id)
 {
     __real_ndspChnReset(id);
-    queues[id].count = 0;
+    forget_all(id);
 }
 
 void __wrap_ndspChnWaveBufClear(int id)
 {
     __real_ndspChnWaveBufClear(id);
-    queues[id].count = 0;
+    forget_all(id);
 }
 
 /* A buffer that already waits is not added again, by libctru or here. */
@@ -72,15 +84,21 @@ void __wrap_ndspChnWaveBufAdd(int id, ndspWaveBuf *buffer)
     __real_ndspChnWaveBufAdd(id, buffer);
     if (waited || !waits(buffer))
         return;
+    ctr_recording_hold_still();
     forget_the_ended(queue);
     if (queue->count < QUEUED_MOST)
         queue->buffers[queue->count++] = buffer;
+    ctr_recording_let_go_on();
 }
 
 void ctr_sound_frame(void)
 {
-    for (int id = 0; plays && id < CHANNELS; id++)
+    if (!plays)
+        return;
+    ctr_recording_hold_still();
+    for (int id = 0; id < CHANNELS; id++)
         forget_the_ended(&queues[id]);
+    ctr_recording_let_go_on();
 }
 
 void ctr_sound_go_back(void)
