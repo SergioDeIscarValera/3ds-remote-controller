@@ -111,6 +111,14 @@ run = 1
 pause = 2
 step = 3
 
+# One range of a memory_patch: size bytes at source replace those at target.
+[records.memory_copy]
+fields = [
+    { name = "target", type = "u32" },
+    { name = "source", type = "u32" },
+    { name = "size", type = "u32" },
+]
+
 [operations.error]
 type = 0
 response = [
@@ -490,3 +498,80 @@ response = [
     { name = "frame", type = "u32" },
     { name = "to_run", type = "u32" },
 ]
+
+# The running image, for a host that changes it while it runs. run is drawn when
+# the game starts, so a host can tell one run from the next. Code reaches 32 MiB
+# with a branch and memory_reserve's memory lies further, so the islands, a few
+# KiB beside the game's code, hold the jumps between them. reserved is what
+# memory_reserve has given out. loop is where the game's main loop goes on after
+# aptMainLoop and stack what it had on the stack there, all 0 before its first frame.
+[operations.live_info]
+type = 139
+request = []
+response = [
+    { name = "run", type = "u64" },
+    { name = "islands", type = "u32" },
+    { name = "islands_size", type = "u32" },
+    { name = "reserved", type = "u32" },
+    { name = "loop", type = "u32" },
+    { name = "stack", type = "u32" },
+    { name = "stack_size", type = "u32" },
+]
+
+# Bytes of the game's memory as they are now, at most 65536 of them.
+[operations.memory_read]
+type = 140
+request = [
+    { name = "address", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "data", type = "rest" },
+]
+
+# Writes memory the game itself may write, at once.
+[operations.memory_write]
+type = 141
+request = [
+    { name = "address", type = "u32" },
+    { name = "data", type = "rest" },
+]
+response = []
+
+# The CRC-32 of a range, as zlib computes it.
+[operations.memory_digest]
+type = 142
+request = [
+    { name = "address", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "crc32", type = "u32" },
+]
+
+# Takes size bytes from the game's heap, for code or data, until the game ends.
+[operations.memory_reserve]
+type = 143
+request = [
+    { name = "size", type = "u32" },
+]
+response = [
+    { name = "address", type = "u32" },
+]
+
+# Copies every range between two frames, so the game never runs half a patch.
+# The ranges may lie in its code and constants, which it cannot write itself.
+# A game that has crashed is patched where it stands.
+[operations.memory_patch]
+type = 144
+request = [
+    { name = "copies", type = "rest", record = "memory_copy" },
+]
+response = []
+
+# Makes a crashed game go on from the start of the frame that crashed: its main
+# loop starts another frame, with its memory as the crash left it.
+[operations.crash_resume]
+type = 145
+request = []
+response = []

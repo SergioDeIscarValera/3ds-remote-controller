@@ -132,6 +132,19 @@ class StateValue(Record):
 
 
 @dataclass(frozen=True, slots=True)
+class MemoryCopy(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("target", FieldType.U32),
+        Field("source", FieldType.U32),
+        Field("size", FieldType.U32),
+    )
+
+    target: int
+    source: int
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
 class ErrorResponse(Message):
     TYPE: ClassVar[int] = 0
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -815,3 +828,131 @@ class FrameControlResponse(Message):
     held: int
     frame: int
     to_run: int
+
+
+@dataclass(frozen=True, slots=True)
+class LiveInfoRequest(Message):
+    TYPE: ClassVar[int] = 139
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LiveInfoResponse(Message):
+    TYPE: ClassVar[int] = 139
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("run", FieldType.U64),
+        Field("islands", FieldType.U32),
+        Field("islands_size", FieldType.U32),
+        Field("reserved", FieldType.U32),
+        Field("loop", FieldType.U32),
+        Field("stack", FieldType.U32),
+        Field("stack_size", FieldType.U32),
+    )
+
+    run: int
+    islands: int
+    islands_size: int
+    reserved: int
+    loop: int
+    stack: int
+    stack_size: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReadRequest(Message):
+    TYPE: ClassVar[int] = 140
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("length", FieldType.U32),
+    )
+
+    address: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReadResponse(Message):
+    TYPE: ClassVar[int] = 140
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("data", FieldType.REST),)
+
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryWriteRequest(Message):
+    TYPE: ClassVar[int] = 141
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("data", FieldType.REST),
+    )
+
+    address: int
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryWriteResponse(Message):
+    TYPE: ClassVar[int] = 141
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryDigestRequest(Message):
+    TYPE: ClassVar[int] = 142
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("length", FieldType.U32),
+    )
+
+    address: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryDigestResponse(Message):
+    TYPE: ClassVar[int] = 142
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("crc32", FieldType.U32),)
+
+    crc32: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReserveRequest(Message):
+    TYPE: ClassVar[int] = 143
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("size", FieldType.U32),)
+
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReserveResponse(Message):
+    TYPE: ClassVar[int] = 143
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("address", FieldType.U32),)
+
+    address: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryPatchRequest(Message):
+    TYPE: ClassVar[int] = 144
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("copies", FieldType.REST, record=MemoryCopy),)
+
+    copies: tuple[MemoryCopy, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryPatchResponse(Message):
+    TYPE: ClassVar[int] = 144
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CrashResumeRequest(Message):
+    TYPE: ClassVar[int] = 145
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CrashResumeResponse(Message):
+    TYPE: ClassVar[int] = 145
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
