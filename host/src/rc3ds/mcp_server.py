@@ -24,6 +24,8 @@ from rc3ds import (
     discovery,
     metrics,
     pairing,
+    profile_report,
+    profiler,
     recording,
     reload,
     runner,
@@ -48,6 +50,7 @@ from rc3ds.probe import (
     InputStalledError,
     Probe,
 )
+from rc3ds.profiler import ProfileError
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
@@ -89,7 +92,8 @@ record_game keeps what the game goes through, so that a bug need not be made to
 happen again: rewind_game takes the game back, also out of a crash, to a frame or
 to the one that last changed a variable, and replay_game or step_frames run the
 same frames again with the same input. A reload_game in between shows whether a
-fix holds."""
+fix holds. profile_game times the functions of the frames to come, or of a recorded
+one: at="slowest" shows what made the worst frame slow."""
 
 Host = Annotated[
     str | None,
@@ -366,7 +370,7 @@ async def _game(host: str | None) -> AsyncIterator[tuple[Probe, HelloResponse]]:
     async with _probe(host) as (_, probe, hello):
         try:
             yield probe, hello
-        except (*CANNOT_START_OVER, VariableError, RecordingError) as error:
+        except (*CANNOT_START_OVER, VariableError, RecordingError, ProfileError) as error:
             raise ToolError(str(error)) from error
 
 
@@ -1066,6 +1070,50 @@ async def replay_game(
         if loop is None:
             return recording.describe_replay(await recording.replay(probe))
         return recording.describe_loop(await recording.loop(probe, loop))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def profile_game(
+    frames: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            le=MOST_FRAMES_A_STEP,
+            description=f"how many frames; {profiler.DEFAULT_FRAMES} to come when omitted, or "
+            f"{profiler.DEFAULT_RECORDED_FRAMES} of those recorded",
+        ),
+    ] = None,
+    at: Annotated[
+        int | Literal["slowest"] | None,
+        Field(
+            description="profile recorded frames from this one on instead, or from the one that "
+            "kept the CPU busy for longest; needs record_game"
+        ),
+    ] = None,
+    rows: Annotated[
+        int, Field(ge=1, description="functions to list")
+    ] = profile_report.DEFAULT_ROWS,
+    trace: Annotated[
+        str | None,
+        Field(description="file on this machine for every call, which ui.perfetto.dev shows"),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Show which functions of the running game take its time, and who called them.
+
+    Needs no other build: it hooks the functions of the game that runs, has it run the frames,
+    and takes the hooks out. The game then goes on from where it was. The times leave out what
+    the hooks cost, and waits are apart from work.
+    """
+    async with _game(host) as (probe, hello):
+        first = await profiler.slowest_frame(probe) if at == "slowest" else at
+        done = await profiler.profile(probe, hello.title_id, frames=frames, at=first)
+    text = profile_report.describe(done, rows)
+    if trace is None:
+        return text
+    file = Path(trace).expanduser()
+    profile_report.save_trace(done, file)
+    return f"{text}\n\nsaved {file}"
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
