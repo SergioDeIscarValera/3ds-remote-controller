@@ -566,37 +566,50 @@ The install varies more with the Wi-Fi than with sealing, which adds about 45 ms
 
 ## Changing a running game
 
-On 2026-12-22, in Azahar on the development host, which runs the same ARM code as the console but neither its speed nor its caches. **Nothing here was measured on a console.** The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. 15 rounds of `rc3ds.bench`'s `measure_changes`, medians:
+On 2026-12-22, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads; the same runs gave the first three rows:
 
-| Measure | Median | Slowest |
+| Measure | Median | Fastest | Slowest |
+|---|---|---|---|
+| Return to the agent | 2,964 ms | 2,895 ms | 3,015 ms |
+| Install, 295,872 bytes | 5,943 ms | 5,617 ms | 6,478 ms |
+| Launch | 2,898 ms | 2,845 ms | 2,929 ms |
+| Put an edited build into the running game | 187 ms | 152 ms | 280 ms |
+| Run the game from its beginning in the same process | 213 ms | 199 ms | 219 ms |
+| Start recording | 306 ms | 304 ms | 331 ms |
+| Go 60 frames back | 195 ms | 97 ms | 196 ms |
+
+So a change reaches the game in 0.19 s instead of 11.8 s, 63 times sooner, and the game keeps its state.
+
+In the emulator the medians were 235, 274, 394 and 192 ms for the last four, over 15 rounds: about half of a reload is the host at work, comparing and linking in Python, and the rest waits for the network.
+
+| Check | Where | Result |
 |---|---|---|
-| Put the edited build into the running game, and the first one back | 235 ms | 311 ms |
-| Run the game from its beginning in the same process | 274 ms | 304 ms |
-| Start recording | 394 ms | 423 ms |
-| Go 60 frames back | 192 ms | 194 ms |
+| Six recorded frames, near and far, reached by going back | Azahar | the game's memory and both screens the same as when they were recorded, byte for byte |
+| Three recorded frames, reached by going back | console | the game's world and both screens the same as when they were recorded, byte for byte |
+| Replay from the oldest frame to the last | Azahar | ends with the same memory and the same screens |
+| `abort()` at frame 60, then 10 frames back, 9 ahead, and on | Azahar | alive again, then the same crash in the same frame |
+| A crash, then 20 frames back, and on | console | alive again, then the same crash in the same frame |
+| A crash, 20 frames back, then a reload with the fix, and on | console | the game goes past the frame that crashed |
+| A crash, then a reload with the fix | console | the game goes on from the frame that crashed |
+| A recorded game | console | no late frame in the 3 s watched |
+| Loop over the frames that lead to that crash, then a reload with the fix | Azahar | the loop crashes and starts again each time; with the fix the game goes past frame 60 and plays on |
+| `rc3ds rewind --to-change the_world.bounces` | Azahar | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
+| A game that streams sound through ndsp, taken back and looped | Azahar | the buffers go on in turn |
+| A screenshot of the running game | console | the game's heap holds as much after it as before |
 
-About half of a reload is the host at work, comparing and linking in Python; the rest is 34 waits for the network.
+### Writing the game's code
 
-| Check | Result |
-|---|---|
-| Six recorded frames, near and far, reached by going back | the game's memory and both screens the same as when they were recorded, byte for byte |
-| Replay from the oldest frame to the last | ends with the same memory and the same screens |
-| `abort()` at frame 60, then 10 frames back, 9 ahead, and on | alive again, then the same crash in the same frame |
-| Loop over the frames that lead to that crash, then a reload with the fix | the loop crashes and starts again each time; with the fix the game goes past frame 60 and plays on |
-| `rc3ds rewind --to-change the_world.bounces` | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
-| A game that streams sound through ndsp, taken back and looped | the buffers go on in turn |
-
-What the emulator cannot show: it has no `svcControlProcessMemory`, no Luma3DS and no caches, so writing the game's code there proves nothing about the console.
-
-The one try on a console, the same evening, on the Old 3DS XL with Luma3DS 13.4:
+The first way was to make a page of the game's code writable with `svcControlProcessMemory`, write to it, and take the permission back. It works in the emulator, which does not implement that call, and hung the console:
 
 | Step | Result |
 |---|---|
-| Make a page of the game's heap and one of its variables executable, with `svcControlProcessMemory` | done |
+| Make a page of the game's heap and one of its variables executable | done |
 | Change them, then write back the data cache and empty the instruction cache, with Luma3DS's `svc 0x92` and `0x94` | done, the game running on |
 | Make the first page of the game's code writable, write 4 bytes to it as they were, and take the permission back | no answer. The port closed 30 s later, as after a crash, and the agent never came back |
 
-So the probe no longer changes the permission of the game's code. It writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game. That has not run on a console yet.
+Later the same evening an older build with that code, put into the game by a reload, was caught by Luma3DS's exception screen: a prefetch abort, `Permission - Page`, with `pc` in the function of the probe that was writing. The call had taken the permission to execute from the page that the probe itself was running in.
+
+Two things follow. The probe writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game; the code's permissions never change. And a reload never replaces the probe's own code, whatever the new build brings.
 
 ## Azahar
 

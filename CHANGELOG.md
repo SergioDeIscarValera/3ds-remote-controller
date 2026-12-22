@@ -2,7 +2,7 @@
 
 ## 0.4.0, not released
 
-A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash.
+A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.19 s, where stopping, installing and launching it takes 11.8 s; starting over takes 0.21 s; going 60 frames back, 0.20 s. The figures are in [research](docs/research.md#changing-a-running-game).
 
 ### Probe
 

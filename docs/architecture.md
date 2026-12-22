@@ -248,7 +248,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 
 ### Status
 
-All of it runs in the simulator's tests and, on the real ARM code, in [Azahar](research.md#changing-a-running-game). It still has to pass on a console, which is what makes a feature [done](#validation).
+All of it runs in the simulator's tests, in Azahar, and [on a console](research.md#changing-a-running-game), where the `hardware` tests change, crash, record and take back the example game.
 
 ## Release
 
@@ -383,7 +383,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Return from game to agent | 3.1 s | no regression |
 | Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
-| A changed build into the running game | 235 ms in Azahar; not measured on a console yet | under 500 ms |
+| A changed build into the running game | 187 ms, against 11.8 s to return, install and launch | under 500 ms |
 | Recording a game | not measured on a console yet | under 2% of its time |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
@@ -407,7 +407,7 @@ Each phase is a series of small pull requests into `develop`.
 | 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
 | 8 Optimization | Done 2026-12-08: the bench, a faster agent loop and file reads, 384 KiB less of the game's heap, faster input waits, clearer errors and tighter skills, v0.2.0 | yes |
 | 9 Branding | Done 2026-12-11: the agent's icon, banner and banner sound, its top screen and bottom log, screenshots of the agent, the last replies before a title exits, v0.3.0 | yes |
-| 10 Changing a running game | In progress: reload, starting over, any variable by name, recording and going back, v0.4.0. Proven in Azahar; the console's turn is next | yes |
+| 10 Changing a running game | In progress: reload, starting over, any variable by name, recording and going back, v0.4.0. Proven in Azahar and on the console | yes |
 | Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes
