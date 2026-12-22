@@ -106,6 +106,18 @@ static void handle_metrics_read(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_METRICS_READ_RESPONSE_LAYOUT, &response);
 }
 
+static void handle_slowest_frame(void *context, const rc3ds_request *request)
+{
+    const rc3ds_probe *probe = context;
+    rc3ds_slowest_frame_request wanted;
+
+    if (!rc3ds_request_decode(request, &RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT, &wanted))
+        return;
+    rc3ds_slowest_frame_response slowest =
+        rc3ds_metrics_slowest(probe->config.metrics, wanted.first, wanted.last);
+    rc3ds_request_reply(request, &RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT, &slowest);
+}
+
 static void handle_memory_status(void *context, const rc3ds_request *request)
 {
     const rc3ds_probe *probe = context;
@@ -224,8 +236,13 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[8] = (rc3ds_route){RC3DS_TYPE_MEMORY_STATUS, handle_memory_status, probe};
     probe->routes[9] = (rc3ds_route){RC3DS_TYPE_STATE_READ, handle_state_read, probe};
     probe->routes[10] = (rc3ds_route){RC3DS_TYPE_FRAME_CONTROL, handle_frame_control, probe};
-    rc3ds_live_routes(&probe->live, &probe->routes[11]);
-    rc3ds_recording_routes(&probe->recording, &probe->routes[11 + RC3DS_LIVE_ROUTE_COUNT]);
+    probe->routes[11] = (rc3ds_route){RC3DS_TYPE_SLOWEST_FRAME, handle_slowest_frame, probe};
+    rc3ds_route *next = &probe->routes[12];
+    rc3ds_live_routes(&probe->live, next);
+    next += RC3DS_LIVE_ROUTE_COUNT;
+    rc3ds_recording_routes(&probe->recording, next);
+    next += RC3DS_RECORDING_ROUTE_COUNT;
+    rc3ds_profile_routes(&probe->config.profile, next);
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
