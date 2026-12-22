@@ -41,6 +41,8 @@ static struct {
     uint8_t islands[ISLANDS_CAPACITY];
     rc3ds_crash *crash;
     uint32_t starts;
+    bool started_over;
+    bool paused;
 } memory;
 
 static uint32_t word_at(const uint8_t *bytes)
@@ -140,9 +142,19 @@ static rc3ds_live_result restart(void *context, const rc3ds_live_restart *wanted
     rc3ds_live_result result = patch(context, wanted->copies);
     if (result == RC3DS_LIVE_DONE) {
         rc3ds_crash_forget(memory.crash);
-        memory.starts++;
+        memory.started_over = true;
+        memory.paused = wanted->paused;
     }
     return result;
+}
+
+bool game_memory_started_over(bool *paused)
+{
+    bool started_over = memory.started_over;
+    *paused = memory.paused;
+    memory.started_over = false;
+    memory.starts += started_over ? 1 : 0;
+    return started_over;
 }
 
 static uint32_t starts(void *context)

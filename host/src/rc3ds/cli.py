@@ -435,7 +435,11 @@ async def _test(arguments: argparse.Namespace) -> None:
     scenarios = scenario.load_all(arguments.paths)
     console = await target.locate(arguments.host)
     tests = runner.Runner(
-        console.address, console.port, arguments.artifacts, update_goldens=arguments.update
+        console.address,
+        console.port,
+        arguments.artifacts,
+        update_goldens=arguments.update,
+        in_place=arguments.in_place,
     )
     started = time.monotonic()
     results = []
@@ -818,6 +822,12 @@ def _parser() -> argparse.ArgumentParser:
         "--update",
         action="store_true",
         help="record each screenshot step's golden image when it is missing or does not match",
+    )
+    test.add_argument(
+        "--in-place",
+        action="store_true",
+        help="where a scenario launches the game that runs already, have it start over in its "
+        "process, which takes a fraction of the time",
     )
     test.add_argument(
         "--artifacts",

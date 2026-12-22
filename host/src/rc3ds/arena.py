@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import struct
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from rc3ds.image import Image
 from rc3ds.protocol.messages import LiveInfoResponse, MemoryCopy
@@ -24,11 +24,13 @@ _CLEARED = re.compile(rb"\0{32,}")
 
 @dataclass(frozen=True, slots=True)
 class Arena:
-    """Memory of the game that reloads put their code in."""
+    """Memory of the game that reloads put their code in, one after another."""
 
     address: int = 0
     size: int = 0
     used: int = 0
+    live: int = 0
+    """Where the code of the last start is: none before it can run any more."""
 
     @property
     def next(self) -> int:
@@ -38,10 +40,14 @@ class Arena:
     def free(self) -> int:
         return self.size - self.used
 
-    def after(self, size: int) -> Arena:
+    def after(self, size: int, *, starts_over: bool) -> Arena:
         """The arena once size more bytes of it hold code."""
-        used = self.used + size + -size % _BLOB_ALIGNMENT
-        return Arena(self.address, self.size, min(used, self.size))
+        used = min(self.used + size + -size % _BLOB_ALIGNMENT, self.size)
+        return replace(self, used=used, live=self.used if starts_over else self.live)
+
+    def from_its_start(self, size: int) -> Arena | None:
+        """The arena to be written again from its start, if size bytes reach no live code."""
+        return Arena(self.address, self.size) if size <= self.live else None
 
 
 @dataclass(frozen=True, slots=True)
