@@ -40,12 +40,25 @@ static bool memory_is_mapped_again(void)
            luma >= LUMA_MAPS_MEMORY_SINCE;
 }
 
-static u32 physical_address(u32 address)
+static u32 translated(u32 address)
 {
     register u32 result __asm__("r0") = address;
     register u32 to_write __asm__("r1") = 0;
     __asm__ volatile("svc 0x90" : "+r"(result), "+r"(to_write)::"r2", "r3", "r12", "cc");
     return result;
+}
+
+/* The processor answers in a register that another thread's question may change before it is
+   read. */
+static u32 physical_address(u32 address)
+{
+    u32 before = translated(address);
+    for (;;) {
+        u32 again = translated(address);
+        if (again == before)
+            return again;
+        before = again;
+    }
 }
 
 /* Uncached memory takes no unaligned access, which memcpy may make. Whole words let a
