@@ -22,6 +22,12 @@ Without the ELF the report still has the addresses; ask for the ELF rather than 
 - A failed assert carries its message, file and line.
 - When `crash_report` says the game has not crashed but it stopped responding, take `take_screenshot()` and `game_metrics(seconds=2)`: a game that still renders frames is stuck in its logic, not crashed.
 
+`read_variables(names=[...])` still reads the crashed game's variables, such as the pointer or the index behind the fault.
+
+## Fix it while it waits
+
+Within the 30 s, change the code, build the ELF and call `reload_game(elf=...)`. The game goes on from the start of the frame that crashed, with the new code and the state it had, so the fix is tried in the very situation that broke. Too late, or a fix that cannot go in place: `run_game(elf=...)` starts the game over, also out of a crash.
+
 ## Reproduce it, then prove the fix
 
-Write the input that led to the crash as a scenario, launched paused so it replays on the same frames, and run it with `run_test`; the failure includes the crash report. Fix the code, rebuild, `install_title(..., launch=true, wait_for_game=true)`, and run the scenario again: it must pass before the crash is called fixed.
+Write the input that led to the crash as a scenario, launched paused so it replays on the same frames, and run it with `run_test`; the failure includes the crash report. Fix the code, rebuild, `run_game(elf=...)`, and run the scenario again: it must pass before the crash is called fixed.
