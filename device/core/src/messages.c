@@ -44,6 +44,12 @@ static const rc3ds_field MEMORY_COPY_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_MEMORY_COPY_LAYOUT = {0, 3, MEMORY_COPY_FIELDS};
 
+static const rc3ds_field ADDRESS_RANGE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_address_range, address)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_address_range, size)},
+};
+const rc3ds_layout RC3DS_ADDRESS_RANGE_LAYOUT = {0, 2, ADDRESS_RANGE_FIELDS};
+
 static const rc3ds_field ERROR_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U16, offsetof(rc3ds_error_response, code)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_error_response, platform_result)},
@@ -459,12 +465,58 @@ const rc3ds_layout RC3DS_GAME_RESTART_REQUEST_LAYOUT = {RC3DS_TYPE_GAME_RESTART,
 
 const rc3ds_layout RC3DS_GAME_RESTART_RESPONSE_LAYOUT = {RC3DS_TYPE_GAME_RESTART, 0, NULL};
 
+static const rc3ds_field RECORDING_START_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_start_request, except_ranges)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_start_request, except_count)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_start_request, interval)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_start_request, room)},
+};
+const rc3ds_layout RC3DS_RECORDING_START_REQUEST_LAYOUT = {RC3DS_TYPE_RECORDING_START, 4, RECORDING_START_REQUEST_FIELDS};
+
+static const rc3ds_field RECORDING_START_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_start_response, room)},
+};
+const rc3ds_layout RC3DS_RECORDING_START_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_START, 1, RECORDING_START_RESPONSE_FIELDS};
+
+const rc3ds_layout RC3DS_RECORDING_STOP_REQUEST_LAYOUT = {RC3DS_TYPE_RECORDING_STOP, 0, NULL};
+
+const rc3ds_layout RC3DS_RECORDING_STOP_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_STOP, 0, NULL};
+
+const rc3ds_layout RC3DS_RECORDING_STATUS_REQUEST_LAYOUT = {RC3DS_TYPE_RECORDING_STATUS, 0, NULL};
+
+static const rc3ds_field RECORDING_STATUS_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_recording_status_response, mode)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, first)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, last)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, strayed)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, changed)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, loops)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, moments)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, used)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_status_response, room)},
+};
+const rc3ds_layout RC3DS_RECORDING_STATUS_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_STATUS, 9, RECORDING_STATUS_RESPONSE_FIELDS};
+
+static const rc3ds_field RECORDING_GO_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_go_request, frame)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_go_request, until)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_go_request, watch_address)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_go_request, watch_size)},
+};
+const rc3ds_layout RC3DS_RECORDING_GO_REQUEST_LAYOUT = {RC3DS_TYPE_RECORDING_GO, 4, RECORDING_GO_REQUEST_FIELDS};
+
+static const rc3ds_field RECORDING_GO_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_recording_go_response, moment)},
+};
+const rc3ds_layout RC3DS_RECORDING_GO_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_GO, 1, RECORDING_GO_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
     &RC3DS_FRAME_SAMPLE_LAYOUT,
     &RC3DS_STATE_VALUE_LAYOUT,
     &RC3DS_MEMORY_COPY_LAYOUT,
+    &RC3DS_ADDRESS_RANGE_LAYOUT,
     &RC3DS_ERROR_RESPONSE_LAYOUT,
     &RC3DS_HELLO_REQUEST_LAYOUT,
     &RC3DS_HELLO_RESPONSE_LAYOUT,
@@ -548,4 +600,12 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_CRASH_RESUME_RESPONSE_LAYOUT,
     &RC3DS_GAME_RESTART_REQUEST_LAYOUT,
     &RC3DS_GAME_RESTART_RESPONSE_LAYOUT,
+    &RC3DS_RECORDING_START_REQUEST_LAYOUT,
+    &RC3DS_RECORDING_START_RESPONSE_LAYOUT,
+    &RC3DS_RECORDING_STOP_REQUEST_LAYOUT,
+    &RC3DS_RECORDING_STOP_RESPONSE_LAYOUT,
+    &RC3DS_RECORDING_STATUS_REQUEST_LAYOUT,
+    &RC3DS_RECORDING_STATUS_RESPONSE_LAYOUT,
+    &RC3DS_RECORDING_GO_REQUEST_LAYOUT,
+    &RC3DS_RECORDING_GO_RESPONSE_LAYOUT,
 };

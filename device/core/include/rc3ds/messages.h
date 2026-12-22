@@ -50,6 +50,10 @@ enum {
     RC3DS_TYPE_MEMORY_PATCH = 144,
     RC3DS_TYPE_CRASH_RESUME = 145,
     RC3DS_TYPE_GAME_RESTART = 146,
+    RC3DS_TYPE_RECORDING_START = 147,
+    RC3DS_TYPE_RECORDING_STOP = 148,
+    RC3DS_TYPE_RECORDING_STATUS = 149,
+    RC3DS_TYPE_RECORDING_GO = 150,
 };
 
 enum {
@@ -112,6 +116,12 @@ enum {
     RC3DS_FRAME_ACTION_STEP = 3,
 };
 
+enum {
+    RC3DS_RECORDER_MODE_OFF = 0,
+    RC3DS_RECORDER_MODE_RECORDS = 1,
+    RC3DS_RECORDER_MODE_REPLAYS = 2,
+};
+
 typedef struct {
     uint8_t kind;
     uint32_t size;
@@ -146,6 +156,11 @@ typedef struct {
     uint32_t source;
     uint32_t size;
 } rc3ds_memory_copy;
+
+typedef struct {
+    uint32_t address;
+    uint32_t size;
+} rc3ds_address_range;
 
 typedef struct {
     uint16_t code;
@@ -450,11 +465,46 @@ typedef struct {
     uint8_t paused;
 } rc3ds_game_restart_request;
 
+typedef struct {
+    uint32_t except_ranges;
+    uint32_t except_count;
+    uint32_t interval;
+    uint32_t room;
+} rc3ds_recording_start_request;
+
+typedef struct {
+    uint32_t room;
+} rc3ds_recording_start_response;
+
+typedef struct {
+    uint8_t mode;
+    uint32_t first;
+    uint32_t last;
+    uint32_t strayed;
+    uint32_t changed;
+    uint32_t loops;
+    uint32_t moments;
+    uint32_t used;
+    uint32_t room;
+} rc3ds_recording_status_response;
+
+typedef struct {
+    uint32_t frame;
+    uint32_t until;
+    uint32_t watch_address;
+    uint32_t watch_size;
+} rc3ds_recording_go_request;
+
+typedef struct {
+    uint32_t moment;
+} rc3ds_recording_go_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT;
 extern const rc3ds_layout RC3DS_STATE_VALUE_LAYOUT;
 extern const rc3ds_layout RC3DS_MEMORY_COPY_LAYOUT;
+extern const rc3ds_layout RC3DS_ADDRESS_RANGE_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
@@ -538,8 +588,16 @@ extern const rc3ds_layout RC3DS_CRASH_RESUME_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_CRASH_RESUME_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_GAME_RESTART_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_GAME_RESTART_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_START_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_START_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_STOP_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_STOP_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_STATUS_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_STATUS_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_GO_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_GO_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 88
+#define RC3DS_LAYOUT_COUNT 97
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

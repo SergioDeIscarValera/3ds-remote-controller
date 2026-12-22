@@ -120,6 +120,17 @@ fields = [
     { name = "size", type = "u32" },
 ]
 
+[records.address_range]
+fields = [
+    { name = "address", type = "u32" },
+    { name = "size", type = "u32" },
+]
+
+[enums.recorder_mode]
+off = 0
+records = 1
+replays = 2
+
 [operations.error]
 type = 0
 response = [
@@ -595,3 +606,66 @@ request = [
     { name = "paused", type = "u8" },
 ]
 response = []
+
+# Records the game from the frame it is in, so that it can go back: what its memory holds
+# every interval frames, and the time and the input it is given in each. The recording
+# takes at most room bytes, from the end of the heap that the game has not reached, and
+# the response tells how many it got. Its oldest frames go when it is full. except is the
+# address of a list of address_range, in order: variables that stay as they are when the
+# game goes back, since they tell what the process has open.
+[operations.recording_start]
+type = 147
+request = [
+    { name = "except_ranges", type = "u32" },
+    { name = "except_count", type = "u32" },
+    { name = "interval", type = "u32" },
+    { name = "room", type = "u32" },
+]
+response = [
+    { name = "room", type = "u32" },
+]
+
+[operations.recording_stop]
+type = 148
+request = []
+response = []
+
+# The frames recorded are first to last. strayed is the first frame of a replay in which the
+# game did not ask for the time or the input as it had when it was recorded, or 4294967295.
+# changed is the last frame that changed what the last recording_go watched, or 0xFFFFFFFF.
+# loops counts how often recording_go's loop has started again. moments is how many times
+# the memory is kept, in used bytes of the room.
+[operations.recording_status]
+type = 149
+request = []
+response = [
+    { name = "mode", type = "u8", enum = "recorder_mode" },
+    { name = "first", type = "u32" },
+    { name = "last", type = "u32" },
+    { name = "strayed", type = "u32" },
+    { name = "changed", type = "u32" },
+    { name = "loops", type = "u32" },
+    { name = "moments", type = "u32" },
+    { name = "used", type = "u32" },
+    { name = "room", type = "u32" },
+]
+
+# Takes the game back to the start of a recorded frame, also out of a crash, and holds it
+# there. It replays the frames from the moment kept before, whose frame the response tells.
+# Steps go on replaying what was recorded, until its end or until the host lets the game
+# run or plays input: the game then goes on from there, and what lay ahead is forgotten.
+# When until is not 0 the game is not held, but replays from frame up to until, not
+# included, again and again. When watch_size is not 0 the replay starts before frame, and
+# recording_status then tells which of the frames replayed last changed the watch_size bytes
+# at watch_address.
+[operations.recording_go]
+type = 150
+request = [
+    { name = "frame", type = "u32" },
+    { name = "until", type = "u32" },
+    { name = "watch_address", type = "u32" },
+    { name = "watch_size", type = "u32" },
+]
+response = [
+    { name = "moment", type = "u32" },
+]
