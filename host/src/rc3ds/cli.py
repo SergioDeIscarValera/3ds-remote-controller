@@ -22,6 +22,7 @@ from rc3ds import (
     junit,
     metrics,
     pairing,
+    recording,
     reload,
     runner,
     running_code,
@@ -55,6 +56,7 @@ from rc3ds.protocol.messages import (
     InputStep,
     Role,
 )
+from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
 from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
@@ -404,6 +406,47 @@ async def _poke(connection: Connection, arguments: argparse.Namespace) -> None:
     print(f"{arguments.expression} = {await variables.show(arguments.expression)}, was {before}")
 
 
+async def _record(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    if arguments.status:
+        print(recording.describe_status(await probe.recording_status()))
+        return
+    if arguments.stop:
+        await probe.stop_recording()
+        print("stopped recording")
+        return
+    started = await recording.start(
+        probe,
+        hello.title_id,
+        known=arguments.elf,
+        interval=arguments.every,
+        room=arguments.room * MEBIBYTE,
+    )
+    print(recording.describe_start(started))
+
+
+async def _rewind(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    if arguments.to_change is None:
+        held = await recording.rewind(probe, frames=arguments.frames, to=arguments.to)
+        print(recording.describe_held(held))
+        return
+    variables = await Variables.of(probe, hello.title_id, known=arguments.elf)
+    change = await recording.find_change(probe, variables, arguments.to_change)
+    print(recording.describe_change(change))
+
+
+async def _replay(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    probe = Probe(connection)
+    if arguments.loop is None:
+        print(recording.describe_replay(await recording.replay(probe)))
+    else:
+        print(recording.describe_loop(await recording.loop(probe, arguments.loop)))
+
+
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
     given = None if arguments.elf is None else running_code.ElfCode(arguments.elf)
     hello = await _require_probe(connection)
@@ -486,6 +529,16 @@ def _frames(text: str) -> int:
     if not 1 <= frames <= MOST_FRAMES_A_STEP:
         raise argparse.ArgumentTypeError(f"a step runs 1 to {MOST_FRAMES_A_STEP} frames")
     return frames
+
+
+def _count(text: str) -> int:
+    try:
+        count = int(text)
+    except ValueError:
+        count = 0
+    if count < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of at least 1")
+    return count
 
 
 def _seconds(text: str) -> float:
@@ -947,6 +1000,83 @@ def _parser() -> argparse.ArgumentParser:
         help="the build that runs now, if this host neither installed nor reloaded it",
     )
     running.set_defaults(run=_run_build)
+    recorded = commands.add_parser(
+        "record",
+        help="record the running game, to go back to any frame of it",
+        description=(
+            "Keeps the game's memory every few frames, by the pages that changed, and the time "
+            "and the input of each frame. rc3ds rewind then takes the game back, also out of a "
+            "crash, and rc3ds replay plays the same frames again. The oldest frames go when "
+            "the room runs out. Video memory, files, the network and what the game's own "
+            "threads are doing do not go back."
+        ),
+    )
+    doing = recorded.add_mutually_exclusive_group()
+    doing.add_argument("--status", action="store_true", help="tell what is recorded so far")
+    doing.add_argument("--stop", action="store_true", help="stop, and forget the recording")
+    recorded.add_argument(
+        "--every",
+        type=_count,
+        default=DEFAULT_INTERVAL,
+        metavar="FRAMES",
+        help="frames between the moments kept, %(default)s by default: fewer make going back "
+        "faster, more leave the game more time",
+    )
+    recorded.add_argument(
+        "--room",
+        type=_count,
+        default=DEFAULT_ROOM // MEBIBYTE,
+        metavar="MIB",
+        help="memory of the game's heap to use, %(default)s MiB by default and at most half of "
+        "what is free",
+    )
+    recorded.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    recorded.set_defaults(run=_record)
+
+    rewinding = commands.add_parser(
+        "rewind",
+        help="take the recorded game back and hold it there",
+        description=(
+            "The game's memory is as it was at the start of that frame. rc3ds step and replay "
+            "run the same frames again, and rc3ds resume goes on playing from there."
+        ),
+    )
+    where = rewinding.add_mutually_exclusive_group()
+    where.add_argument(
+        "frames",
+        nargs="?",
+        type=_count,
+        default=60,
+        help="how many frames to go back, %(default)s by default",
+    )
+    where.add_argument("--to", type=int, metavar="FRAME", help="go to this frame, back or ahead")
+    where.add_argument(
+        "--to-change",
+        metavar="VARIABLE",
+        help=f"go to the last frame that changed this variable. {names_help}",
+    )
+    rewinding.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    rewinding.set_defaults(run=_rewind)
+
+    replaying = commands.add_parser(
+        "replay",
+        help="play again what was recorded after the frame the game is held at",
+        description=(
+            "The frames get the time and the input they had, and the code and the variables "
+            "that rc3ds reload and poke changed since. Holds after the last frame recorded."
+        ),
+    )
+    replaying.add_argument(
+        "--loop",
+        nargs="?",
+        const=120,
+        type=_count,
+        metavar="FRAMES",
+        help="replay the frames that lead to this one again and again, %(const)s by default, "
+        "until rc3ds pause or resume",
+    )
+    replaying.set_defaults(run=_replay)
+
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
@@ -1052,6 +1182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         DwarfError,
         VariableError,
         ReloadError,
+        RecordingError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

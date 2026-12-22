@@ -44,6 +44,14 @@ from rc3ds.protocol.messages import (
     MetricsReadResponse,
     ProbeStopRequest,
     ProbeStopResponse,
+    RecordingGoRequest,
+    RecordingGoResponse,
+    RecordingStartRequest,
+    RecordingStartResponse,
+    RecordingStatusRequest,
+    RecordingStatusResponse,
+    RecordingStopRequest,
+    RecordingStopResponse,
     ScreenshotEncoding,
     StateReadRequest,
     StateReadResponse,
@@ -56,6 +64,8 @@ INPUT_POLL_SECONDS = (0.005, 0.25)
 INPUT_STALL_SECONDS = 2.0
 FRAME_POLL_SECONDS = 0.005
 FRAME_STALL_SECONDS = 2.0
+CRASH_LOOK_SECONDS = 0.1
+"""How long a frame may take before the game is asked whether it crashed."""
 MAIN_LOOP_SECONDS = 10.0
 """How long a game may take to load before it first calls aptMainLoop."""
 RUNS_FREELY = 0xFFFFFFFF
@@ -156,12 +166,15 @@ class Probe:
         self, status: FrameControlResponse, stall_seconds: float
     ) -> FrameControlResponse:
         """Raises FrameStalledError when the game starts no frame for stall_seconds,
-        as a game in a loading screen or hung does."""
+        as a game in a loading screen or hung does, or crashes."""
         frame, progressed = status.frame, time.monotonic()
         while not (status.held and status.to_run == 0):
             if status.to_run == RUNS_FREELY:
                 raise FrameStalledError("the game was set to run freely before it held")
-            if time.monotonic() - progressed > stall_seconds:
+            waited = time.monotonic() - progressed
+            if waited > CRASH_LOOK_SECONDS and await self.crash_report() is not None:
+                raise FrameStalledError(f"the game crashed in frame {status.frame}")
+            if waited > stall_seconds:
                 raise FrameStalledError(
                     f"the game started no frame for {stall_seconds:g} s, at frame {status.frame}"
                 )
@@ -266,6 +279,39 @@ class Probe:
     async def restart_game(self, request: GameRestartRequest) -> None:
         """Has the game's main end and run again; live_info tells when it has."""
         await self._connection.request(request, GameRestartResponse)
+
+    async def start_recording(self, request: RecordingStartRequest) -> int:
+        """Records the game from now on. Returns how many bytes the recording may take."""
+        return (await self._connection.request(request, RecordingStartResponse)).room
+
+    async def stop_recording(self) -> None:
+        await self._connection.request(RecordingStopRequest(), RecordingStopResponse)
+
+    async def recording_status(self) -> RecordingStatusResponse:
+        return await self._connection.request(RecordingStatusRequest(), RecordingStatusResponse)
+
+    async def go_to_frame(
+        self,
+        frame: int,
+        *,
+        watch: tuple[int, int] = (0, 0),
+        stall_seconds: float = FRAME_STALL_SECONDS,
+    ) -> int:
+        """Takes the game to the start of a recorded frame and returns once it holds there.
+
+        It replays the frames from the one this returns. With watch, an address and a size,
+        that is an earlier one, and the recording's status then tells which of the frames
+        replayed changed what lies there.
+        """
+        request = RecordingGoRequest(frame, 0, *watch)
+        moment = (await self._connection.request(request, RecordingGoResponse)).moment
+        await self._until_held(await self.frame_control(), stall_seconds)
+        return moment
+
+    async def loop_frames(self, first: int, until: int) -> None:
+        """Has the game replay the frames from first up to until, not included, again and
+        again."""
+        await self._connection.request(RecordingGoRequest(first, until, 0, 0), RecordingGoResponse)
 
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA

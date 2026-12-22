@@ -129,6 +129,11 @@ class Variables:
         data = await self._read(place.address, size)
         return await self._text(place, data, 0)
 
+    async def whereabouts(self, expression: str) -> tuple[int, int]:
+        """The address and the size of what holds the value."""
+        place = await self.find(expression)
+        return place.address, self._size_of(place)
+
     async def set(self, expression: str, value: str) -> None:
         place = await self.find(expression)
         size = self._size_of(place)

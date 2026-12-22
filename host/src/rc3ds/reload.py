@@ -157,6 +157,11 @@ class Reloader:
     def run(self) -> Run:
         return self._run
 
+    @property
+    def started(self) -> Image:
+        """The build whose image the process has."""
+        return self._started
+
     async def load(self, elf: Path, *, reset: Collection[str] = ()) -> Reloaded:
         """Makes the game run a build from its next frame on, and go on if it had crashed.
 
@@ -223,6 +228,16 @@ class Reloader:
             size=len(staged.data),
             seconds=time.perf_counter() - began,
         )
+
+    async def lend(self, data: bytes) -> int:
+        """Puts data in the game's memory, where it stays until the next reload."""
+        arena = self._run.arena
+        if len(data) > arena.free:
+            arena = await self._reserve(max(ARENA_SIZE, len(data)))
+            self._run = replace(self._run, arena=arena)
+            save_run(self._builds, self._run)
+        await self._probe.write_memory(arena.next, data)
+        return arena.next
 
     async def _wait_for_start(self, starts: int) -> None:
         deadline = time.monotonic() + _MOST_SECONDS_TO_END

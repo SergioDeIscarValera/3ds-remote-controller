@@ -921,8 +921,10 @@ async def test_a_game_that_starts_no_frame_stalls_the_step(probe_port: int) -> N
     await crash_the_game(probe_port, "y")
 
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
-        with pytest.raises(FrameStalledError, match=r"started no frame for 0\.3 s"):
-            await Probe(connection).step(2, stall_seconds=0.3)
+        with pytest.raises(FrameStalledError, match=r"started no frame for 0\.05 s"):
+            await Probe(connection).step(2, stall_seconds=0.05)
+        with pytest.raises(FrameStalledError, match="the game crashed in frame"):
+            await Probe(connection).step(2)
 
 
 async def test_a_step_of_no_frames_is_refused_before_sending(probe_port: int) -> None:
