@@ -55,6 +55,18 @@ void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames)
     atomic_store(&pacer->to_run, frames);
 }
 
+uint32_t rc3ds_pacer_started(rc3ds_pacer *pacer)
+{
+    return atomic_load(&pacer->started);
+}
+
+void rc3ds_pacer_place(rc3ds_pacer *pacer, uint32_t started, uint32_t to_run)
+{
+    atomic_store(&pacer->held, false);
+    atomic_store(&pacer->started, started);
+    atomic_store(&pacer->to_run, to_run);
+}
+
 /* Read in the order the game writes them backwards: to_run, then held, then
    started, so a hold seen is never older than the order it follows. */
 rc3ds_pacer_status rc3ds_pacer_status_now(rc3ds_pacer *pacer)

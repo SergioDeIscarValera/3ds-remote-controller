@@ -123,6 +123,20 @@ static void steps_ordered_from_another_thread_run_exactly_their_frames(void)
     CHECK(wrong == 0);
 }
 
+static void a_game_may_be_put_at_another_frame(void)
+{
+    rc3ds_pacer_init(&pacer);
+    rc3ds_pacer_pause(&pacer);
+    CHECK(rc3ds_pacer_frame(&pacer));
+
+    rc3ds_pacer_place(&pacer, 40, 3);
+
+    CHECK(!rc3ds_pacer_status_now(&pacer).held);
+    CHECK(frames_until_held(10) == 3);
+    rc3ds_pacer_status status = rc3ds_pacer_status_now(&pacer);
+    CHECK(status.held && status.frame == 43);
+}
+
 int main(void)
 {
     RUN(a_game_runs_freely_at_first);
@@ -131,5 +145,6 @@ int main(void)
     RUN(a_step_while_running_counts_from_the_next_frame);
     RUN(a_new_order_replaces_the_one_before);
     RUN(steps_ordered_from_another_thread_run_exactly_their_frames);
+    RUN(a_game_may_be_put_at_another_frame);
     return check_failures == 0 ? 0 : 1;
 }
