@@ -24,6 +24,8 @@ typedef struct {
 
 _Static_assert(offsetof(preserved_registers, d8_to_d15) == 40, "the assembly stores in this order");
 
+_Static_assert(sizeof(preserved_registers) == CTR_FRAME_REGISTERS_SIZE, "a moment holds them all");
+
 __attribute__((used)) preserved_registers ctr_frame_start;
 
 extern char *fake_heap_start;
@@ -94,5 +96,20 @@ rc3ds_live_frame ctr_frame_start_place(void)
 void ctr_frame_start_again(void)
 {
     memcpy((void *)ctr_frame_start.sp, stack.bytes, stack.size);
+    restore_and_start();
+}
+
+void ctr_frame_start_get_registers(void *registers)
+{
+    memcpy(registers, &ctr_frame_start, sizeof ctr_frame_start);
+}
+
+void ctr_frame_start_set_registers(const void *registers)
+{
+    memcpy(&ctr_frame_start, registers, sizeof ctr_frame_start);
+}
+
+void ctr_frame_start_go(void)
+{
     restore_and_start();
 }

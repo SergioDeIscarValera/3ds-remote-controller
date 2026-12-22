@@ -25,8 +25,10 @@
    gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
    the main thread's waits, so each frame's CPU time leaves them out.
 
-   The calls that give out file descriptors, and poll, in sockets_ctr.c, keep the
-   probe's sockets out of the game's memory.
+   svcGetSystemTick, in clock_ctr.c, threadCreate, in threads_ctr.c, and linearAlloc,
+   linearMemAlign, C3D_Init and aptHook, in recording_ctr.c, tell the recorder what it
+   needs to take the game back in time. The calls that give out file descriptors, and
+   poll, in sockets_ctr.c, keep the probe's sockets out of the game's memory for it.
 
    Each call to aptMainLoop also copies the values the game watches through
    rc3ds_game.h, and runs what waits for a moment when no frame is being drawn:
@@ -37,6 +39,7 @@
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
+#include "clock_ctr.h"
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
@@ -49,6 +52,7 @@
 #include "rc3ds/keys.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
+#include "recording_ctr.h"
 #include "restart_ctr.h"
 #include "room_ctr.h"
 #include "screens_ctr.h"
@@ -108,6 +112,7 @@ static struct {
     rc3ds_pacer pacer;
     rc3ds_endpoint endpoint;
     rc3ds_keys keys;
+    rc3ds_security pairings;
     u8 name[NAME_CAPACITY];
 } probe;
 
@@ -230,8 +235,20 @@ static size_t read_console_name(void)
     return length;
 }
 
+/* Looks a key up in a file, for which newlib takes memory from the game's heap. */
+static bool find_key(void *context, const uint8_t id[RC3DS_PAIRING_ID_SIZE],
+                     uint8_t key[RC3DS_PAIRING_KEY_SIZE])
+{
+    (void)context;
+    ctr_recording_hold_still();
+    bool found = probe.pairings.find_key(probe.pairings.context, id, key);
+    ctr_recording_let_go_on();
+    return found;
+}
+
 static bool open_endpoint(void)
 {
+    probe.pairings = rc3ds_keys_security(&probe.keys);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_ANY,
         .port = RC3DS_DEFAULT_PORT,
@@ -242,7 +259,7 @@ static bool open_endpoint(void)
                 .title_id = rc3ds_own_title_id(),
                 .console_id = rc3ds_keys_console_id(&probe.keys),
             },
-        .security = rc3ds_keys_security(&probe.keys),
+        .security = {NULL, find_key, probe.pairings.random},
         .routes = probe.probe.routes,
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {probe.name, (uint32_t)read_console_name()},
@@ -298,6 +315,7 @@ static bool leave_after_crash(void)
 
 static void between_runs(const rc3ds_live_restart *restart)
 {
+    ctr_recording_start_again();
     ctr_live_apply(restart->copies);
     rc3ds_state_forget(rc3ds_game_state());
     rc3ds_input_play(ctr_input(), (rc3ds_span){0});
@@ -331,6 +349,7 @@ static void start(void)
         .state = rc3ds_game_state(),
         .pacer = &probe.pacer,
         .live = ctr_live_port(draw_run()),
+        .recording = ctr_recording_port(&probe.pacer),
     };
     ctr_frame_jobs_init();
     rc3ds_pacer_init(&probe.pacer);
@@ -370,20 +389,23 @@ static bool end_requested(void)
    stop, or libctru says the game must close. */
 static bool hold(void)
 {
+    u64 held_since = ctr_clock_now();
+    bool keep_running = true;
     ctr_metrics_held();
-    while (rc3ds_pacer_holding(&probe.pacer)) {
-        if (end_requested())
-            return true;
+    while (keep_running && rc3ds_pacer_holding(&probe.pacer) && !end_requested()) {
         ctr_frame_jobs_between_frames();
-        if (!__real_aptMainLoop())
-            return false;
+        ctr_recording_go_if_asked();
+        keep_running = __real_aptMainLoop();
         svcSleepThread(HOLD_POLL_NS);
     }
-    return true;
+    ctr_clock_skip(ctr_clock_now() - held_since);
+    return keep_running;
 }
 
 bool ctr_main_loop(void)
 {
+    ctr_clock_enter_probe();
+    ctr_recording_frame(rc3ds_pacer_started(&probe.pacer));
     ctr_frame_start_keep_stack();
     ctr_metrics_frame();
     rc3ds_state_frame(rc3ds_game_state());
@@ -391,11 +413,13 @@ bool ctr_main_loop(void)
     if (!probe.started)
         start();
     ctr_frame_jobs_between_frames();
+    ctr_recording_go_if_asked();
     ctr_metrics_wait_begin();
     bool keep_running = __real_aptMainLoop();
     if (keep_running && probe.running && rc3ds_pacer_frame(&probe.pacer))
         keep_running = hold();
     ctr_metrics_wait_end();
+    ctr_clock_leave_probe();
     return keep_running && !end_requested();
 }
 

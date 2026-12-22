@@ -1,7 +1,9 @@
 #include "crash_ctr.h"
 
+#include "clock_ctr.h"
 #include "frame_start_ctr.h"
 #include "rc3ds/ctr_memory.h"
+#include "recording_ctr.h"
 #include "restart_ctr.h"
 
 #include <3ds.h>
@@ -35,15 +37,19 @@ const rc3ds_crash *ctr_crash(void)
 
 __attribute__((noreturn)) static void hold_then_leave(void)
 {
+    ctr_clock_enter_probe();
     u64 deadline = osGetTime() + HOLD_MS;
     atomic_store(&resumable, threadGetCurrent() == NULL && ctr_frame_start_known());
     while (leave_now != NULL && !leave_now() && osGetTime() < deadline) {
         bool again = atomic_exchange(&resume_wanted, false);
-        if (again || (atomic_load(&resumable) && ctr_restart_wanted())) {
+        bool leave =
+            atomic_load(&resumable) && (ctr_restart_wanted() || ctr_recording_asked_to_go());
+        if (again || leave) {
             atomic_store(&resumable, false);
             rc3ds_crash_forget(&crash);
             if (again)
                 ctr_frame_start_again();
+            ctr_recording_go_if_asked();
             ctr_restart_from_here();
         }
         svcSleepThread(HOLD_POLL_NS);

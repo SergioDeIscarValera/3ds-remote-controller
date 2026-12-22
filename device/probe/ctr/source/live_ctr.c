@@ -7,12 +7,11 @@
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
+#include "recording_ctr.h"
 #include "restart_ctr.h"
 #include "room_ctr.h"
 
 #include <3ds.h>
-
-#include <string.h>
 
 #define PAGE_SIZE 0x1000u
 #define PAGE_MASK (PAGE_SIZE - 1u)
@@ -35,6 +34,12 @@ static void flush_data_cache(void)
 static void invalidate_instruction_cache(void)
 {
     __asm__ volatile("svc 0x94" ::: "r0", "r1", "r2", "r3", "r12", "memory", "cc");
+}
+
+void ctr_live_flush_caches(void)
+{
+    flush_data_cache();
+    invalidate_instruction_cache();
 }
 
 static u32 page_of(u32 address)
@@ -75,21 +80,12 @@ static const void *reach(void *context, uint32_t address, uint32_t size)
     return allows(address, size, MEMPERM_READ) ? (const void *)address : NULL;
 }
 
-/* Zeros when source is NULL. */
-static void write_bytes(u32 address, const void *source, u32 size)
-{
-    if (source == NULL)
-        memset((void *)address, 0, size);
-    else
-        memcpy((void *)address, source, size);
-}
-
 static bool write_memory(void *context, uint32_t address, rc3ds_span data)
 {
     (void)context;
     if (!allows(address, data.length, MEMPERM_READ | MEMPERM_WRITE))
         return false;
-    write_bytes(address, data.data, data.length);
+    ctr_recording_write(address, data.data, data.length);
     return true;
 }
 
@@ -102,6 +98,7 @@ static uint32_t reserve(void *context, uint32_t size)
     void *memory = ctr_room_take(rounded);
     if (memory == NULL || !protect((u32)memory, rounded, ANYTHING))
         return 0;
+    ctr_recording_add_memory(memory, rounded);
     return (uint32_t)memory;
 }
 
@@ -121,7 +118,7 @@ static bool copy_range(const rc3ds_memory_copy *copy)
         bool writable = (memory.perm & MEMPERM_WRITE) != 0;
         if (!writable && !protect(to, length, memory.perm | MEMPERM_WRITE))
             return false;
-        write_bytes(to, copy->source == 0 ? NULL : (const void *)(copy->source + done),
+        ctr_recording_write(to, copy->source == 0 ? NULL : (const void *)(copy->source + done),
                             length);
         if (!writable && !protect(to, length, memory.perm))
             return false;
@@ -137,8 +134,7 @@ bool ctr_live_apply(rc3ds_span copies)
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
         applied = copy_range(&copy) && applied;
     }
-    flush_data_cache();
-    invalidate_instruction_cache();
+    ctr_live_flush_caches();
     return applied;
 }
 

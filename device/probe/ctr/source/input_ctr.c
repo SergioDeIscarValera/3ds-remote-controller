@@ -1,5 +1,7 @@
 #include "input_ctr.h"
 
+#include "recording_ctr.h"
+
 #include <3ds.h>
 
 _Static_assert(RC3DS_KEY_TOUCH == KEY_TOUCH, "the merge reads libctru's touch bit");
@@ -54,7 +56,7 @@ void __wrap_hidScanInput(void)
         .circle_x = circle.dx,
         .circle_y = circle.dy,
     };
-    rc3ds_input_scan(&input, &real);
+    ctr_recording_scan(&input, &real);
 }
 
 u32 __wrap_hidKeysHeld(void)

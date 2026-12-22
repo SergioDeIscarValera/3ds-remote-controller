@@ -8,6 +8,8 @@
    and the program ends without the destructors, which would find each object twice. */
 #include "restart_ctr.h"
 
+#include "clock_ctr.h"
+
 #include <3ds.h>
 
 #include <setjmp.h>
@@ -91,6 +93,7 @@ int __wrap_main(int argc, char **argv)
     if (setjmp(game.before_main) != 0)
         start_over(false);
     for (;;) {
+        ctr_clock_leave_probe();
         atomic_fetch_add(&game.starts, 1);
         int status = __real_main(argc, argv);
         if (!ctr_restart_wanted())

@@ -2,6 +2,7 @@
 
 #include "arguments.h"
 #include "game_memory.h"
+#include "game_recording.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
 #include "rc3ds/keys.h"
@@ -43,7 +44,8 @@
    "scene" until A is first pressed, then "playing". Paused or stepped, it holds
    at the start of a frame and goes on serving. A host that changes the game while it
    runs finds the memory game_memory.h describes; a crashed simulator that is resumed
-   ticks and reads input again, and one that starts over also has its first values. */
+   ticks and reads input again, and one that starts over also has its first values. What
+   it watches and that memory can be recorded, and taken back to an earlier frame. */
 enum { SD_PATH_CAPACITY = 512 };
 
 static void random_bytes(void *context, uint8_t *out, size_t size)
@@ -119,6 +121,7 @@ static void start_over(rc3ds_pacer *pacer, bool paused, game *values)
     *values = FIRST_VALUES;
     rc3ds_state_forget(rc3ds_game_state());
     watch(values);
+    game_recording_start_again();
     rc3ds_pacer_init(pacer);
     if (paused)
         rc3ds_pacer_pause(pacer);
@@ -150,7 +153,7 @@ static void scan_input(rc3ds_input *input, rc3ds_log *log)
     uint32_t remaining = 0;
     uint32_t scans = 0;
 
-    rc3ds_input_scan(input, &no_input);
+    game_recording_scan(&no_input);
     const rc3ds_pad *now = rc3ds_input_pad(input);
     if (memcmp(&before, now, sizeof before) == 0)
         return;
@@ -193,6 +196,22 @@ static void crash_on_request(const rc3ds_input *input, rc3ds_crash *crashes)
               "assertion \"tick < 3\" failed: file \"probe_main.c\", line 1");
 }
 
+static rc3ds_recording_port open_recording(const rc3ds_live_port *live, game *values,
+                                           rc3ds_input *input, rc3ds_pacer *pacer,
+                                           rc3ds_crash *crashes)
+{
+    rc3ds_memory_range memory[GAME_MEMORY_RANGES_MOST + 1];
+    uint32_t count = game_memory_ranges(memory);
+    memory[count++] = (rc3ds_memory_range){(uint8_t *)values, sizeof *values};
+    return game_recording_open(&(recorded_game){
+        .memory = {memory, count},
+        .live = live,
+        .input = input,
+        .pacer = pacer,
+        .crash = crashes,
+    });
+}
+
 int main(int argc, char **argv)
 {
     static rc3ds_log log;
@@ -216,6 +235,8 @@ int main(int argc, char **argv)
     rc3ds_input_init(&input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&crashes);
     rc3ds_metrics_init(&metrics, MICROSECONDS_PER_SECOND);
+    static rc3ds_live_port live;
+    live = game_memory_open(directory, &crashes);
     rc3ds_probe_config probe_config = {
         .log = &log,
         .screens = {test_screens_capture, NULL},
@@ -225,7 +246,8 @@ int main(int argc, char **argv)
         .memory = {read_memory, NULL},
         .state = rc3ds_game_state(),
         .pacer = &pacer,
-        .live = game_memory_open(directory, &crashes),
+        .live = live,
+        .recording = open_recording(&live, &values, &input, &pacer, &crashes),
     };
     start_over(&pacer, false, &values);
     rc3ds_probe_init(&probe, &probe_config);
@@ -265,9 +287,12 @@ int main(int argc, char **argv)
             start_over(&pacer, paused, &values);
             holding = false;
         }
+        if (game_recording_went())
+            holding = false;
         if (now_ms() >= next_scan) {
             next_scan += SCAN_MS;
             if (!holding) {
+                game_recording_frame();
                 rc3ds_metrics_frame(&metrics, now_us(), values.frames * GPU_US_PER_FRAME);
                 rc3ds_state_frame(rc3ds_game_state());
                 holding = rc3ds_pacer_frame(&pacer);
@@ -278,6 +303,7 @@ int main(int argc, char **argv)
                 holding = rc3ds_pacer_holding(&pacer);
             if (!holding) {
                 values.frames++;
+                game_memory_frame(values.frames);
                 scan_input(&input, &log);
                 crash_on_request(&input, &crashes);
                 spend_cpu(&input, &values.busy);

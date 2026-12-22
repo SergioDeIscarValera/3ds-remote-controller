@@ -6,9 +6,14 @@
    log itself would reset. */
 #include "metrics_ctr.h"
 
+#include "clock_ctr.h"
+#include "recording_ctr.h"
+
 #include <3ds.h>
 
 #include <malloc.h>
+
+#define GPU_TIMEOUT_TICKS (SYSCLOCK_ARM11 / 4)
 
 void __real_gspWaitForEvent(GSPGPU_Event id, bool next_event);
 GSPGPU_Event __real_gspWaitForAnyEvent(void);
@@ -16,6 +21,7 @@ bool __real_gxCmdQueueWait(gxCmdQueue_s *queue, s64 timeout);
 
 static rc3ds_metrics metrics;
 static bool gpu_timed;
+static gxCmdQueue_s *drawing;
 
 __attribute__((constructor)) static void prepare_metrics(void)
 {
@@ -45,7 +51,7 @@ static uint32_t gpu_total_us(void)
 void ctr_metrics_frame(void)
 {
     uint32_t gpu = gpu_total_us();
-    rc3ds_metrics_frame(&metrics, svcGetSystemTick(), gpu);
+    rc3ds_metrics_frame(&metrics, ctr_clock_now(), gpu);
 }
 
 void ctr_memory_status(void *context, rc3ds_memory_status_response *out)
@@ -69,17 +75,24 @@ void ctr_metrics_held(void)
 void ctr_metrics_wait_begin(void)
 {
     if (on_the_main_thread())
-        rc3ds_metrics_wait_begin(&metrics, svcGetSystemTick());
+        rc3ds_metrics_wait_begin(&metrics, ctr_clock_now());
 }
 
 void ctr_metrics_wait_end(void)
 {
     if (on_the_main_thread())
-        rc3ds_metrics_wait_end(&metrics, svcGetSystemTick());
+        rc3ds_metrics_wait_end(&metrics, ctr_clock_now());
+}
+
+static bool is_of_the_display(GSPGPU_Event id)
+{
+    return id == GSPGPU_EVENT_VBlank0 || id == GSPGPU_EVENT_VBlank1;
 }
 
 void __wrap_gspWaitForEvent(GSPGPU_Event id, bool next_event)
 {
+    if (is_of_the_display(id) && ctr_recording_hurries())
+        return;
     ctr_metrics_wait_begin();
     __real_gspWaitForEvent(id, next_event);
     ctr_metrics_wait_end();
@@ -95,8 +108,15 @@ GSPGPU_Event __wrap_gspWaitForAnyEvent(void)
 
 bool __wrap_gxCmdQueueWait(gxCmdQueue_s *queue, s64 timeout)
 {
+    drawing = queue;
     ctr_metrics_wait_begin();
     bool done = __real_gxCmdQueueWait(queue, timeout);
     ctr_metrics_wait_end();
     return done;
+}
+
+void ctr_metrics_wait_for_the_gpu(void)
+{
+    if (drawing != NULL)
+        __real_gxCmdQueueWait(drawing, GPU_TIMEOUT_TICKS);
 }

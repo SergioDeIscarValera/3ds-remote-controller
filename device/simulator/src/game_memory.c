@@ -1,5 +1,7 @@
 #include "game_memory.h"
 
+#include "game_recording.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -18,7 +20,7 @@ enum {
     IMAGE_CAPACITY = 1 << 18,
     HEAP_CAPACITY = 1 << 20,
     ISLANDS_CAPACITY = 4096,
-    REGION_CAPACITY = 8,
+    REGION_CAPACITY = GAME_MEMORY_RANGES_MOST,
     PATH_CAPACITY = 1024,
     ELF_HEADER_SIZE = 52,
     PROGRAM_HEADER_SIZE = 32,
@@ -110,21 +112,12 @@ static const void *reach(void *context, uint32_t address, uint32_t size)
     return find(address, size, false);
 }
 
-/* Zeros when source is NULL. */
-static void write_bytes(uint8_t *target, const uint8_t *source, uint32_t size)
-{
-    if (source == NULL)
-        memset(target, 0, size);
-    else
-        memmove(target, source, size);
-}
-
 static bool write_memory(void *context, uint32_t address, rc3ds_span data)
 {
     (void)context;
     uint8_t *target = find(address, data.length, true);
     if (target != NULL)
-        write_bytes(target, data.data, data.length);
+        game_recording_write(target, data.data, data.length);
     return target != NULL;
 }
 
@@ -151,7 +144,7 @@ static rc3ds_live_result patch(void *context, rc3ds_span copies)
     for (uint32_t index = 0; index < count; index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
         const void *source = copy.source == 0 ? NULL : reach(context, copy.source, copy.size);
-        write_bytes(find(copy.target, copy.size, false), source, copy.size);
+        game_recording_write(find(copy.target, copy.size, false), source, copy.size);
     }
     return RC3DS_LIVE_DONE;
 }
@@ -197,6 +190,24 @@ static rc3ds_live_result resume(void *context)
         return RC3DS_LIVE_NOT_CRASHED;
     rc3ds_crash_forget(memory.crash);
     return RC3DS_LIVE_DONE;
+}
+
+void game_memory_frame(uint32_t frame)
+{
+    uint32_t count = frame / GAME_MEMORY_FRAMES_A_COUNT;
+    for (uint32_t byte = 0; byte < sizeof count; byte++)
+        memory.heap[byte] = (uint8_t)(count >> (8 * byte));
+}
+
+uint32_t game_memory_ranges(rc3ds_memory_range *ranges)
+{
+    uint32_t count = 0;
+    for (size_t index = 0; index < memory.region_count; index++) {
+        const region *each = &memory.regions[index];
+        if (each->writable && each->bytes != memory.islands && each->size > 0)
+            ranges[count++] = (rc3ds_memory_range){each->bytes, each->size};
+    }
+    return count;
 }
 
 rc3ds_live_port game_memory_open(const char *directory, rc3ds_crash *crash)
