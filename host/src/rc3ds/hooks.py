@@ -10,15 +10,34 @@ island beside the game's code when the stub lies further than a branch reaches.
 from __future__ import annotations
 
 import struct
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from rc3ds import arm
+from rc3ds.calls import FIRST_MARK
 from rc3ds.image import Key
 from rc3ds.protocol.messages import MemoryCopy
 from rc3ds.relink import ISLAND_SIZE
 
 _WORD = struct.Struct("<I")
+_NOTHING = 0xE1A00000
+"""mov r0, r0"""
+_MARKS = (
+    0xE92D500F,  # push {r0-r3, ip, lr}
+    0xE10F1000,  # mrs r1, cpsr
+    0xE59F0030,  # ldr r0, number
+    0xE1A0200D,  # mov r2, sp
+    0xE3CDD007,  # bic sp, sp, #7
+    0xE92D0006,  # push {r1, r2}
+    0xE59FC024,  # ldr ip, mark
+    0xE12FFF3C,  # blx ip
+    0xE8BD0006,  # pop {r1, r2}
+    0xE1A0D002,  # mov sp, r2
+    0xE12CF001,  # msr cpsr_fs, r1
+    0xE8BD500F,  # pop {r0-r3, ip, lr}
+)
+_WAY_BACK = 3 * arm.WORD_SIZE
+"""From the first of the two instructions that a mark stands before to where they go on."""
 _BEFORE = (
     0xE92D500F,  # push {r0-r3, ip, lr}
     0xE59F0020,  # ldr r0, number
@@ -33,6 +52,8 @@ _LITERAL = 5 * arm.WORD_SIZE
 """From the function's own instruction to the end of the stub."""
 MOST_SIZE = (13 + 2 + 2) * arm.WORD_SIZE
 """How much one hook takes at most, outside its island."""
+MOST_MARK_SIZE = (18 + 1 + 2) * arm.WORD_SIZE
+"""How much one mark takes at most, outside its island."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +63,48 @@ class Code:
     key: Key
     address: int
     data: bytes
+
+    def __contains__(self, address: int) -> bool:
+        return self.address <= address < self.address + len(self.data)
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """An instruction of a function where the running game has it, to be marked."""
+
+    code: Code
+    offset: int
+
+    @property
+    def address(self) -> int:
+        return self.code.address + self.offset
+
+    @property
+    def instruction(self) -> int:
+        word: int = _WORD.unpack_from(self.code.data, self.offset)[0]
+        return word
+
+
+def writing_places(code: Code, is_code: Callable[[int], bool]) -> tuple[list[Place], bool]:
+    """The places of a function where it may write to memory: its stores, and its calls of
+    others. False with them when it has one that must not be marked: between ldrex and strex
+    nothing may come. The first instruction is not among them, as the hook of the function
+    stands there. is_code tells the instructions from the constants beside them, by offset."""
+    places = []
+    reserved, every = False, True
+    for offset in range(0, len(code.data) & -_WORD.size, _WORD.size):
+        place = Place(code, offset)
+        there = place.instruction
+        if not is_code(offset):
+            continue
+        reserved = (reserved or arm.reserves(there)) and not arm.gives_up_a_reservation(there)
+        if not (arm.is_a_store(there) or arm.is_a_call(there)):
+            continue
+        if reserved or arm.gives_up_a_reservation(there):
+            every = False
+        elif offset > 0:
+            places.append(place)
+    return places, every
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +117,10 @@ class Hooks:
     """In the order of the numbers that the probe knows them by, from 1."""
     left_out: tuple[Key, ...]
     """Those that cannot be hooked, or that found no island left."""
+    marked: tuple[Place, ...]
+    """In the order of the numbers of their marks, from the first mark on."""
+    unmarked: tuple[Place, ...]
+    """Those that cannot be marked, or that found no island left."""
     put_in: tuple[MemoryCopy, ...]
     take_out: tuple[MemoryCopy, ...]
 
@@ -71,43 +138,110 @@ def stub(code: Code, number: int, enter: int) -> bytes | None:
     return struct.pack("<13I", *_BEFORE, instruction, arm.JUMP, after, number, enter) + literal
 
 
+def mark_stub(place: Place, number: int, mark: int) -> bytes | None:
+    """The code that notes a mark and then does what the instruction at the place does; None
+    when that one only works where it is."""
+    there = place.instruction
+    if arm.is_a_call(there):
+        call = arm.moved_call(there, place.address, _WAY_BACK, _LITERAL)
+        if call is None:
+            return None
+        first, second, literal = call
+    else:
+        moved = arm.moved(there, place.address, place.code.data[place.offset :], _LITERAL)
+        if moved is None:
+            return None
+        first, (second, literal) = _NOTHING, moved
+    after = place.address + _WORD.size
+    return struct.pack("<18I", *_MARKS, first, second, arm.JUMP, after, number, mark) + literal
+
+
+class _Layout:
+    """Puts one stub after another, and makes the jumps to them."""
+
+    def __init__(self, address: int, islands: int, free_islands: int) -> None:
+        self._address = address
+        self._islands = islands
+        self._room = free_islands * ISLAND_SIZE
+        self._stubs, self._jumps = bytearray(), bytearray()
+        self._entries, self._before = bytearray(), bytearray()
+        self._targets: list[int] = []
+
+    def add(self, target: int, before: int, own: bytes | None) -> bool:
+        """Has the game run its own stub instead of the instruction at target, if it can."""
+        at = self._address + len(self._stubs)
+        far = not arm.reaches(target, at)
+        if own is None or (far and len(self._jumps) == self._room):
+            return False
+        if far:
+            island = self._islands + len(self._jumps)
+            self._jumps += struct.pack("<II", arm.JUMP, at)
+            at = island
+        self._stubs += own
+        self._entries += _WORD.pack(arm.branch(target, at))
+        self._before += _WORD.pack(before)
+        self._targets.append(target)
+        return True
+
+    @property
+    def data(self) -> bytes:
+        return bytes(self._stubs + self._entries + self._before)
+
+    @property
+    def islands(self) -> bytes:
+        return bytes(self._jumps)
+
+    @property
+    def put_in(self) -> tuple[MemoryCopy, ...]:
+        return self._copies(self._address + len(self._stubs))
+
+    @property
+    def take_out(self) -> tuple[MemoryCopy, ...]:
+        return self._copies(self._address + len(self._stubs) + len(self._entries))
+
+    def _copies(self, words: int) -> tuple[MemoryCopy, ...]:
+        return tuple(
+            MemoryCopy(target=target, source=words + index * _WORD.size, size=_WORD.size)
+            for index, target in enumerate(self._targets)
+        )
+
+
 def lay_out(
-    functions: Iterable[Code], enter: int, address: int, islands: int, free_islands: int
+    functions: Iterable[Code],
+    enter: int,
+    address: int,
+    islands: int,
+    free_islands: int,
+    *,
+    places: Iterable[Place] = (),
+    mark: int = 0,
 ) -> Hooks:
-    """Hooks functions, with all it takes at address and the free islands, from islands on."""
-    stubs, jumps, entries, starts = bytearray(), bytearray(), bytearray(), bytearray()
+    """Hooks functions and marks places, with all it takes at address and the free islands,
+    from islands on."""
+    layout = _Layout(address, islands, free_islands)
     hooked: list[Code] = []
     left_out: list[Key] = []
     for code in functions:
         own = stub(code, len(hooked) + 1, enter)
-        at = address + len(stubs)
-        far = not arm.reaches(code.address, at)
-        if own is None or (far and len(jumps) == free_islands * ISLAND_SIZE):
+        if own is not None and layout.add(code.address, _WORD.unpack_from(code.data)[0], own):
+            hooked.append(code)
+        else:
             left_out.append(code.key)
-            continue
-        if far:
-            island = islands + len(jumps)
-            jumps += struct.pack("<II", arm.JUMP, at)
-            at = island
-        stubs += own
-        entries += _WORD.pack(arm.branch(code.address, at))
-        starts += code.data[: _WORD.size]
-        hooked.append(code)
-    entries_at = address + len(stubs)
+    marked: list[Place] = []
+    unmarked: list[Place] = []
+    for place in places:
+        own = mark_stub(place, FIRST_MARK + len(marked), mark)
+        added = layout.add(place.address, place.instruction, own)
+        (marked if added else unmarked).append(place)
     return Hooks(
-        data=bytes(stubs + entries + starts),
-        islands=bytes(jumps),
+        data=layout.data,
+        islands=layout.islands,
         hooked=tuple(hooked),
         left_out=tuple(left_out),
-        put_in=_copies(hooked, entries_at),
-        take_out=_copies(hooked, entries_at + len(entries)),
-    )
-
-
-def _copies(hooked: Sequence[Code], words: int) -> tuple[MemoryCopy, ...]:
-    return tuple(
-        MemoryCopy(target=code.address, source=words + index * _WORD.size, size=_WORD.size)
-        for index, code in enumerate(hooked)
+        marked=tuple(marked),
+        unmarked=tuple(unmarked),
+        put_in=layout.put_in,
+        take_out=layout.take_out,
     )
 
 

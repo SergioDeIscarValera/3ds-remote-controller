@@ -204,6 +204,9 @@ def profile(*frames: Frame, **others: object) -> Profile:
     known: dict[str, object] = {
         "keys": (),
         "build": None,
+        "loop": None,
+        "marks": (),
+        "vague": frozenset(),
         "left_out": (),
         "lost": 0,
         "crashed": False,

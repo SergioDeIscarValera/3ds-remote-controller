@@ -9,17 +9,26 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import struct
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePath
 
 from rc3ds import arm, calls, recording, running_code
 from rc3ds.calls import Frame, HookCost
 from rc3ds.dwarf import Dwarf
-from rc3ds.hooks import MOST_SIZE, Code, Hooks, lay_out
+from rc3ds.hooks import (
+    MOST_MARK_SIZE,
+    MOST_SIZE,
+    Code,
+    Hooks,
+    Place,
+    lay_out,
+    writing_places,
+)
 from rc3ds.image import Image, Item, Key, Kind, Mode
 from rc3ds.probe import FrameStalledError, Probe
-from rc3ds.protocol.messages import RecorderMode
+from rc3ds.protocol.messages import LiveInfoResponse, ProfileStartResponse, RecorderMode
 from rc3ds.relink import ISLAND_SIZE
 from rc3ds.reload import Reloader
 
@@ -58,6 +67,12 @@ class Profile:
     """Of the functions that have the numbers from 1 on."""
     build: Image
     """The build that the game runs."""
+    loop: Key | None
+    """The function with the main loop."""
+    marks: tuple[Place, ...]
+    """By the numbers of the marks, from the first on."""
+    vague: frozenset[Key]
+    """Functions to mark that write to memory in places without a mark too."""
     left_out: tuple[str, ...]
     """The functions that could not be hooked."""
     lost: int
@@ -79,17 +94,21 @@ async def profile(
     known: Path | None = None,
     room: int = DEFAULT_ROOM,
     watch: tuple[int, int] = (0, 0),
+    mark: Collection[Key] = (),
 ) -> Profile:
     """Profiles the next frames of the game, or those from a recorded one on. The game then
     goes on from where it was, and runs if it ran. The frames tell the changes of the memory
-    whose address and size watch gives."""
+    whose address and size watch gives, and at which store or call of the functions to mark
+    each was."""
     if frames is None:
         frames = DEFAULT_FRAMES if at is None else DEFAULT_RECORDED_FRAMES
     reloader = await Reloader.attach(probe, title_id, known=known)
     async with _held(probe, at) as (first, came_from):
         functions = await _code(probe, reloader)
+        info = await probe.live_info()
         trace = await probe.start_profile(room, watch)
-        hooks = await _put_beside(probe, reloader, functions, trace.enter)
+        places, vague = _places(reloader.loaded, functions, mark)
+        hooks = await _put_beside(probe, reloader, info, trace, functions, places)
         crashed = await _run_hooked(probe, hooks, frames)
         taken = await probe.stop_profile()
         events = await probe.read_memory(trace.events, taken.count * _EVENT_SIZE)
@@ -99,6 +118,9 @@ async def profile(
         names=(Name("main loop"), *await _names(probe, title_id, hooks.hooked)),
         keys=tuple(code.key for code in hooks.hooked),
         build=reloader.loaded,
+        loop=next((code.key for code in functions if info.loop in code), None),
+        marks=hooks.marked,
+        vague=vague | {place.code.key for place in hooks.unmarked},
         left_out=tuple(str(key) for key in hooks.left_out),
         lost=taken.lost,
         crashed=crashed,
@@ -209,16 +231,41 @@ def _may_be_hooked(name: str) -> bool:
     return name not in _NOT_HOOKED and (not name.startswith("_") or name.startswith("_Z"))
 
 
+def _places(
+    build: Image, functions: Sequence[Code], wanted: Collection[Key]
+) -> tuple[list[Place], frozenset[Key]]:
+    """Where the functions wanted may write to memory, and those that do so elsewhere too."""
+    places: list[Place] = []
+    vague = set()
+    for code in functions:
+        if code.key in wanted:
+            modes = partial(_is_arm, build, build.by_key[code.key].address)
+            own, every = writing_places(code, modes)
+            places += own
+            if not every:
+                vague.add(code.key)
+    return places, frozenset(vague)
+
+
+def _is_arm(build: Image, start: int, offset: int) -> bool:
+    return build.mode_at(start + offset) is Mode.ARM
+
+
 async def _put_beside(
-    probe: Probe, reloader: Reloader, functions: Sequence[Code], enter: int
+    probe: Probe,
+    reloader: Reloader,
+    info: LiveInfoResponse,
+    trace: ProfileStartResponse,
+    functions: Sequence[Code],
+    places: Sequence[Place],
 ) -> Hooks:
-    """Writes all that the hooks take but the jumps at the start of the functions."""
-    info = await probe.live_info()
-    address = await reloader.room_for_hooks(MOST_SIZE * len(functions))
+    """Writes all that the hooks take but the jumps that lead to them."""
+    size = MOST_SIZE * len(functions) + MOST_MARK_SIZE * len(places)
+    address = await reloader.room_for_hooks(size)
     taken = len(reloader.run.running.islands)
     islands = info.islands + taken * ISLAND_SIZE
     free = info.islands_size // ISLAND_SIZE - taken
-    hooks = lay_out(functions, enter, address, islands, free)
+    hooks = lay_out(functions, trace.enter, address, islands, free, places=places, mark=trace.mark)
     await probe.write_memory(address, hooks.data)
     await probe.write_memory(islands, hooks.islands)
     return hooks
