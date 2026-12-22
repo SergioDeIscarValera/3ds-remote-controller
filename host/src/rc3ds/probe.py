@@ -50,6 +50,8 @@ from rc3ds.protocol.messages import (
     ProfileStopResponse,
     RecordingGoRequest,
     RecordingGoResponse,
+    RecordingKeepRequest,
+    RecordingKeepResponse,
     RecordingStartRequest,
     RecordingStartResponse,
     RecordingStatusRequest,
@@ -295,6 +297,10 @@ class Probe:
 
     async def recording_status(self) -> RecordingStatusResponse:
         return await self._connection.request(RecordingStatusRequest(), RecordingStatusResponse)
+
+    async def keep_moment(self) -> None:
+        """Keeps the frame that the recorded game is held at, to come back to it as it is."""
+        await self._connection.request(RecordingKeepRequest(), RecordingKeepResponse)
 
     async def go_to_frame(
         self,
