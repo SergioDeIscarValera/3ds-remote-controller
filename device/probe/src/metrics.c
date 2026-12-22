@@ -44,6 +44,7 @@ void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_tota
             .gpu_us = gpu_total_us - metrics->gpu_start_us,
             .held = metrics->held ? 1 : 0,
         };
+        metrics->names[number % RC3DS_METRICS_FRAMES] = RC3DS_METRICS_NAMELESS;
         atomic_store(&metrics->recorded, number + 1);
     }
     metrics->started = true;
@@ -51,6 +52,13 @@ void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_tota
     metrics->gpu_start_us = gpu_total_us;
     metrics->waited = 0;
     metrics->held = false;
+}
+
+void rc3ds_metrics_name(rc3ds_metrics *metrics, uint32_t number)
+{
+    uint32_t recorded = atomic_load(&metrics->recorded);
+    if (recorded > 0)
+        metrics->names[(recorded - 1) % RC3DS_METRICS_FRAMES] = number;
 }
 
 void rc3ds_metrics_held(rc3ds_metrics *metrics)
@@ -97,4 +105,27 @@ uint32_t rc3ds_metrics_read(rc3ds_metrics *metrics, uint32_t cursor, rc3ds_frame
     }
     *start = first;
     return count;
+}
+
+rc3ds_slowest_frame_response rc3ds_metrics_slowest(rc3ds_metrics *metrics, uint32_t first,
+                                                   uint32_t last)
+{
+    rc3ds_slowest_frame_response slowest = {0};
+    uint32_t earliest = RC3DS_METRICS_NAMELESS;
+    for (uint32_t end = atomic_load(&metrics->recorded);
+         end > oldest_kept(atomic_load(&metrics->reserved)); end--) {
+        uint32_t name = metrics->names[(end - 1) % RC3DS_METRICS_FRAMES];
+        rc3ds_frame_sample frame = metrics->frames[(end - 1) % RC3DS_METRICS_FRAMES];
+        if (name >= earliest)
+            continue;
+        earliest = name;
+        if (frame.held != 0 || name < first || name > last)
+            continue;
+        slowest.timed++;
+        if (slowest.timed == 1 || frame.cpu_us > slowest.cpu_us) {
+            slowest.frame = name;
+            slowest.cpu_us = frame.cpu_us;
+        }
+    }
+    return slowest;
 }

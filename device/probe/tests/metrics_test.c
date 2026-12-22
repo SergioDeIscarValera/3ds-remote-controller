@@ -167,6 +167,61 @@ static void only_the_frame_held_for_stepping_is_marked(void)
     CHECK(out[1].held == 0 && out[1].frame_us == 16700);
 }
 
+static void recorded_frame(uint32_t number, uint32_t cpu, uint64_t *now)
+{
+    *now += cpu;
+    rc3ds_metrics_frame(&metrics, *now, 0);
+    rc3ds_metrics_name(&metrics, number);
+}
+
+static void the_slowest_frame_is_found_by_its_number_in_the_recording(void)
+{
+    uint64_t now = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+    rc3ds_metrics_frame(&metrics, now, 0);
+
+    recorded_frame(40, 9000, &now);
+    recorded_frame(41, 3000, &now);
+    recorded_frame(42, 7000, &now);
+    recorded_frame(43, 2000, &now);
+
+    rc3ds_slowest_frame_response all = rc3ds_metrics_slowest(&metrics, 0, 43);
+    rc3ds_slowest_frame_response late = rc3ds_metrics_slowest(&metrics, 41, 43);
+    CHECK(all.frame == 40 && all.cpu_us == 9000 && all.timed == 4);
+    CHECK(late.frame == 42 && late.cpu_us == 7000 && late.timed == 3);
+    CHECK(rc3ds_metrics_slowest(&metrics, 44, 90).timed == 0);
+}
+
+static void a_frame_that_was_held_or_replayed_is_not_the_slowest(void)
+{
+    uint64_t now = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+    rc3ds_metrics_frame(&metrics, now, 0);
+
+    recorded_frame(1, 2000, &now);
+    rc3ds_metrics_held(&metrics);
+    recorded_frame(2, 9000, &now);
+    recorded_frame(RC3DS_METRICS_NAMELESS, 8000, &now);
+
+    rc3ds_slowest_frame_response slowest = rc3ds_metrics_slowest(&metrics, 0, 9);
+    CHECK(slowest.frame == 1 && slowest.cpu_us == 2000 && slowest.timed == 1);
+}
+
+static void a_frame_that_the_game_went_back_from_is_forgotten(void)
+{
+    uint64_t now = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+    rc3ds_metrics_frame(&metrics, now, 0);
+
+    recorded_frame(1, 2000, &now);
+    recorded_frame(2, 9000, &now);
+    recorded_frame(3, 9500, &now);
+    recorded_frame(2, 3000, &now);
+
+    rc3ds_slowest_frame_response slowest = rc3ds_metrics_slowest(&metrics, 0, 9);
+    CHECK(slowest.frame == 2 && slowest.cpu_us == 3000 && slowest.timed == 2);
+}
+
 int main(void)
 {
     RUN(the_first_mark_only_starts_a_frame);
@@ -180,5 +235,8 @@ int main(void)
     RUN(a_cursor_beyond_the_last_frame_reads_from_the_oldest);
     RUN(gpu_time_is_the_change_in_its_total_across_a_wrap);
     RUN(only_the_frame_held_for_stepping_is_marked);
+    RUN(the_slowest_frame_is_found_by_its_number_in_the_recording);
+    RUN(a_frame_that_was_held_or_replayed_is_not_the_slowest);
+    RUN(a_frame_that_the_game_went_back_from_is_forgotten);
     return check_failures == 0 ? 0 : 1;
 }

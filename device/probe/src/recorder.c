@@ -274,6 +274,12 @@ void rc3ds_recorder_pad(rc3ds_recorder *recorder, const rc3ds_pad *pad)
         rc3ds_journal_write_pad(&recorder->journal, pad);
 }
 
+uint32_t rc3ds_recorder_records(rc3ds_recorder *recorder)
+{
+    return atomic_load(&recorder->mode) == RC3DS_RECORDER_RECORDS ? recorder->frame
+                                                                  : RC3DS_RECORDER_NOWHERE;
+}
+
 void rc3ds_recorder_take_over(rc3ds_recorder *recorder)
 {
     atomic_store(&recorder->taken_over, true);
