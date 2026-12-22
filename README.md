@@ -37,6 +37,7 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 - **Input, played for you.** Buttons, touches and circle pad moves, timed in frames. A press of A is back on the host, read by the game, in 46 ms.
 - **Frame stepping.** Launch a game paused, queue input, step it 70 frames: the same state and the same screenshot, byte for byte, on every run.
 - **Performance budgets.** Frame, CPU and GPU times and memory, with percentiles and the longest frames. `--assert 'frame.p95<=16.8ms'` turns them into an exit status for CI.
+- **A profiler for the frame that already happened.** `rc3ds profile` shows which functions of the running game take its time, without another build. With `--slowest`, a recorded game goes back to its worst frame, runs it again under the profiler, and returns to where it was.
 - **Crashes with source lines.** Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
 - **Any variable, by its name.** `rc3ds peek 'enemies[2].health'` reads it and `rc3ds poke lives 99` sets it, with nothing added to the game.
 - **The game's own values.** `rc3ds_watch_i32("score", &score)` in the game, `rc3ds state score` on the host. Built without the probe, the calls compile to nothing.
@@ -146,6 +147,16 @@ uv run rc3ds resume
 ```
 
 A game recorded with `rc3ds record`, or `rc3ds run --record`, goes back to any frame it still keeps, and is held there. `step` and `replay` run the same frames again with the time and the input they had; `resume` goes on playing from there. After a crash, go back a second, look at the variables, fix the code and reload it: `replay --loop` shows the fix in the frames that broke. Video memory, files and the network do not go back; [the architecture](docs/architecture.md#limits) lists the limits.
+
+### Find what is slow
+
+```sh
+uv run rc3ds profile
+uv run rc3ds profile --slowest
+uv run rc3ds profile --at 1520 --out frame.json
+```
+
+`rc3ds profile` hooks the game's functions while it runs, times 30 frames and takes the hooks out: a table of the functions with their own time, their total time and their calls, the calls of the busiest frame as a tree, and the waits apart from the work. A game that is being recorded can be asked about its past: `--slowest` goes back to the recorded frame that kept the CPU busy for longest, `--at` to any other, and the game then returns to where it was. `--out` saves every call for [ui.perfetto.dev](https://ui.perfetto.dev) to draw on a time line.
 
 ### Test it
 

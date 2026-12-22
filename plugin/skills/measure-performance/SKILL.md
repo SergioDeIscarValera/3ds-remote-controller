@@ -1,6 +1,6 @@
 ---
 name: measure-performance
-description: Measure a 3DS game's frame time, CPU and GPU time and memory on a real console with the rc3ds probe, and check performance budgets. Use when asked whether a 3DS game holds 60 fps, why it stutters or slows down, how much memory it uses, or to guard performance in tests.
+description: Measure a 3DS game's frame time, CPU and GPU time and memory on a real console with the rc3ds probe, and check performance budgets. Use when asked whether a 3DS game holds 60 fps, why it stutters or slows down, how much memory it uses, which function is slow, or to guard performance in tests.
 ---
 
 # Measure a 3DS game's performance
@@ -21,6 +21,16 @@ Read it this way:
 - The CPU time is the main thread's time between its waits for the GPU and the vertical blank. A CPU time close to the frame time means the game is CPU bound.
 - A high GPU time with a low CPU time means it is GPU bound: fewer draws, smaller textures or simpler shaders.
 - A few long frames among short ones are spikes, usually loading or allocation; the longest frames' numbers tell when they happened.
+
+## Find the cause
+
+`profile_game()` names the functions that take the time of the next 30 frames. It needs no other build and no change to the game: its table gives each function's own time, its total with what it called, and its calls per frame, and the tree shows who called whom in the busiest frame. Waits for the GPU and the display stand apart, so a high time there means the CPU is not the problem.
+
+For a spike, record first and ask about the past:
+
+1. `record_game()`, or `run_game(elf=..., record=true)` from the first frame. Play until the game has stuttered.
+2. `profile_game(at="slowest")` goes back to the recorded frame that kept the CPU busy for longest, runs it again under the profiler, and returns the game to where it was. `at=1520` does so for any recorded frame.
+3. Change the slowest function, build, `reload_game(elf=...)`, and `profile_game(at=...)` the same frame again: the same input and the same state, so the difference is the change.
 
 ## Check budgets
 
