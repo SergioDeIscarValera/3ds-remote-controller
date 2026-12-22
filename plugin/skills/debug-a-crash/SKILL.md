@@ -24,10 +24,21 @@ Without the ELF the report still has the addresses; ask for the ELF rather than 
 
 `read_variables(names=[...])` still reads the crashed game's variables, such as the pointer or the index behind the fault.
 
+## Go back before it
+
+A game that is being recorded can leave the crash and be looked at on its way there. Start it with `run_game(elf=..., record=true)`, or record one that runs with `record_game()`, and reproduce the crash. Then:
+
+1. `rewind_game(frames=30)` takes it back out of the crash, held half a second before. `rewind_game(to_change="player.target")` takes it to the last frame that changed a variable, and tells the value before and after: the shortest way from a bad value to the code that wrote it.
+2. `step_frames(frames=1)` runs the same frames again, with the time and the input they had. `read_variables(names=[...])` and `take_screenshot()` at each one show how it got there.
+3. Fix the code, build the ELF and call `reload_game(elf=...)`: the fix goes into the recorded frames too.
+4. `replay_game()` plays the frames up to where it crashed. It must pass them now. `replay_game(loop=60)` plays them again and again, for what has to be seen.
+
+Video memory, files, the network and the game's own threads do not go back. A replay that asks for the time or the input in another way than was recorded is reported with the frame where it strayed: a fix may do so on purpose.
+
 ## Fix it while it waits
 
 Within the 30 s, change the code, build the ELF and call `reload_game(elf=...)`. The game goes on from the start of the frame that crashed, with the new code and the state it had, so the fix is tried in the very situation that broke. Too late, or a fix that cannot go in place: `run_game(elf=...)` starts the game over, also out of a crash.
 
 ## Reproduce it, then prove the fix
 
-Write the input that led to the crash as a scenario, launched paused so it replays on the same frames, and run it with `run_test`; the failure includes the crash report. Fix the code, rebuild, `run_game(elf=...)`, and run the scenario again: it must pass before the crash is called fixed.
+Write the input that led to the crash as a scenario, launched paused so it replays on the same frames, and run it with `run_test`; the failure includes the crash report. Fix the code, rebuild, `run_game(elf=...)`, and run the scenario again: it must pass before the crash is called fixed. For a crash that comes seldom, leave the game recording until it does: the last seconds are then there to go back to.

@@ -34,12 +34,13 @@ The game's source does not change. Keep the ELF next to the CIA: crash reports n
    - What cannot change in place, such as the size of a structure or variable, is refused with the reason and nothing is touched: use `run_game(elf=...)`.
    - Objects the game allocated keep the layout they had. After moving the members of a structure that lives on the heap, use `run_game` too.
 3. `read_variables(names=["player.position.x", "enemies[2]"])` reads any variable by its name in the source, and `set_variable(name="lives", value="99")` changes it, to try a value before writing it down or to reach a situation at once.
-4. `install_title(cia_path=..., launch=true, wait_for_game=true)` and `launch_title(title_id=..., wait_for_game=true)` install and launch in full, when no game runs. While one runs, the agent is closed: `stop_game()` first.
-5. Check that it runs:
+4. `run_game(elf=..., record=true)` also records the game from its first frame, and `record_game()` one that runs already. `rewind_game(frames=120)` then takes it back, to try a change again from the same situation, and `replay_game()` plays those frames again.
+5. `install_title(cia_path=..., launch=true, wait_for_game=true)` and `launch_title(title_id=..., wait_for_game=true)` install and launch in full, when no game runs. While one runs, the agent is closed: `stop_game()` first.
+6. Check that it runs:
    - `take_screenshot(screen="top")` returns half the image of `both`, so ask for both screens only when the bottom one matters.
    - `read_game_log()` returns what the game printed; pass its `next_cursor` back as `cursor` to read only what is new.
    - `play_input(steps=[...], screenshot=true)` presses and returns the screens afterwards, in one call.
-6. `stop_game()` ends the game and returns to the agent.
+7. `stop_game()` ends the game and returns to the agent.
 
 `paused=true` on `run_game` or a launch holds the game at the start of its first frame, so a test starts from frame 0; `step_frames` then runs it.
 
