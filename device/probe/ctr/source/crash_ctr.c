@@ -1,19 +1,25 @@
 #include "crash_ctr.h"
 
+#include "frame_start_ctr.h"
 #include "rc3ds/ctr_memory.h"
 
 #include <3ds.h>
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #define HANDLER_STACK_SIZE 0x2000
 #define HOLD_MS 30000u
-#define HOLD_POLL_NS 50000000LL
+#define HOLD_POLL_NS 5000000LL
+#define RESUME_POLL_NS 1000000LL
+#define RESUME_POLLS 1000
 #define MESSAGE_CAPACITY 256
 
 static rc3ds_crash crash;
 static bool (*leave_now)(void);
+static atomic_bool resumable;
+static atomic_bool resume_wanted;
 static u8 handler_stack[HANDLER_STACK_SIZE] __attribute__((aligned(8)));
 
 __attribute__((constructor)) static void prepare_crash(void)
@@ -29,9 +35,32 @@ const rc3ds_crash *ctr_crash(void)
 __attribute__((noreturn)) static void hold_then_leave(void)
 {
     u64 deadline = osGetTime() + HOLD_MS;
-    while (leave_now != NULL && !leave_now() && osGetTime() < deadline)
+    atomic_store(&resumable, threadGetCurrent() == NULL && ctr_frame_start_known());
+    while (leave_now != NULL && !leave_now() && osGetTime() < deadline) {
+        if (atomic_exchange(&resume_wanted, false)) {
+            atomic_store(&resumable, false);
+            rc3ds_crash_forget(&crash);
+            ctr_frame_start_again();
+        }
         svcSleepThread(HOLD_POLL_NS);
+    }
     exit(EXIT_FAILURE);
+}
+
+rc3ds_live_result ctr_crash_resume(void)
+{
+    if (!rc3ds_crash_happened(&crash))
+        return RC3DS_LIVE_NOT_CRASHED;
+    if (!atomic_load(&resumable))
+        return RC3DS_LIVE_CANNOT_RESUME;
+    atomic_store(&resume_wanted, true);
+    for (int poll = 0; poll < RESUME_POLLS; poll++) {
+        if (!rc3ds_crash_happened(&crash))
+            return RC3DS_LIVE_DONE;
+        svcSleepThread(RESUME_POLL_NS);
+    }
+    atomic_store(&resume_wanted, false);
+    return RC3DS_LIVE_CANNOT_RESUME;
 }
 
 static size_t stack_size_at(u32 sp)

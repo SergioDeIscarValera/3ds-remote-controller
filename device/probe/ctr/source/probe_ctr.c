@@ -3,6 +3,7 @@
 
    aptMainLoop  the first call starts the probe; it returns false once the host asks
                 the game to stop, so the game leaves its loop and runs its own cleanup.
+                frame_start_ctr.c wraps it and calls ctr_main_loop here.
    socInit      the probe and the game share one soc:u session, which libctru cannot
    socExit      open twice and closes without counting its users.
    __libctru_exit  a title the system launched ends with its memory still mapped.
@@ -22,16 +23,19 @@
    the main thread's waits, so each frame's CPU time leaves them out.
 
    Each call to aptMainLoop also copies the values the game watches through
-   rc3ds_game.h, and hands over the frame on screen when a screenshot is waiting
-   for it, since no frame is being drawn there. When the host pauses or steps
-   the game, aptMainLoop holds there: it still hands over screenshots and runs
+   rc3ds_game.h, and runs what waits for a moment when no frame is being drawn:
+   handing over the frame on screen, or changing the game's code. When the host
+   pauses or steps the game, aptMainLoop holds there: it still runs that work and
    libctru's own aptMainLoop, so the HOME Menu and closing the game still work.
 
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
 #include "crash_ctr.h"
+#include "frame_job_ctr.h"
+#include "frame_start_ctr.h"
 #include "input_ctr.h"
+#include "live_ctr.h"
 #include "metrics_ctr.h"
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
@@ -284,10 +288,19 @@ static bool leave_after_crash(void)
     return !probe.running || rc3ds_probe_stop_requested(&probe.probe);
 }
 
+static uint64_t draw_run(void)
+{
+    uint64_t run = 0;
+    if (probe.randomness_up)
+        random_bytes(NULL, (uint8_t *)&run, sizeof run);
+    return run;
+}
+
 static void start(void)
 {
     probe.started = true;
     ctr_crash_watch(leave_after_crash);
+    bool randomness = start_randomness();
     rc3ds_probe_config config = {
         .log = &output.log,
         .screens = {ctr_screens_capture, NULL},
@@ -297,13 +310,14 @@ static void start(void)
         .memory = {ctr_memory_status, NULL},
         .state = rc3ds_game_state(),
         .pacer = &probe.pacer,
+        .live = ctr_live_port(draw_run()),
     };
-    ctr_screens_init();
+    ctr_frame_jobs_init();
     rc3ds_pacer_init(&probe.pacer);
     follow_the_launch();
     rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
-    if (!start_randomness())
+    if (!randomness)
         return;
     rc3ds_keys_init(&probe.keys, "sdmc:", random_bytes);
     if (!start_sockets()) {
@@ -340,7 +354,7 @@ static bool hold(void)
     while (rc3ds_pacer_holding(&probe.pacer)) {
         if (stop_requested())
             return true;
-        ctr_screens_between_frames();
+        ctr_frame_jobs_between_frames();
         if (!__real_aptMainLoop())
             return false;
         svcSleepThread(HOLD_POLL_NS);
@@ -348,14 +362,15 @@ static bool hold(void)
     return true;
 }
 
-bool __wrap_aptMainLoop(void)
+bool ctr_main_loop(void)
 {
+    ctr_frame_start_keep_stack();
     ctr_metrics_frame();
     rc3ds_state_frame(rc3ds_game_state());
     capture_output();
     if (!probe.started)
         start();
-    ctr_screens_between_frames();
+    ctr_frame_jobs_between_frames();
     ctr_metrics_wait_begin();
     bool keep_running = __real_aptMainLoop();
     if (keep_running && probe.running && rc3ds_pacer_frame(&probe.pacer))

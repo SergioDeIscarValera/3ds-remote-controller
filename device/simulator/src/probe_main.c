@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "arguments.h"
+#include "game_memory.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
 #include "rc3ds/keys.h"
@@ -40,7 +41,9 @@
    It watches the frames it drew as "frames", the times A was pressed as
    "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as
    "scene" until A is first pressed, then "playing". Paused or stepped, it holds
-   at the start of a frame and goes on serving. */
+   at the start of a frame and goes on serving. A host that changes the game while it
+   runs finds the memory game_memory.h describes; a crashed simulator that is resumed
+   ticks and reads input again. */
 enum { SD_PATH_CAPACITY = 512 };
 
 static void random_bytes(void *context, uint8_t *out, size_t size)
@@ -210,6 +213,7 @@ int main(int argc, char **argv)
         .memory = {read_memory, NULL},
         .state = rc3ds_game_state(),
         .pacer = &pacer,
+        .live = game_memory_open(directory, &crashes),
     };
     watch(&values);
     rc3ds_probe_init(&probe, &probe_config);

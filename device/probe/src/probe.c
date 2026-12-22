@@ -200,6 +200,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     atomic_init(&probe->stop_requested, false);
     probe->config = *config;
     rc3ds_screenshot_service_init(&probe->screenshots, config->screens);
+    rc3ds_live_init(&probe->live, &config->live);
     probe->routes[0] = (rc3ds_route){RC3DS_TYPE_PROBE_STOP, handle_stop, probe};
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
     probe->routes[2] =
@@ -213,6 +214,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[8] = (rc3ds_route){RC3DS_TYPE_MEMORY_STATUS, handle_memory_status, probe};
     probe->routes[9] = (rc3ds_route){RC3DS_TYPE_STATE_READ, handle_state_read, probe};
     probe->routes[10] = (rc3ds_route){RC3DS_TYPE_FRAME_CONTROL, handle_frame_control, probe};
+    rc3ds_live_routes(&probe->live, &probe->routes[11]);
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
