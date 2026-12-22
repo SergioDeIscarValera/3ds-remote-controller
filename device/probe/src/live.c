@@ -62,6 +62,7 @@ static void handle_info(void *context, const rc3ds_request *request)
         .loop = frame.loop,
         .stack = frame.stack,
         .stack_size = frame.stack_size,
+        .starts = live->port.starts(live->port.context),
     };
     rc3ds_request_reply(request, &RC3DS_LIVE_INFO_RESPONSE_LAYOUT, &info);
 }
@@ -162,6 +163,38 @@ static void handle_resume(void *context, const rc3ds_request *request)
         rc3ds_request_reply(request, &RC3DS_CRASH_RESUME_RESPONSE_LAYOUT, NULL);
 }
 
+/* The memory of a list the host left in the game, or NULL. */
+static const void *list_at(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size)
+{
+    if (count > UINT32_MAX / size)
+        return NULL;
+    return live->port.reach(live->port.context, address, count * size, false);
+}
+
+static void handle_restart(void *context, const rc3ds_request *request)
+{
+    const rc3ds_live *live = context;
+    rc3ds_game_restart_request wanted;
+    if (!rc3ds_request_decode(request, &RC3DS_GAME_RESTART_REQUEST_LAYOUT, &wanted))
+        return;
+    const void *copies = list_at(live, wanted.copies, wanted.copy_count, RC3DS_MEMORY_COPY_SIZE);
+    const void *constructors =
+        list_at(live, wanted.constructors, wanted.constructor_count, sizeof(uint32_t));
+    rc3ds_live_restart restart = {
+        .copies = {copies, wanted.copy_count * RC3DS_MEMORY_COPY_SIZE},
+        .constructors = constructors,
+        .constructor_count = wanted.constructor_count,
+        .paused = wanted.paused != 0,
+    };
+    rc3ds_live_result result = copies == NULL || constructors == NULL
+                                   ? RC3DS_LIVE_UNREACHABLE
+                                   : live->port.restart(live->port.context, &restart);
+    if (result != RC3DS_LIVE_DONE)
+        refuse(request, result);
+    else
+        rc3ds_request_reply(request, &RC3DS_GAME_RESTART_RESPONSE_LAYOUT, NULL);
+}
+
 void rc3ds_live_routes(rc3ds_live *live, rc3ds_route *routes)
 {
     routes[0] = (rc3ds_route){RC3DS_TYPE_LIVE_INFO, handle_info, live};
@@ -171,4 +204,5 @@ void rc3ds_live_routes(rc3ds_live *live, rc3ds_route *routes)
     routes[4] = (rc3ds_route){RC3DS_TYPE_MEMORY_RESERVE, handle_reserve, live};
     routes[5] = (rc3ds_route){RC3DS_TYPE_MEMORY_PATCH, handle_patch, live};
     routes[6] = (rc3ds_route){RC3DS_TYPE_CRASH_RESUME, handle_resume, live};
+    routes[7] = (rc3ds_route){RC3DS_TYPE_GAME_RESTART, handle_restart, live};
 }

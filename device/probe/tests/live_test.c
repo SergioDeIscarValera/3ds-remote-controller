@@ -20,6 +20,8 @@ typedef struct {
     rc3ds_live_result outcome;
     uint32_t reserved;
     int resumes;
+    uint32_t starts;
+    rc3ds_live_restart restart;
 } fake_game;
 
 typedef struct {
@@ -93,6 +95,20 @@ static rc3ds_live_result resume(void *context)
     return game->outcome;
 }
 
+static rc3ds_live_result restart(void *context, const rc3ds_live_restart *wanted)
+{
+    fake_game *game = context;
+    game->restart = *wanted;
+    game->starts++;
+    return game->outcome;
+}
+
+static uint32_t starts(void *context)
+{
+    const fake_game *game = context;
+    return game->starts;
+}
+
 static void start(fixture *test)
 {
     memset(test, 0, sizeof *test);
@@ -110,6 +126,8 @@ static void start(fixture *test)
         .patch = patch,
         .frame = frame,
         .resume = resume,
+        .restart = restart,
+        .starts = starts,
     };
     rc3ds_live_init(&test->live, &port);
     rc3ds_live_routes(&test->live, test->routes);
@@ -212,6 +230,7 @@ static void the_info_tells_the_run_the_islands_and_the_loop(void)
     CHECK(info.islands == CODE + 0x1000 && info.islands_size == 0x1000);
     CHECK(info.reserved == 20);
     CHECK(info.loop == CODE + 8 && info.stack == HEAP && info.stack_size == 16);
+    CHECK(info.starts == 0);
 }
 
 static void memory_reads_as_it_is_and_only_where_it_is(void)
@@ -322,6 +341,50 @@ static void a_game_resumes_only_after_a_crash_it_can_leave(void)
     CHECK(error_code(&test, &reply) == RC3DS_ERROR_CODE_INVALID_STATE);
 }
 
+static void a_restart_takes_its_lists_from_the_games_memory(void)
+{
+    static fixture test;
+    rc3ds_live_info_response info;
+    rc3ds_game_restart_request wanted = {
+        .copies = HEAP,
+        .copy_count = 2,
+        .constructors = HEAP + 2 * RC3DS_MEMORY_COPY_SIZE,
+        .constructor_count = 1,
+        .paused = 1,
+    };
+    start(&test);
+    put_copy(test.game.heap + RC3DS_MEMORY_COPY_SIZE, (rc3ds_memory_copy){CODE, 0, 9});
+
+    rc3ds_frame_header reply =
+        exchange(&test, RC3DS_TYPE_GAME_RESTART, &RC3DS_GAME_RESTART_REQUEST_LAYOUT, &wanted);
+
+    const rc3ds_live_restart *restart = &test.game.restart;
+    CHECK(reply.type == RC3DS_TYPE_GAME_RESTART);
+    CHECK(rc3ds_live_copy_count(restart->copies) == 2);
+    CHECK(rc3ds_live_copy_at(restart->copies, 1).size == 9);
+    CHECK((const uint8_t *)restart->constructors == test.game.heap + 2 * RC3DS_MEMORY_COPY_SIZE);
+    CHECK(restart->constructor_count == 1 && restart->paused);
+    reply = exchange(&test, RC3DS_TYPE_LIVE_INFO, NULL, NULL);
+    CHECK(decode(&test, &reply, &RC3DS_LIVE_INFO_RESPONSE_LAYOUT, &info) && info.starts == 1);
+}
+
+static void a_restart_with_a_list_outside_the_game_is_refused(void)
+{
+    static fixture test;
+    const uint32_t too_many[] = {AREA_SIZE / RC3DS_MEMORY_COPY_SIZE + 1,
+                                 UINT32_MAX / RC3DS_MEMORY_COPY_SIZE + 2};
+    start(&test);
+
+    for (size_t index = 0; index < sizeof too_many / sizeof too_many[0]; index++) {
+        rc3ds_game_restart_request wanted = {
+            .copies = HEAP, .copy_count = too_many[index], .constructors = HEAP};
+        rc3ds_frame_header reply =
+            exchange(&test, RC3DS_TYPE_GAME_RESTART, &RC3DS_GAME_RESTART_REQUEST_LAYOUT, &wanted);
+        CHECK(error_code(&test, &reply) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    }
+    CHECK(test.game.starts == 0);
+}
+
 int main(void)
 {
     RUN(the_info_tells_the_run_the_islands_and_the_loop);
@@ -332,5 +395,7 @@ int main(void)
     RUN(a_patch_makes_every_copy);
     RUN(a_patch_that_cannot_be_made_is_refused_with_the_reason);
     RUN(a_game_resumes_only_after_a_crash_it_can_leave);
+    RUN(a_restart_takes_its_lists_from_the_games_memory);
+    RUN(a_restart_with_a_list_outside_the_game_is_refused);
     return check_failures == 0 ? 0 : 1;
 }

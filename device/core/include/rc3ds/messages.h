@@ -49,6 +49,7 @@ enum {
     RC3DS_TYPE_MEMORY_RESERVE = 143,
     RC3DS_TYPE_MEMORY_PATCH = 144,
     RC3DS_TYPE_CRASH_RESUME = 145,
+    RC3DS_TYPE_GAME_RESTART = 146,
 };
 
 enum {
@@ -403,6 +404,7 @@ typedef struct {
     uint32_t loop;
     uint32_t stack;
     uint32_t stack_size;
+    uint32_t starts;
 } rc3ds_live_info_response;
 
 typedef struct {
@@ -439,6 +441,14 @@ typedef struct {
 typedef struct {
     rc3ds_span copies;
 } rc3ds_memory_patch_request;
+
+typedef struct {
+    uint32_t copies;
+    uint32_t copy_count;
+    uint32_t constructors;
+    uint32_t constructor_count;
+    uint8_t paused;
+} rc3ds_game_restart_request;
 
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
@@ -526,8 +536,10 @@ extern const rc3ds_layout RC3DS_MEMORY_PATCH_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_MEMORY_PATCH_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_CRASH_RESUME_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_CRASH_RESUME_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_GAME_RESTART_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_GAME_RESTART_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 86
+#define RC3DS_LAYOUT_COUNT 88
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

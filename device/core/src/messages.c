@@ -393,8 +393,9 @@ static const rc3ds_field LIVE_INFO_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_live_info_response, loop)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_live_info_response, stack)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_live_info_response, stack_size)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_live_info_response, starts)},
 };
-const rc3ds_layout RC3DS_LIVE_INFO_RESPONSE_LAYOUT = {RC3DS_TYPE_LIVE_INFO, 7, LIVE_INFO_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_LIVE_INFO_RESPONSE_LAYOUT = {RC3DS_TYPE_LIVE_INFO, 8, LIVE_INFO_RESPONSE_FIELDS};
 
 static const rc3ds_field MEMORY_READ_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_memory_read_request, address)},
@@ -446,6 +447,17 @@ const rc3ds_layout RC3DS_MEMORY_PATCH_RESPONSE_LAYOUT = {RC3DS_TYPE_MEMORY_PATCH
 const rc3ds_layout RC3DS_CRASH_RESUME_REQUEST_LAYOUT = {RC3DS_TYPE_CRASH_RESUME, 0, NULL};
 
 const rc3ds_layout RC3DS_CRASH_RESUME_RESPONSE_LAYOUT = {RC3DS_TYPE_CRASH_RESUME, 0, NULL};
+
+static const rc3ds_field GAME_RESTART_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_game_restart_request, copies)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_game_restart_request, copy_count)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_game_restart_request, constructors)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_game_restart_request, constructor_count)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_game_restart_request, paused)},
+};
+const rc3ds_layout RC3DS_GAME_RESTART_REQUEST_LAYOUT = {RC3DS_TYPE_GAME_RESTART, 5, GAME_RESTART_REQUEST_FIELDS};
+
+const rc3ds_layout RC3DS_GAME_RESTART_RESPONSE_LAYOUT = {RC3DS_TYPE_GAME_RESTART, 0, NULL};
 
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
@@ -534,4 +546,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_MEMORY_PATCH_RESPONSE_LAYOUT,
     &RC3DS_CRASH_RESUME_REQUEST_LAYOUT,
     &RC3DS_CRASH_RESUME_RESPONSE_LAYOUT,
+    &RC3DS_GAME_RESTART_REQUEST_LAYOUT,
+    &RC3DS_GAME_RESTART_RESPONSE_LAYOUT,
 };

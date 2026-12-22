@@ -40,6 +40,7 @@ static struct {
     uint32_t heap_used;
     uint8_t islands[ISLANDS_CAPACITY];
     rc3ds_crash *crash;
+    uint32_t starts;
 } memory;
 
 static uint32_t word_at(const uint8_t *bytes)
@@ -119,15 +120,35 @@ static rc3ds_live_result patch(void *context, rc3ds_span copies)
     for (uint32_t index = 0; index < count; index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
         if (reach(context, copy.target, copy.size, false) == NULL ||
-            reach(context, copy.source, copy.size, false) == NULL)
+            (copy.source != 0 && reach(context, copy.source, copy.size, false) == NULL))
             return RC3DS_LIVE_UNREACHABLE;
     }
     for (uint32_t index = 0; index < count; index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
-        memcpy(reach(context, copy.target, copy.size, false),
-               reach(context, copy.source, copy.size, false), copy.size);
+        void *target = reach(context, copy.target, copy.size, false);
+        if (copy.source == 0)
+            memset(target, 0, copy.size);
+        else
+            memcpy(target, reach(context, copy.source, copy.size, false), copy.size);
     }
     return RC3DS_LIVE_DONE;
+}
+
+/* The game is not run, so a test runs the constructors itself. */
+static rc3ds_live_result restart(void *context, const rc3ds_live_restart *wanted)
+{
+    rc3ds_live_result result = patch(context, wanted->copies);
+    if (result == RC3DS_LIVE_DONE) {
+        rc3ds_crash_forget(memory.crash);
+        memory.starts++;
+    }
+    return result;
+}
+
+static uint32_t starts(void *context)
+{
+    (void)context;
+    return memory.starts;
 }
 
 /* The stack is all zeros until a test writes the return addresses it wants there. */
@@ -149,6 +170,7 @@ static rc3ds_live_result resume(void *context)
 rc3ds_live_port game_memory_open(const char *directory, rc3ds_crash *crash)
 {
     memory.crash = crash;
+    memory.starts = 1;
     memory.heap_used = HEAP_START_OF_MALLOC;
     load_game(directory);
     add_region(HEAP, sizeof memory.heap, memory.heap, true);
@@ -162,5 +184,7 @@ rc3ds_live_port game_memory_open(const char *directory, rc3ds_crash *crash)
         .patch = patch,
         .frame = frame,
         .resume = resume,
+        .restart = restart,
+        .starts = starts,
     };
 }

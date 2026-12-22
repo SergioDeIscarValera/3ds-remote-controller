@@ -847,6 +847,7 @@ class LiveInfoResponse(Message):
         Field("loop", FieldType.U32),
         Field("stack", FieldType.U32),
         Field("stack_size", FieldType.U32),
+        Field("starts", FieldType.U32),
     )
 
     run: int
@@ -856,6 +857,7 @@ class LiveInfoResponse(Message):
     loop: int
     stack: int
     stack_size: int
+    starts: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -955,4 +957,28 @@ class CrashResumeRequest(Message):
 @dataclass(frozen=True, slots=True)
 class CrashResumeResponse(Message):
     TYPE: ClassVar[int] = 145
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GameRestartRequest(Message):
+    TYPE: ClassVar[int] = 146
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("copies", FieldType.U32),
+        Field("copy_count", FieldType.U32),
+        Field("constructors", FieldType.U32),
+        Field("constructor_count", FieldType.U32),
+        Field("paused", FieldType.U8),
+    )
+
+    copies: int
+    copy_count: int
+    constructors: int
+    constructor_count: int
+    paused: int
+
+
+@dataclass(frozen=True, slots=True)
+class GameRestartResponse(Message):
+    TYPE: ClassVar[int] = 146
     FIELDS: ClassVar[tuple[Field, ...]] = ()
