@@ -169,7 +169,7 @@ uv run rc3ds test ../examples/probe-demo/scenarios --in-place
 
 `--in-place` has the running game start over for each scenario instead of launching it again.
 
-The tests marked `hardware` run the whole loop on a console with the probe demo, its scenarios included. They need the agent app open on the console named by `RC3DS_HOST`; the other tests do not run them.
+The tests marked `hardware` run the whole loop on a console with the probe demo, its scenarios included, then change, record and take back the hot reload example. They need the agent app open on the console named by `RC3DS_HOST`; the other tests do not run them.
 
 ```sh
 make -C examples/probe-demo cia
