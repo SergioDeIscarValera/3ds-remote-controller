@@ -241,6 +241,8 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 - A reload does not follow C++ exceptions through the code it replaced, and objects on the heap keep the layout they had.
 - To start over, a game must return from `main` when `aptMainLoop` returns false, as devkitPro's template does.
 - Video memory, files, the network and what the game's own threads do are not recorded. A thread that starts or ends begins the recording anew.
+- A game's own threads do not go back with it: their registers and what the kernel holds for them stay as they are. One that held a lock, or waited for one, at the moment the game goes back to finds the lock as it was then. The recording also misses threads made with `svcCreateThread` instead of libctru's `threadCreate`.
+- An `aptHook` added after a moment is gone from the game that goes back to it.
 - The end of a sound buffer comes from the DSP at its own time. A game that decides by it may stray in a replay.
 - A game that crashed on another thread than its main one can only be stopped.
 
