@@ -1,9 +1,7 @@
-/* Changes the game's code while it runs. The kernel maps code read-only and keeps the
-   instruction cache apart from the data cache; svcControlProcessMemory lifts the first
-   and Luma3DS's own kernel calls see to the second. A page is writable only while a
-   patch is applied, so a stray write of the game still faults. */
+/* Serves the game's memory, and changes it between two frames. */
 #include "live_ctr.h"
 
+#include "code_ctr.h"
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
@@ -18,44 +16,8 @@
 #define ANYTHING (MEMPERM_READ | MEMPERM_WRITE | MEMPERM_EXECUTE)
 #define FRAME_TIMEOUT_NS 1000000000LL
 
-static struct {
-    Handle process;
-    bool islands_open;
-} live;
-
 /* Jumps from the game's code to memory a branch does not reach. */
 static u32 islands[PAGE_SIZE / sizeof(u32)] __attribute__((aligned(PAGE_SIZE)));
-
-static void flush_data_cache(void)
-{
-    __asm__ volatile("svc 0x92" ::: "r0", "r1", "r2", "r3", "r12", "memory", "cc");
-}
-
-static void invalidate_instruction_cache(void)
-{
-    __asm__ volatile("svc 0x94" ::: "r0", "r1", "r2", "r3", "r12", "memory", "cc");
-}
-
-void ctr_live_flush_caches(void)
-{
-    flush_data_cache();
-    invalidate_instruction_cache();
-}
-
-static u32 page_of(u32 address)
-{
-    return address & ~PAGE_MASK;
-}
-
-static bool protect(u32 address, u32 size, u32 permission)
-{
-    u32 first = page_of(address);
-    u32 length = page_of(address + size + PAGE_MASK) - first;
-    if (live.process == 0 && R_FAILED(svcDuplicateHandle(&live.process, CUR_PROCESS_HANDLE)))
-        return false;
-    return R_SUCCEEDED(
-        svcControlProcessMemory(live.process, first, 0, length, MEMOP_PROT, permission));
-}
 
 /* Whether every byte of the range is mapped with the permission. */
 static bool allows(u32 address, u32 size, u32 permission)
@@ -92,17 +54,16 @@ static bool write_memory(void *context, uint32_t address, rc3ds_span data)
 static uint32_t reserve(void *context, uint32_t size)
 {
     (void)context;
-    u32 rounded = page_of(size + PAGE_MASK);
+    u32 rounded = (size + PAGE_MASK) & ~PAGE_MASK;
     if (rounded < size)
         return 0;
     void *memory = ctr_room_take(rounded);
-    if (memory == NULL || !protect((u32)memory, rounded, ANYTHING))
+    if (memory == NULL || !ctr_code_allow((u32)memory, rounded, ANYTHING))
         return 0;
     ctr_recording_add_memory(memory, rounded);
     return (uint32_t)memory;
 }
 
-/* Copies one range a mapping at a time, giving each back the permission it had. */
 static bool copy_range(const rc3ds_memory_copy *copy)
 {
     MemInfo memory;
@@ -115,12 +76,10 @@ static bool copy_range(const rc3ds_memory_copy *copy)
         u32 length = memory.base_addr + memory.size - to;
         if (length > copy->size - done)
             length = copy->size - done;
-        bool writable = (memory.perm & MEMPERM_WRITE) != 0;
-        if (!writable && !protect(to, length, memory.perm | MEMPERM_WRITE))
-            return false;
-        ctr_recording_write(to, copy->source == 0 ? NULL : (const void *)(copy->source + done),
-                            length);
-        if (!writable && !protect(to, length, memory.perm))
+        const void *source = copy->source == 0 ? NULL : (const void *)(copy->source + done);
+        if ((memory.perm & MEMPERM_WRITE) != 0)
+            ctr_recording_write(to, source, length);
+        else if (!ctr_code_write(to, source, length, memory.perm))
             return false;
         done += length;
     }
@@ -130,11 +89,12 @@ static bool copy_range(const rc3ds_memory_copy *copy)
 bool ctr_live_apply(rc3ds_span copies)
 {
     bool applied = true;
+    ctr_code_flush_caches();
     for (uint32_t index = 0; index < rc3ds_live_copy_count(copies); index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
         applied = copy_range(&copy) && applied;
     }
-    ctr_live_flush_caches();
+    ctr_code_flush_caches();
     return applied;
 }
 
@@ -204,11 +164,11 @@ static uint32_t starts(void *context)
 
 rc3ds_live_port ctr_live_port(uint64_t run)
 {
-    live.islands_open = protect((u32)islands, sizeof islands, ANYTHING);
+    bool islands_run = ctr_code_allow((u32)islands, sizeof islands, ANYTHING);
     return (rc3ds_live_port){
         .run = run,
         .islands = (uint32_t)islands,
-        .islands_size = live.islands_open ? sizeof islands : 0,
+        .islands_size = islands_run ? sizeof islands : 0,
         .reach = reach,
         .write = write_memory,
         .reserve = reserve,

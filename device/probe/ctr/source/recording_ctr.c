@@ -17,6 +17,7 @@
 #include "recording_ctr.h"
 
 #include "clock_ctr.h"
+#include "code_ctr.h"
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
@@ -237,7 +238,7 @@ static bool keep(void)
     machine now = {.keys = ctr_input()->keys};
     ctr_frame_start_get_registers(now.registers);
     hold_memory_still();
-    ctr_live_flush_caches();
+    ctr_code_flush_caches();
     memory_list memory = game_memory();
     bool kept =
         rc3ds_recorder_keep(recording.recorder, (rc3ds_memory_map){memory.ranges, memory.count},
@@ -269,7 +270,7 @@ __attribute__((noreturn, used)) static void go(void)
     ctr_input()->keys = then->keys;
     rc3ds_pacer_place(recording.pacer, moment->frame, recording.to_run);
     ctr_sound_go_back();
-    ctr_live_flush_caches();
+    ctr_code_flush_caches();
     let_memory_go_on();
     if (recording.citro3d != NULL)
         recording.citro3d(APTHOOK_ONRESTORE, NULL);

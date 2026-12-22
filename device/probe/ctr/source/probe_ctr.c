@@ -298,12 +298,13 @@ static void stop_sockets(void)
     probe.sockets_up = false;
 }
 
-/* Runs before libctru's own exit, so the port is free again when the agent starts. */
+/* Runs before libctru's own exit, so the port is free again when the agent starts. The
+   thread keeps its stack unless it has ended: it may have crashed, or run this itself. */
 static void shut_down(void)
 {
     atomic_store(&probe.quitting, true);
-    threadJoin(probe.thread, JOIN_TIMEOUT_NS);
-    threadFree(probe.thread);
+    if (threadGetCurrent() != probe.thread && threadJoin(probe.thread, JOIN_TIMEOUT_NS) == 0)
+        threadFree(probe.thread);
     rc3ds_endpoint_close_after_replies(&probe.endpoint, RC3DS_ENDPOINT_CLOSE_WAIT_MS);
     probe.running = false;
     stop_sockets();
