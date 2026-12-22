@@ -116,7 +116,6 @@ static struct {
     rc3ds_pacer pacer;
     rc3ds_endpoint endpoint;
     rc3ds_keys keys;
-    rc3ds_security pairings;
     u8 name[NAME_CAPACITY];
 } probe;
 
@@ -239,20 +238,8 @@ static size_t read_console_name(void)
     return length;
 }
 
-/* Looks a key up in a file, for which newlib takes memory from the game's heap. */
-static bool find_key(void *context, const uint8_t id[RC3DS_PAIRING_ID_SIZE],
-                     uint8_t key[RC3DS_PAIRING_KEY_SIZE])
-{
-    (void)context;
-    ctr_recording_hold_still();
-    bool found = probe.pairings.find_key(probe.pairings.context, id, key);
-    ctr_recording_let_go_on();
-    return found;
-}
-
 static bool open_endpoint(void)
 {
-    probe.pairings = rc3ds_keys_security(&probe.keys);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_ANY,
         .port = RC3DS_DEFAULT_PORT,
@@ -263,7 +250,7 @@ static bool open_endpoint(void)
                 .title_id = rc3ds_own_title_id(),
                 .console_id = rc3ds_keys_console_id(&probe.keys),
             },
-        .security = {NULL, find_key, probe.pairings.random},
+        .security = rc3ds_keys_security(&probe.keys),
         .routes = probe.probe.routes,
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {probe.name, (uint32_t)read_console_name()},

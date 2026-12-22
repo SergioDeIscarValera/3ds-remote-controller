@@ -2,21 +2,38 @@
 
 #include "monocypher.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 enum { PATH_CAPACITY = RC3DS_KEYS_ROOT_CAPACITY + 32 };
 
+static size_t read_up_to(int file, uint8_t *out, size_t capacity)
+{
+    size_t size = 0;
+    while (size < capacity) {
+        ssize_t got = read(file, out + size, capacity - size);
+        if (got <= 0)
+            break;
+        size += (size_t)got;
+    }
+    return size;
+}
+
+/* Without a FILE, whose buffer comes from the game's heap: a game that crashed inside malloc
+   holds it for good. */
 static size_t read_whole(const rc3ds_keys *keys, const char *name, uint8_t *out, size_t capacity)
 {
     char path[PATH_CAPACITY];
+    uint8_t more;
     snprintf(path, sizeof path, "%s%s", keys->root, name);
-    FILE *file = fopen(path, "rb");
-    if (file == NULL)
+    int file = open(path, O_RDONLY);
+    if (file < 0)
         return 0;
-    size_t size = fread(out, 1, capacity, file);
-    bool whole = size < capacity || fgetc(file) == EOF;
-    fclose(file);
+    size_t size = read_up_to(file, out, capacity);
+    bool whole = read_up_to(file, &more, sizeof more) == 0;
+    close(file);
     return whole ? size : 0;
 }
 

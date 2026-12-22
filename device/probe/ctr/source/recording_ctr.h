@@ -31,8 +31,7 @@ void ctr_recording_add_memory(void *start, uint32_t size);
 /* Writes to the game's memory, now and in what was recorded of it. */
 void ctr_recording_write(uint32_t address, const void *source, uint32_t size);
 
-/* No thread keeps or puts back the game's memory in between. For a thread of the probe
-   that uses the game's heap. */
+/* No thread keeps or puts back the game's memory in between. */
 void ctr_recording_hold_still(void);
 void ctr_recording_let_go_on(void);
 
