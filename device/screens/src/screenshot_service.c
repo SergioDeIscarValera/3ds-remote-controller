@@ -7,7 +7,7 @@ void rc3ds_screenshot_service_init(rc3ds_screenshot_service *service, rc3ds_scre
 {
     service->source = source;
     service->has_screenshot = false;
-    rc3ds_screen_encoder_init(&service->encoder);
+    rc3ds_screen_encoder_init(&service->encoder, source.allocate);
 }
 
 static bool is_known_encoding(uint8_t encoding)

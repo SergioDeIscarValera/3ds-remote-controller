@@ -3,6 +3,7 @@
 #include "rc3ds/launch.h"
 #include "rc3ds/messages.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static void abandon_install(rc3ds_agent *agent)
@@ -213,7 +214,8 @@ void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
     rc3ds_file_service_init(&agent->files, files);
     rc3ds_pairing_init(&agent->pairing, platform, files);
     rc3ds_screenshot_service_init(
-        &agent->screenshots, (rc3ds_screen_source){platform->capture_screens, platform->context});
+        &agent->screenshots,
+        (rc3ds_screen_source){platform->capture_screens, platform->context, malloc});
     rc3ds_route *next = agent->routes;
     memcpy(next, routes, sizeof routes);
     next += RC3DS_AGENT_OWN_ROUTE_COUNT;

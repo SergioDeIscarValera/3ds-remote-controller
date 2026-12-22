@@ -6,13 +6,16 @@
 
 #include <stdbool.h>
 
+/* Its buffer is as large as the largest screenshot needed. allocate gives memory that is
+   kept for good. */
 typedef struct {
     LZ4_stream_t lz4;
+    void *(*allocate)(size_t size);
     uint8_t *encoded;
     size_t capacity;
 } rc3ds_screen_encoder;
 
-void rc3ds_screen_encoder_init(rc3ds_screen_encoder *encoder);
+void rc3ds_screen_encoder_init(rc3ds_screen_encoder *encoder, void *(*allocate)(size_t size));
 
 /* Replaces each byte with its difference from the same byte of the pixel before
    it, modulo 256; the first pixel stays as it is. */

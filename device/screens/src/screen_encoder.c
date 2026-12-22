@@ -1,9 +1,8 @@
 #include "rc3ds/screen_encoder.h"
 
-#include <stdlib.h>
-
-void rc3ds_screen_encoder_init(rc3ds_screen_encoder *encoder)
+void rc3ds_screen_encoder_init(rc3ds_screen_encoder *encoder, void *(*allocate)(size_t size))
 {
+    encoder->allocate = allocate;
     encoder->encoded = NULL;
     encoder->capacity = 0;
 }
@@ -18,10 +17,10 @@ static bool reserve(rc3ds_screen_encoder *encoder, size_t size)
 {
     if (size <= encoder->capacity)
         return true;
-    uint8_t *grown = realloc(encoder->encoded, size);
-    if (grown == NULL)
+    uint8_t *larger = encoder->allocate(size);
+    if (larger == NULL)
         return false;
-    encoder->encoded = grown;
+    encoder->encoded = larger;
     encoder->capacity = size;
     return true;
 }

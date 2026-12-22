@@ -18,6 +18,8 @@ typedef struct {
        The pixels stay in place until the next call; the probe may change them. */
     uint32_t (*capture)(void *context, rc3ds_screenshot *out);
     void *context;
+    /* Memory for an encoded screenshot, which is kept for good. */
+    void *(*allocate)(size_t size);
 } rc3ds_screen_source;
 
 /* Bytes per pixel, or 0 for a value outside the pixel_format enum. */

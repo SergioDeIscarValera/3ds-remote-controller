@@ -239,7 +239,7 @@ int main(int argc, char **argv)
     live = game_memory_open(directory, &crashes);
     rc3ds_probe_config probe_config = {
         .log = &log,
-        .screens = {test_screens_capture, NULL},
+        .screens = {test_screens_capture, NULL, malloc},
         .input = &input,
         .crash = &crashes,
         .metrics = &metrics,

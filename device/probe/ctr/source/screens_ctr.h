@@ -8,4 +8,7 @@
    reads the screens itself. */
 uint32_t ctr_screens_capture(void *context, rc3ds_screenshot *out);
 
+/* Memory for its pixels, which the game's allocator never hears of. */
+void *ctr_screens_allocate(size_t size);
+
 #endif

@@ -119,6 +119,14 @@ async def test_a_variable_is_set_while_the_game_runs(game: Probe) -> None:
     assert float(await variables.show("the_world.paddle")) == 123
 
 
+async def test_a_screenshot_takes_nothing_from_the_heap_of_the_game(game: Probe) -> None:
+    before = (await game.memory_status()).heap_used
+
+    await game.screenshot()
+
+    assert (await game.memory_status()).heap_used == before
+
+
 async def test_a_crashed_game_goes_on_with_the_fix(game: Probe, first: Path, crashes: Path) -> None:
     reloader = await Reloader.attach(game, await title_of(game))
     await reloader.load(crashes)

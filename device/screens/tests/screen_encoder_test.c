@@ -65,7 +65,7 @@ static void an_encoded_gradient_is_small_and_decodes_back(void)
     draw_gradient(expected);
     rc3ds_pixels_difference(expected, TOP_BYTES, 3);
     rc3ds_pixels_difference(expected + TOP_BYTES, BOTTOM_BYTES, 2);
-    rc3ds_screen_encoder_init(&encoder);
+    rc3ds_screen_encoder_init(&encoder, malloc);
 
     CHECK(rc3ds_screen_encode(&encoder, &shot, &block));
 

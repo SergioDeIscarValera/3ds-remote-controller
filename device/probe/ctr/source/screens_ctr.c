@@ -13,7 +13,7 @@ static struct {
     rc3ds_screen_copy copy;
 } screens;
 
-static uint8_t *take_pixels(size_t size)
+void *ctr_screens_allocate(size_t size)
 {
     return ctr_room_take((uint32_t)size);
 }
@@ -27,7 +27,7 @@ static void copy_screens(void *context)
 uint32_t ctr_screens_capture(void *context, rc3ds_screenshot *out)
 {
     (void)context;
-    screens.copy.allocate = take_pixels;
+    screens.copy.allocate = ctr_screens_allocate;
     bool between_frames = ctr_frame_job_run(copy_screens, NULL, HANDOFF_TIMEOUT_NS);
     if (!between_frames)
         copy_screens(NULL);

@@ -4,6 +4,7 @@
 #include "rc3ds/probe.h"
 #include "rc3ds/screen_encoder.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10, SAMPLE_SIZE = 13 };
@@ -101,7 +102,7 @@ static void start(fixture *test)
     rc3ds_pacer_init(&test->pacer);
     rc3ds_probe_config probe = {
         .log = &test->log,
-        .screens = {capture_fake_screens, &test->screens},
+        .screens = {capture_fake_screens, &test->screens, malloc},
         .input = &test->input,
         .crash = &test->crash,
         .metrics = &test->metrics,
