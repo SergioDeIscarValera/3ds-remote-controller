@@ -1,6 +1,7 @@
 build/
 *.elf
 !host/tests/data/reload/*.elf
+!host/tests/data/variables/*.elf
 *.3dsx
 *.smdh
 *.cia
