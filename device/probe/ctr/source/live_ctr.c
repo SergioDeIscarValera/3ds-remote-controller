@@ -16,6 +16,8 @@
 #define ANYTHING (MEMPERM_READ | MEMPERM_WRITE | MEMPERM_EXECUTE)
 #define FRAME_TIMEOUT_NS 1000000000LL
 
+extern u32 __ctru_linear_heap;
+
 /* Jumps from the game's code to memory a branch does not reach. */
 static u32 islands[PAGE_SIZE / sizeof(u32)] __attribute__((aligned(PAGE_SIZE)));
 
@@ -36,10 +38,20 @@ static bool allows(u32 address, u32 size, u32 permission)
     return true;
 }
 
+/* The GPU and the DSP use linear memory without a look at the CPU's caches. */
+static void agree_with_the_devices(u32 address)
+{
+    if (address >= __ctru_linear_heap && address - __ctru_linear_heap < envGetLinearHeapSize())
+        ctr_code_flush_caches();
+}
+
 static const void *reach(void *context, uint32_t address, uint32_t size)
 {
     (void)context;
-    return allows(address, size, MEMPERM_READ) ? (const void *)address : NULL;
+    if (!allows(address, size, MEMPERM_READ))
+        return NULL;
+    agree_with_the_devices(address);
+    return (const void *)address;
 }
 
 static bool write_memory(void *context, uint32_t address, rc3ds_span data)
@@ -48,6 +60,7 @@ static bool write_memory(void *context, uint32_t address, rc3ds_span data)
     if (!allows(address, data.length, MEMPERM_READ | MEMPERM_WRITE))
         return false;
     ctr_recording_write(address, data.data, data.length);
+    agree_with_the_devices(address);
     return true;
 }
 
@@ -64,7 +77,8 @@ static uint32_t reserve(void *context, uint32_t size)
     return (uint32_t)memory;
 }
 
-static bool copy_range(const rc3ds_memory_copy *copy)
+/* Copies what of a range the game may write itself, or the rest. */
+static bool copy_range(const rc3ds_memory_copy *copy, bool writable)
 {
     MemInfo memory;
     PageInfo page;
@@ -77,25 +91,33 @@ static bool copy_range(const rc3ds_memory_copy *copy)
         if (length > copy->size - done)
             length = copy->size - done;
         const void *source = copy->source == 0 ? NULL : (const void *)(copy->source + done);
-        if ((memory.perm & MEMPERM_WRITE) != 0)
+        done += length;
+        if (((memory.perm & MEMPERM_WRITE) != 0) != writable)
+            continue;
+        if (writable)
             ctr_recording_write(to, source, length);
         else if (!ctr_code_write(to, source, length, memory.perm))
             return false;
-        done += length;
     }
     return true;
 }
 
-bool ctr_live_apply(rc3ds_span copies)
+static bool copy_all(rc3ds_span copies, bool writable)
 {
-    bool applied = true;
-    ctr_code_flush_caches();
     for (uint32_t index = 0; index < rc3ds_live_copy_count(copies); index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
-        applied = copy_range(&copy) && applied;
+        if (!copy_range(&copy, writable))
+            return false;
     }
     ctr_code_flush_caches();
-    return applied;
+    return true;
+}
+
+/* A jump in the game's code counts from the moment it is written, for the other threads
+   too. What it leads to is there before. */
+bool ctr_live_apply(rc3ds_span copies)
+{
+    return copy_all(copies, true) && copy_all(copies, false);
 }
 
 static bool reaches_all(rc3ds_span copies)
