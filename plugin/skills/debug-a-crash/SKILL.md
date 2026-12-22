@@ -28,10 +28,11 @@ Without the ELF the report still has the addresses; ask for the ELF rather than 
 
 A game that is being recorded can leave the crash and be looked at on its way there. Start it with `run_game(elf=..., record=true)`, or record one that runs with `record_game()`, and reproduce the crash. Then:
 
-1. `rewind_game(frames=30)` takes it back out of the crash, held half a second before. `rewind_game(to_change="player.target")` takes it to the last frame that changed a variable, and tells the value before and after: the shortest way from a bad value to the code that wrote it.
-2. `step_frames(frames=1)` runs the same frames again, with the time and the input they had. `read_variables(names=[...])` and `take_screenshot()` at each one show how it got there.
-3. Fix the code, build the ELF and call `reload_game(elf=...)`: the fix goes into the recorded frames too.
-4. `replay_game()` plays the frames up to where it crashed. It must pass them now. `replay_game(loop=60)` plays them again and again, for what has to be seen.
+1. `blame_variable(variable="player.target")` names the line that wrote a bad value last, from which value to which, and who called it. This is the shortest way from the fault to its cause: start here when the crash names a pointer or an index that is wrong. A structure is told member by member.
+2. `rewind_game(frames=30)` takes it back out of the crash, held half a second before. `rewind_game(to_change="player.target")` takes it to the last frame that changed a variable.
+3. `step_frames(frames=1)` runs the same frames again, with the time and the input they had. `read_variables(names=[...])` and `take_screenshot()` at each one show how it got there.
+4. Fix the code, build the ELF and call `reload_game(elf=...)`: the fix goes into the recorded frames too.
+5. `replay_game()` plays the frames up to where it crashed. It must pass them now. `replay_game(loop=60)` plays them again and again, for what has to be seen.
 
 Video memory, files, the network and the game's own threads do not go back. A replay that asks for the time or the input in another way than was recorded is reported with the frame where it strayed: a fix may do so on purpose.
 

@@ -11,7 +11,7 @@ A change no longer costs an install. A new build goes into the game while it run
 - Goes on from the start of the frame that crashed, once the host has put a fix in.
 - Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
 - Reads and writes the game's memory for the host.
-- Notes when the game enters and leaves the functions that the host hooked, and when it waits.
+- Notes when the game enters and leaves the functions that the host hooked, when it waits, and when a variable changes in between.
 - `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.
 - Answers a host that connects after a crash inside `malloc`. It used to wait for good for the heap that the crash had left locked.
 
@@ -22,12 +22,13 @@ A change no longer costs an install. A new build goes into the game while it run
 - `rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source: `player.position.x`, `enemies[2]`.
 - `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
 - `rc3ds profile` shows which functions of the running game take its time, without another build. `--slowest` and `--at` profile a frame that the recorded game already ran.
+- `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.
 - `rc3ds test --in-place` starts scenarios in the game that runs instead of launching it again.
 - `python -m rc3ds.bench --edited GAME.elf` measures all of it.
 
 ### Plugin
 
-- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game` and `profile_game`. The skills work with them first and install last.
+- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game`, `profile_game` and `blame_variable`. The skills work with them first and install last.
 
 ### Examples
 
