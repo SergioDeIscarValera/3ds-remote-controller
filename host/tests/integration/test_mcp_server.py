@@ -31,6 +31,10 @@ TOOLS = {
     "game_state",
     "step_frames",
     "run_test",
+    "reload_game",
+    "run_game",
+    "read_variables",
+    "set_variable",
 }
 
 

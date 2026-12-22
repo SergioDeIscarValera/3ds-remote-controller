@@ -20,9 +20,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from rc3ds import (
     cia,
     crash,
+    deploy,
     discovery,
     metrics,
     pairing,
+    reload,
     runner,
     running_code,
     scenario,
@@ -35,6 +37,7 @@ from rc3ds import (
 from rc3ds.agent import Agent
 from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.deploy import CANNOT_START_OVER
 from rc3ds.device import luma_version, model_name
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
 from rc3ds.probe import (
@@ -46,8 +49,10 @@ from rc3ds.probe import (
 )
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
+from rc3ds.reload import Reloader
 from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
+from rc3ds.variables import VariableError, Variables
 
 CLIENT_NAME = "rc3ds-mcp"
 LOG_LIMIT = 256 * 1024
@@ -69,7 +74,14 @@ game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets
 game_state reads the values the game watches through rc3ds_game.h. step_frames
 pauses the game, steps it frame by frame and resumes it; input played while it
 holds lands on the frames it steps, the same way on every run. run_test runs
-scenario files, TOML tests of steps that drive the game and check it."""
+scenario files, TOML tests of steps that drive the game and check it.
+
+After a change to the code, build it and call reload_game: the new functions go
+into the running game between two frames, in a fraction of a second, and its
+state stays. It works on a crashed game too, which then goes on. run_game has
+the new build start from its beginning instead, nearly as fast. Only a first
+run needs install_title. read_variables and set_variable reach any variable of
+the game by its name in the source."""
 
 Host = Annotated[
     str | None,
@@ -116,6 +128,11 @@ TitleId = Annotated[
         description="title id in hexadecimal, such as 000400000F3D5A00",
         pattern=r"^(0x)?[0-9A-Fa-f]{1,16}$",
     ),
+]
+
+
+NewBuild = Annotated[
+    str, Field(description="the game's new ELF on this machine, with its .cia beside it")
 ]
 
 
@@ -333,6 +350,16 @@ async def _probe(host: str | None) -> AsyncIterator[tuple[str, Probe, HelloRespo
                 "launch one with wait_for_game=true first"
             )
         yield address, probe, hello
+
+
+@asynccontextmanager
+async def _game(host: str | None) -> AsyncIterator[tuple[Probe, HelloResponse]]:
+    """The running game, for the tools that work on the code and variables of its build."""
+    async with _probe(host) as (_, probe, hello):
+        try:
+            yield probe, hello
+        except (*CANNOT_START_OVER, VariableError) as error:
+            raise ToolError(str(error)) from error
 
 
 async def _wait_for(address: str, role: Role, title_id: int | None = None) -> str:
@@ -833,6 +860,78 @@ async def game_state(
         raise ToolError(str(error)) from error
 
 
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def reload_game(
+    elf: NewBuild,
+    reset: Annotated[
+        list[str] | None,
+        Field(description="variables to give their initial value in the new build"),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Put a new build into the running game, which keeps its state and goes on.
+
+    Changed functions, constants and texts take effect from the next frame. A crashed game
+    goes on from the start of the frame that crashed. What cannot change in place, such as
+    the size of a variable, is refused with the reason and nothing is changed: use run_game.
+    """
+    path = Path(elf).expanduser()
+    async with _game(host) as (probe, hello):
+        reloader = await Reloader.attach(probe, hello.title_id, build=path)
+        return reload.describe(await reloader.load(path, reset=reset or ()))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+async def run_game(elf: NewBuild, paused: Paused = False, host: Host = None) -> str:
+    """Run a build of a game from its beginning, the fastest way there is.
+
+    If the game runs already, or has crashed, it starts over in its process with the new
+    code in a fraction of a second. Otherwise the .cia beside the ELF is installed and
+    launched, which takes seconds. The result tells which it was.
+    """
+    async with _connection(host) as (_, connection):
+        try:
+            done = await deploy.run_build(
+                connection, Path(elf).expanduser(), paused=paused, client_name=CLIENT_NAME
+            )
+        except (*CANNOT_START_OVER, TargetError, cia.CiaError) as error:
+            raise ToolError(str(error)) from error
+    return deploy.describe(done)
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
+async def read_variables(
+    names: Annotated[
+        list[str] | None,
+        Field(
+            description="variables as in the source: score, player.position.x, enemies[2], "
+            "*boss, draw.c:top for one static to a file, update::count for one static to a "
+            "function; omit to list the game's own with short values"
+        ),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """The values of any variables of the running game, read from its memory as C writes
+    them. The game need not watch them."""
+    async with _game(host) as (probe, hello):
+        variables = await Variables.of(probe, hello.title_id)
+        return "\n".join([line async for line in variables.lines(names or ())])
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def set_variable(
+    name: Annotated[str, Field(description="the variable, as read_variables takes it")],
+    value: Annotated[str, Field(description="a number, a text or the name of an enumerator")],
+    host: Host = None,
+) -> str:
+    """Change a variable of the running game at once, to try a value or reach a situation."""
+    async with _game(host) as (probe, hello):
+        variables = await Variables.of(probe, hello.title_id)
+        before = await variables.show(name)
+        await variables.set(name, value)
+        return f"{name} = {await variables.show(name)}, was {before}"
+
+
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
 async def step_frames(
     action: Annotated[
@@ -880,6 +979,13 @@ async def run_test(
             "does not match, instead of failing"
         ),
     ] = False,
+    in_place: Annotated[
+        bool,
+        Field(
+            description="where a scenario launches the game that runs already, have it start "
+            "over in its process, which takes a fraction of the time"
+        ),
+    ] = False,
     artifacts: Annotated[
         str,
         Field(description="directory on this machine for the screenshot of a failed scenario"),
@@ -899,6 +1005,7 @@ async def run_test(
         console.port,
         Path(artifacts).expanduser(),
         update_goldens=update_goldens,
+        in_place=in_place,
     )
     started = time.monotonic()
     results = []
