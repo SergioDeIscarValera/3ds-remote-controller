@@ -35,13 +35,31 @@ bool ctr_on_the_main_thread(void)
     return getThreadLocalStorage() == main_thread;
 }
 
+static void drop_the_ended(void)
+{
+    uint32_t left = 0;
+    for (uint32_t index = 0; index < threads.count; index++) {
+        live_thread *thread = &threads.live[index];
+        if (svcWaitSynchronization(thread->ended, 0) != 0) {
+            threads.live[left++] = *thread;
+            continue;
+        }
+        svcCloseHandle(thread->ended);
+        threads.changed = true;
+    }
+    threads.count = left;
+}
+
 /* In the order of their addresses. */
 static void add(Thread thread, Handle ended)
 {
     uint8_t *start = (uint8_t *)thread;
     LightLock_Lock(&threads.guard);
+    drop_the_ended();
     threads.changed = true;
-    if (threads.count < CTR_THREADS_MOST) {
+    if (threads.count == CTR_THREADS_MOST) {
+        svcCloseHandle(ended);
+    } else {
         uint32_t place = threads.count++;
         for (; place > 0 && threads.live[place - 1].memory.start > start; place--)
             threads.live[place] = threads.live[place - 1];
@@ -64,21 +82,6 @@ Thread __wrap_threadCreate(ThreadFunc entrypoint, void *arg, size_t stack_size, 
     if (detached)
         threadDetach(thread);
     return thread;
-}
-
-static void drop_the_ended(void)
-{
-    uint32_t left = 0;
-    for (uint32_t index = 0; index < threads.count; index++) {
-        live_thread *thread = &threads.live[index];
-        if (svcWaitSynchronization(thread->ended, 0) != 0) {
-            threads.live[left++] = *thread;
-            continue;
-        }
-        svcCloseHandle(thread->ended);
-        threads.changed = true;
-    }
-    threads.count = left;
 }
 
 bool ctr_threads_changed(void)
