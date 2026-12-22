@@ -609,7 +609,15 @@ The first way was to make a page of the game's code writable with `svcControlPro
 
 Later the same evening an older build with that code, put into the game by a reload, was caught by Luma3DS's exception screen: a prefetch abort, `Permission - Page`, with `pc` in the function of the probe that was writing. The call had taken the permission to execute from the page that the probe itself was running in.
 
-Two things follow. The probe writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game; the code's permissions never change. And a reload never replaces the probe's own code, whatever the new build brings.
+The way it works now: the probe writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game; the code's permissions never change. And a reload never replaces the probe's own code, whatever the new build brings.
+
+### A console full of events
+
+A soak that reloaded, rewound and started the game over hung the console at its 475th change, in its 19th start over. The console still answered a ping and took connections until its queue was full, but nothing in the game answered them, not even discovery. The emulator had gone through 49 start overs without it.
+
+libctru takes an event from the kernel each time it opens GSP, and `gspExit` does not close it. The kernel gives a program 32. The process had opened GSP as it started, and had started over once in a first test, 12 times in a second and 19 in this one: 33 events. The last call failed, nothing looks at its result, and libctru's thread for the GPU, of priority `0x1A`, then waits for a handle that is not there. The wait returns at once, for ever, and no other thread of the game runs again: neither the main one nor the probe's.
+
+The probe now closes the event of the time before as GSP opens again.
 
 ## Azahar
 

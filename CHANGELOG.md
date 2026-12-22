@@ -12,6 +12,7 @@ A change no longer costs an install. A new build goes into the game while it run
 - Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
 - Reads and writes the game's memory for the host.
 - `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.
+- Answers a host that connects after a crash inside `malloc`. It used to wait for good for the heap that the crash had left locked.
 
 ### Host
 
