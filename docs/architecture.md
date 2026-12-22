@@ -247,7 +247,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | Trace | An event of 8 bytes, the tick and the function, as each is entered and left on the main thread. The host reads the list when the frames are over and rebuilds the calls |
 | Waits | The probe notes the game's waits for the GPU, the display and the system, so the profile tells work from waiting |
 | What the hooks cost | The probe hooks a function that does nothing and times it. The host takes that much out of every call |
-| An earlier frame | The game goes back to it, runs it with the hooks in, and goes back to where it was. The probe keeps the CPU time of its last 1024 frames by their numbers, and so knows the slowest |
+| An earlier frame | The game goes back to it, runs it with the hooks in, and goes back to where it was. The probe keeps the frame it leaves, so the game finds everything as it was, also after a reload. The probe keeps the CPU time of its last 1024 frames by their numbers, and so knows the slowest |
 
 ### Blaming
 
@@ -260,6 +260,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | The instruction | The frame runs again, now with every store and every call of those functions marked: each becomes a branch to a stub that notes the mark and then does what the instruction did. The last mark before the change is the instruction that made it |
 | The line | `addr2line` gives the line of that instruction and the functions that it was built into |
 | Where the value is from | The compiler may put off a write until long after the line that it is of. The host follows the register that was stored back through the function, to the instructions that worked its content out, and tells their lines when they are others |
+| After a reload | The frames before it run with the new code, as in any replay. The lines told are those of the new code |
 | What cannot be marked | Nothing may come between `ldrex` and `strex`. A function that has them is told by its name and by the calls around the change |
 
 ### Limits
