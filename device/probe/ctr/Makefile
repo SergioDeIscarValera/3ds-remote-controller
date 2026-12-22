@@ -40,4 +40,7 @@ build/%.o: %.c
 clean:
 	rm -rf build lib
 
+# It runs as a function is entered, with arguments in the floating point registers.
+build/trace.o: CFLAGS += -mgeneral-regs-only
+
 -include $(OBJECTS:.o=.d)

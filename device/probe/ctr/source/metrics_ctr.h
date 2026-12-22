@@ -9,8 +9,9 @@ rc3ds_metrics *ctr_metrics(void);
 void ctr_memory_status(void *context, rc3ds_memory_status_response *out);
 
 /* Marks a new frame; aptMainLoop calls it on the game's main thread. The first
-   call turns on the GPU's performance log, which then times every frame. */
-void ctr_metrics_frame(void);
+   call turns on the GPU's performance log, which then times every frame. The
+   frame that ends is the recording's number, or RC3DS_METRICS_NAMELESS. */
+void ctr_metrics_frame(uint32_t number);
 
 /* The frame now starting is held for stepping. */
 void ctr_metrics_held(void);
