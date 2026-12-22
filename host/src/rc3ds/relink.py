@@ -58,6 +58,10 @@ class Placed:
     address: int
     size: int
 
+    @property
+    def end(self) -> int:
+        return self.address + self.size
+
 
 @dataclass(frozen=True, slots=True)
 class Running:
@@ -221,12 +225,25 @@ class Relink:
         return before if before is not None and before.kind is item.kind else None
 
     def variable_home(self, item: Item) -> Placed | None:
-        """Where the running game keeps a variable of the new build, if it has it."""
-        home = self.running.variables.get(item.key)
+        """Where the running game keeps a variable of the new build, if it has it. One that
+        loses its value goes back to where the game started with it, if it fits there."""
+        anew = self._loses_its_value(item.key)
+        home = None if anew else self.running.variables.get(item.key)
         if home is None and (before := self.started_item(item)) is not None:
             home = Placed(before.address, before.size)
         outgrown = home is not None and home.size != item.size
-        return None if outgrown and self._loses_its_value(item.key) else home
+        return None if outgrown and anew else home
+
+    def kept_homes(self) -> dict[Key, Placed]:
+        """Where earlier reloads put the variables that go on with their values."""
+        homes = self.running.variables
+        if self.own is None:
+            return dict(homes)
+        return {
+            key: home
+            for key, home in homes.items()
+            if key in self.new.by_key and not self._loses_its_value(key)
+        }
 
     def _loses_its_value(self, key: Key) -> bool:
         return self.own is not None and key in self.own.variables
@@ -654,7 +671,7 @@ class _Linking:
             for key, value in self._relink.running.written.items()
             if key not in plan.restored
         }
-        variables = dict(self._relink.running.variables)
+        variables = self._relink.kept_homes()
         for item in plan.variables:
             offset = plan.offsets[item.address]
             variables[item.key] = Placed(self._address + offset, item.size)

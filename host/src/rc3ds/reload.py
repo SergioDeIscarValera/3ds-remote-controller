@@ -295,7 +295,8 @@ class Reloader:
         staged = stage(arena.next)
         size = len(staged.data)
         if size > arena.free:
-            again = arena.from_its_start(size) if starts_over else None
+            homes = self._run.running.variables.values()
+            again = arena.from_its_start(size, homes) if starts_over else None
             arena = again or await self._reserve(max(ARENA_SIZE, size))
             staged = stage(arena.next)
         if staged.data:

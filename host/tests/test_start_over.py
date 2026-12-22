@@ -54,6 +54,9 @@ class Game:
         self._arena += 0x1000
         self.running, self.loaded = staged.linked.running, new
 
+    def write_over(self, address: int) -> None:
+        self._arena = address
+
     def reload(self, name: str) -> None:
         new = game(name)
         linked = (
@@ -138,6 +141,29 @@ def test_what_moved_stays_where_it_is_on_a_later_reload_and_start() -> None:
     playing.start_over("objects")
     assert playing.machine.call("place", 0) == 1
     assert playing.machine.call("strength") == 5
+
+
+def test_a_start_over_may_write_over_what_earlier_ones_put() -> None:
+    playing = Game("objects")
+    playing.start_over("objects_changed")
+    playing.write_over(min(home.address for home in playing.running.variables.values()))
+
+    playing.start_over("objects_changed")
+
+    machine = playing.machine
+    assert machine.call("last_place") == 5
+    assert [machine.call("take_place", index) for index in (0, 5, 5)] == [2, 1, 2]
+    assert machine.call("strength") == 9 + 3
+
+
+def test_a_variable_that_moved_goes_home_when_it_fits_again() -> None:
+    playing = Game("objects")
+    playing.start_over("objects_changed")
+    assert playing.running.variables
+
+    playing.start_over("objects")
+
+    assert not playing.running.variables
 
 
 def test_a_reload_still_refuses_a_new_global_with_a_constructor() -> None:

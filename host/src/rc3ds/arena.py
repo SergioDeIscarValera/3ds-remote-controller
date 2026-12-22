@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from rc3ds.image import Image
 from rc3ds.protocol.messages import LiveInfoResponse, MemoryCopy
-from rc3ds.relink import Linked, Plan
+from rc3ds.relink import Linked, Placed, Plan
 
 _WORD_SIZE = 4
 _BLOB_ALIGNMENT = 128
@@ -45,9 +45,12 @@ class Arena:
         used = min(self.used + size + -size % _BLOB_ALIGNMENT, self.size)
         return replace(self, used=used, live=self.used if starts_over else self.live)
 
-    def from_its_start(self, size: int) -> Arena | None:
-        """The arena to be written again from its start, if size bytes reach no live code."""
-        return Arena(self.address, self.size) if size <= self.live else None
+    def from_its_start(self, size: int, homes: Iterable[Placed]) -> Arena | None:
+        """The arena to be written again from its start, if size bytes reach no live code and
+        none of the homes of variables."""
+        end = self.address + size
+        lived_in = any(home.address < end and home.end > self.address for home in homes)
+        return Arena(self.address, self.size) if size <= self.live and not lived_in else None
 
 
 @dataclass(frozen=True, slots=True)
