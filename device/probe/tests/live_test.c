@@ -368,6 +368,19 @@ static void a_restart_takes_its_lists_from_the_games_memory(void)
     CHECK(decode(&test, &reply, &RC3DS_LIVE_INFO_RESPONSE_LAYOUT, &info) && info.starts == 1);
 }
 
+static void a_restart_needs_no_lists(void)
+{
+    static fixture test;
+    rc3ds_game_restart_request wanted = {0};
+    start(&test);
+
+    rc3ds_frame_header reply =
+        exchange(&test, RC3DS_TYPE_GAME_RESTART, &RC3DS_GAME_RESTART_REQUEST_LAYOUT, &wanted);
+
+    CHECK(reply.type == RC3DS_TYPE_GAME_RESTART && test.game.starts == 1);
+    CHECK(test.game.restart.copies.length == 0 && !test.game.restart.paused);
+}
+
 static void a_restart_with_a_list_outside_the_game_is_refused(void)
 {
     static fixture test;
@@ -396,6 +409,7 @@ int main(void)
     RUN(a_patch_that_cannot_be_made_is_refused_with_the_reason);
     RUN(a_game_resumes_only_after_a_crash_it_can_leave);
     RUN(a_restart_takes_its_lists_from_the_games_memory);
+    RUN(a_restart_needs_no_lists);
     RUN(a_restart_with_a_list_outside_the_game_is_refused);
     return check_failures == 0 ? 0 : 1;
 }

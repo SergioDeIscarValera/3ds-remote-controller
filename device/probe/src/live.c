@@ -163,12 +163,16 @@ static void handle_resume(void *context, const rc3ds_request *request)
         rc3ds_request_reply(request, &RC3DS_CRASH_RESUME_RESPONSE_LAYOUT, NULL);
 }
 
-/* The memory of a list the host left in the game, or NULL. */
-static const void *list_at(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size)
+/* Finds a list that the host left in the game's memory. An empty one may be anywhere. */
+static bool find_list(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size,
+                      const void **list)
 {
-    if (count > UINT32_MAX / size)
-        return NULL;
-    return live->port.reach(live->port.context, address, count * size, false);
+    *list = NULL;
+    if (count == 0)
+        return true;
+    if (count <= UINT32_MAX / size)
+        *list = live->port.reach(live->port.context, address, count * size, false);
+    return *list != NULL;
 }
 
 static void handle_restart(void *context, const rc3ds_request *request)
@@ -177,18 +181,23 @@ static void handle_restart(void *context, const rc3ds_request *request)
     rc3ds_game_restart_request wanted;
     if (!rc3ds_request_decode(request, &RC3DS_GAME_RESTART_REQUEST_LAYOUT, &wanted))
         return;
-    const void *copies = list_at(live, wanted.copies, wanted.copy_count, RC3DS_MEMORY_COPY_SIZE);
-    const void *constructors =
-        list_at(live, wanted.constructors, wanted.constructor_count, sizeof(uint32_t));
+    const void *copies;
+    const void *constructors;
+    bool found =
+        find_list(live, wanted.copies, wanted.copy_count, RC3DS_MEMORY_COPY_SIZE, &copies) &&
+        find_list(live, wanted.constructors, wanted.constructor_count, sizeof(uint32_t),
+                  &constructors);
+    if (!found) {
+        refuse(request, RC3DS_LIVE_UNREACHABLE);
+        return;
+    }
     rc3ds_live_restart restart = {
         .copies = {copies, wanted.copy_count * RC3DS_MEMORY_COPY_SIZE},
         .constructors = constructors,
         .constructor_count = wanted.constructor_count,
         .paused = wanted.paused != 0,
     };
-    rc3ds_live_result result = copies == NULL || constructors == NULL
-                                   ? RC3DS_LIVE_UNREACHABLE
-                                   : live->port.restart(live->port.context, &restart);
+    rc3ds_live_result result = live->port.restart(live->port.context, &restart);
     if (result != RC3DS_LIVE_DONE)
         refuse(request, result);
     else

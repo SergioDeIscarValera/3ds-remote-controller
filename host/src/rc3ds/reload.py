@@ -271,7 +271,8 @@ class Reloader:
             again = arena.from_its_start(size) if starts_over else None
             arena = again or await self._reserve(max(ARENA_SIZE, size))
             staged = stage(arena.next)
-        await self._probe.write_memory(arena.next, staged.data)
+        if staged.data:
+            await self._probe.write_memory(arena.next, staged.data)
         linked = staged.linked
         self._run = replace(
             self._run,

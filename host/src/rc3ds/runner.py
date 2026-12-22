@@ -246,7 +246,10 @@ async def _start_over(run: _Run, title_id: int, paused: bool) -> bool:
         await run.read_log(probe)
         run.log.clear()
         await reloader.start_over(paused=paused)
-    except (ReloadError, RelinkError, DwarfError, ImageError, RemoteError, OSError):
+    except (ReloadError, RelinkError, DwarfError, ImageError, RemoteError) as error:
+        run.notes.append(f"launched, since the game cannot start over in place: {error}")
+        return False
+    except OSError:
         return False
     run.looping = False
     await run.probe()

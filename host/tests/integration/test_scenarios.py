@@ -149,9 +149,10 @@ async def test_a_game_that_cannot_start_over_is_launched(
 ) -> None:
     waited = consoles_come_back(monkeypatch, simulator_port, probe_port, probe_process)
 
-    await run_one(probe_port, scenario(tmp_path, RESTARTS), in_place=True)
+    result = await run_one(probe_port, scenario(tmp_path, RESTARTS), in_place=True)
 
     assert waited == [(Role.AGENT, None), (Role.PROBE, GAME)]
+    assert "cannot start over in place" in result.notes[0]
 
 
 async def test_the_first_check_that_fails_ends_the_scenario_and_says_why(
