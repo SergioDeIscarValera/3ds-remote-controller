@@ -64,9 +64,8 @@ static void play_frame(void)
     game.frame++;
 }
 
-static bool go_back(uint32_t frame)
+static bool go_to(const rc3ds_moment *moment)
 {
-    const rc3ds_moment *moment = rc3ds_recorder_find(&recorder, frame);
     if (moment == NULL)
         return false;
     uint32_t machine;
@@ -74,6 +73,24 @@ static bool go_back(uint32_t frame)
     CHECK(machine == moment->frame * 3u);
     rc3ds_recorder_go_back(&recorder, moment, NOTHING);
     return true;
+}
+
+static const rc3ds_moment *aim(uint32_t frame, uint32_t until)
+{
+    return rc3ds_recorder_aim(&recorder, &(rc3ds_replay){.frame = frame, .until = until});
+}
+
+static const rc3ds_moment *aim_and_watch(uint32_t frame, const uint8_t *watched)
+{
+    return rc3ds_recorder_aim(&recorder, &(rc3ds_replay){.frame = frame,
+                                                         .until = RC3DS_RECORDER_NOWHERE,
+                                                         .watched = watched,
+                                                         .watched_size = 1});
+}
+
+static bool is_recorded(uint32_t frame)
+{
+    return aim(frame, RC3DS_RECORDER_NOWHERE) != NULL;
 }
 
 /* Starts a frame, wherever that leads. */
@@ -87,7 +104,7 @@ static void start_frame(void)
         CHECK(rc3ds_recorder_keep(&recorder, memory(), NOTHING, &machine, sizeof machine));
         return;
     case RC3DS_RECORDER_GO_BACK:
-        CHECK(go_back(recorder.loop_from));
+        CHECK(go_to(rc3ds_recorder_loop_start(&recorder)));
         start_frame();
         return;
     }
@@ -104,7 +121,7 @@ static void run(uint32_t frames)
 /* Goes to where a frame starts. */
 static void rewind_to(uint32_t frame)
 {
-    CHECK(go_back(frame));
+    CHECK(go_to(aim(frame, RC3DS_RECORDER_NOWHERE)));
     run(frame - game.frame);
     start_frame();
 }
@@ -188,15 +205,15 @@ static void taking_over_drops_what_lay_ahead(void)
     rc3ds_recorder_status status = rc3ds_recorder_status_now(&recorder);
     CHECK(status.mode == RC3DS_RECORDER_RECORDS && status.last == 49);
     CHECK(game.frame == 50 && memcmp(&game, &end, sizeof game) != 0);
-    CHECK(rc3ds_recorder_find(&recorder, 50) == NULL);
+    CHECK(!is_recorded(50));
 }
 
 static void a_loop_runs_its_frames_again_and_again(void)
 {
     record();
     run(60);
-    rc3ds_recorder_loop(&recorder, 23, 41);
-    CHECK(go_back(23));
+    CHECK(aim(23, 60) == NULL);
+    CHECK(go_to(aim(23, 41)));
     run(3);
     CHECK(game.frame == 23);
     game_memory begin = game;
@@ -207,13 +224,41 @@ static void a_loop_runs_its_frames_again_and_again(void)
     for (uint32_t turn = 1; turn <= 5; turn++) {
         run(1);
         CHECK(game.frame == 24);
-        CHECK(rc3ds_recorder_find(&recorder, 23)->frame == 23);
+        CHECK(rc3ds_recorder_loop_start(&recorder)->frame == 23);
         run(17);
         CHECK(memcmp(&game, &end, sizeof game) == 0);
         CHECK(rc3ds_recorder_status_now(&recorder).loops == turn);
     }
-    rc3ds_recorder_go_back(&recorder, rc3ds_recorder_find(&recorder, 23), NOTHING);
+    CHECK(go_to(rc3ds_recorder_loop_start(&recorder)));
     CHECK(memcmp(&game, &begin, sizeof game) == 0);
+}
+
+static void tells_the_last_frame_that_changed_what_is_watched(void)
+{
+    static uint8_t seen[60];
+    const uint8_t *watched = (const uint8_t *)&game.position + 1;
+    record();
+    for (uint32_t frame = 0; frame < 60; frame++) {
+        run(1);
+        seen[frame] = *watched;
+    }
+    uint32_t found = 0;
+
+    for (uint32_t frame = 1; frame < 60; frame++) {
+        const rc3ds_moment *moment = aim_and_watch(frame, watched);
+        CHECK(moment->frame < frame);
+        go_to(moment);
+        run(frame - game.frame);
+        start_frame();
+        uint32_t expected = RC3DS_RECORDER_NOWHERE;
+        for (uint32_t before = moment->frame; before < frame; before++)
+            if (seen[before] != (before == 0 ? 0 : seen[before - 1]))
+                expected = before;
+        CHECK(rc3ds_recorder_status_now(&recorder).changed == expected);
+        found += expected == RC3DS_RECORDER_NOWHERE ? 0 : 1;
+    }
+    CHECK(found > 0);
+    CHECK(aim_and_watch(0, watched) == NULL);
 }
 
 static void tells_where_a_replay_strays(void)
@@ -252,7 +297,7 @@ static void a_long_recording_loses_its_oldest_frames(void)
 
     rc3ds_recorder_status status = rc3ds_recorder_status_now(&recorder);
     CHECK(status.first > 0 && status.first < 19000 && status.last == 19999);
-    CHECK(rc3ds_recorder_find(&recorder, status.first - 1) == NULL);
+    CHECK(!is_recorded(status.first - 1));
     game_memory end = game;
     rewind_to(status.first);
     play_frame();
@@ -282,7 +327,7 @@ static void a_stopped_recorder_leaves_the_game_alone(void)
     run(5);
 
     CHECK(rc3ds_recorder_status_now(&recorder).mode == RC3DS_RECORDER_OFF);
-    CHECK(rc3ds_recorder_find(&recorder, 10) == NULL);
+    CHECK(!is_recorded(10));
 }
 
 int main(void)
@@ -292,6 +337,7 @@ int main(void)
     RUN(the_time_goes_on_from_where_the_replay_ends);
     RUN(taking_over_drops_what_lay_ahead);
     RUN(a_loop_runs_its_frames_again_and_again);
+    RUN(tells_the_last_frame_that_changed_what_is_watched);
     RUN(tells_where_a_replay_strays);
     RUN(a_wait_that_asks_the_time_does_not_fill_the_journal);
     RUN(a_long_recording_loses_its_oldest_frames);

@@ -43,23 +43,39 @@ typedef struct {
     uint32_t next_moment;
     uint32_t loop_from;
     uint32_t loop_until;
+    const uint8_t *watched;
+    uint32_t watched_size;
+    uint32_t watched_crc;
     atomic_int mode;
     atomic_bool taken_over;
     atomic_uint_least32_t first;
     atomic_uint_least32_t last;
     atomic_uint_least32_t strayed;
+    atomic_uint_least32_t changed;
     atomic_uint_least32_t loops;
     atomic_uint_least32_t moments;
     atomic_uint_least32_t used;
 } rc3ds_recorder;
 
+/* A replay up to the start of frame. From there the game runs on, or, when until is not
+   RC3DS_RECORDER_NOWHERE, replays from frame up to until, not included, again and again.
+   When watched_size is not 0, it starts before frame, to tell what changed meanwhile. */
+typedef struct {
+    uint32_t frame;
+    uint32_t until;
+    const uint8_t *watched;
+    uint32_t watched_size;
+} rc3ds_replay;
+
 /* strayed is the first frame in which a replayed game asked for something else than it did
-   as it was recorded, or RC3DS_RECORDER_NOWHERE. used counts bytes. */
+   as it was recorded, and changed the last that changed what the replay watches; each is
+   RC3DS_RECORDER_NOWHERE when there is none. used counts bytes. */
 typedef struct {
     rc3ds_recorder_mode mode;
     uint32_t first;
     uint32_t last;
     uint32_t strayed;
+    uint32_t changed;
     uint32_t loops;
     uint32_t moments;
     uint32_t used;
@@ -78,11 +94,14 @@ rc3ds_recorder_order rc3ds_recorder_frame(rc3ds_recorder *recorder, uint32_t fra
 /* Keeps the moment in which the frame starts, right after rc3ds_recorder_frame. machine is
    what the platform needs, besides the memory, to be there again. False when it does not
    fit. */
-bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory,
-                         rc3ds_memory_map except, const void *machine, uint32_t machine_size);
+bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory, rc3ds_memory_map except,
+                         const void *machine, uint32_t machine_size);
 
-/* The moment from which the game can run to a frame, or NULL when it is not recorded. */
-const rc3ds_moment *rc3ds_recorder_find(const rc3ds_recorder *recorder, uint32_t frame);
+/* Where a replay starts, or NULL when what it needs is not recorded. */
+const rc3ds_moment *rc3ds_recorder_aim(rc3ds_recorder *recorder, const rc3ds_replay *wanted);
+
+/* Where the loop starts again. */
+const rc3ds_moment *rc3ds_recorder_loop_start(const rc3ds_recorder *recorder);
 
 /* What rc3ds_recorder_keep was given with a moment. */
 const void *rc3ds_recorder_machine(const rc3ds_moment *moment);
@@ -90,10 +109,6 @@ const void *rc3ds_recorder_machine(const rc3ds_moment *moment);
 /* Puts the memory back and replays from there. The caller starts the moment's frame. */
 void rc3ds_recorder_go_back(rc3ds_recorder *recorder, const rc3ds_moment *moment,
                             rc3ds_memory_map except);
-
-/* Replays the frames from one up to another, not included, again and again, once the game
-   gets there. RC3DS_RECORDER_NOWHERE for both ends that. */
-void rc3ds_recorder_loop(rc3ds_recorder *recorder, uint32_t from, uint32_t until);
 
 /* The time that the game is told, which is now unless it replays another. */
 uint64_t rc3ds_recorder_tick(rc3ds_recorder *recorder, uint64_t now);

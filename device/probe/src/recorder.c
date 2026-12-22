@@ -1,5 +1,7 @@
 #include "rc3ds/recorder.h"
 
+#include "rc3ds/crc32.h"
+
 #include <string.h>
 
 #define JOURNAL_SHARE 32u
@@ -28,8 +30,7 @@ static void publish(rc3ds_recorder *recorder)
     atomic_store(&recorder->used, rc3ds_history_used(history));
 }
 
-void rc3ds_recorder_start(rc3ds_recorder *recorder, uint8_t *room, uint32_t size,
-                          uint32_t interval)
+void rc3ds_recorder_start(rc3ds_recorder *recorder, uint8_t *room, uint32_t size, uint32_t interval)
 {
     uint32_t to_word = (uint32_t)(-(uintptr_t)room % sizeof(uint32_t));
     uint32_t journal_size = size / JOURNAL_SHARE;
@@ -54,7 +55,9 @@ void rc3ds_recorder_start_again(rc3ds_recorder *recorder)
     recorder->loop_until = RC3DS_RECORDER_NOWHERE;
     atomic_store(&recorder->taken_over, false);
     atomic_store(&recorder->last, 0);
+    recorder->watched_size = 0;
     atomic_store(&recorder->strayed, RC3DS_RECORDER_NOWHERE);
+    atomic_store(&recorder->changed, RC3DS_RECORDER_NOWHERE);
     atomic_store(&recorder->loops, 0);
     publish(recorder);
     atomic_store(&recorder->mode, RC3DS_RECORDER_RECORDS);
@@ -89,8 +92,7 @@ static bool replays(rc3ds_recorder *recorder)
 {
     if (atomic_load(&recorder->mode) != RC3DS_RECORDER_REPLAYS)
         return false;
-    if (!atomic_load(&recorder->taken_over) &&
-        recorder->journal.read != recorder->journal.written)
+    if (!atomic_load(&recorder->taken_over) && recorder->journal.read != recorder->journal.written)
         return true;
     record_from_here(recorder);
     return false;
@@ -122,10 +124,22 @@ static bool is_kept(const rc3ds_recorder *recorder, uint32_t frame)
     return moment != NULL && moment->frame == frame;
 }
 
+/* As frame starts, sees whether the one before changed what is watched. */
+static void watch(rc3ds_recorder *recorder, uint32_t frame)
+{
+    if (recorder->watched_size == 0)
+        return;
+    uint32_t crc = rc3ds_crc32(recorder->watched, recorder->watched_size);
+    if (crc != recorder->watched_crc)
+        atomic_store(&recorder->changed, frame - 1);
+    recorder->watched_crc = crc;
+}
+
 static rc3ds_recorder_order replay_frame(rc3ds_recorder *recorder, uint32_t frame)
 {
     uint32_t replayed;
     recorder->frame_place = rc3ds_journal_here(&recorder->journal);
+    watch(recorder, frame);
     if (!rc3ds_journal_read_frame(&recorder->journal, &replayed)) {
         record_from_here(recorder);
         return record_frame(recorder, frame);
@@ -150,11 +164,10 @@ rc3ds_recorder_order rc3ds_recorder_frame(rc3ds_recorder *recorder, uint32_t fra
     return replaying ? replay_frame(recorder, frame) : record_frame(recorder, frame);
 }
 
-bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory,
-                         rc3ds_memory_map except, const void *machine, uint32_t machine_size)
+bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory, rc3ds_memory_map except,
+                         const void *machine, uint32_t machine_size)
 {
-    rc3ds_moment *moment =
-        rc3ds_history_keep(&recorder->history, recorder->frame, memory, except);
+    rc3ds_moment *moment = rc3ds_history_keep(&recorder->history, recorder->frame, memory, except);
     recorder->next_moment = recorder->frame + recorder->interval;
     if (moment != NULL) {
         moment_notes *notes = (moment_notes *)(void *)moment->notes;
@@ -165,12 +178,43 @@ bool rc3ds_recorder_keep(rc3ds_recorder *recorder, rc3ds_memory_map memory,
     return moment != NULL;
 }
 
-const rc3ds_moment *rc3ds_recorder_find(const rc3ds_recorder *recorder, uint32_t frame)
+static const rc3ds_moment *find(const rc3ds_recorder *recorder, uint32_t frame)
 {
     const rc3ds_moment *moment = rc3ds_history_find(&recorder->history, frame);
-    bool recorded = moment != NULL && frame <= atomic_load(&recorder->last) &&
-                    rc3ds_journal_reaches(&recorder->journal, &notes_of(moment)->place);
-    return recorded ? moment : NULL;
+    bool reached =
+        moment != NULL && rc3ds_journal_reaches(&recorder->journal, &notes_of(moment)->place);
+    return reached ? moment : NULL;
+}
+
+static bool is_recorded(rc3ds_recorder *recorder, const rc3ds_replay *wanted)
+{
+    uint32_t last = atomic_load(&recorder->last);
+    return wanted->frame <= last &&
+           (wanted->until == RC3DS_RECORDER_NOWHERE || wanted->until <= last) &&
+           (wanted->watched_size == 0 || wanted->frame > 0);
+}
+
+const rc3ds_moment *rc3ds_recorder_aim(rc3ds_recorder *recorder, const rc3ds_replay *wanted)
+{
+    if (!is_recorded(recorder, wanted))
+        return NULL;
+    const rc3ds_moment *moment =
+        find(recorder, wanted->watched_size == 0 ? wanted->frame : wanted->frame - 1);
+    if (moment == NULL)
+        return NULL;
+    recorder->loop_from = wanted->frame;
+    recorder->loop_until = wanted->until;
+    recorder->watched = wanted->watched;
+    recorder->watched_size = wanted->watched_size;
+    atomic_store(&recorder->loops, 0);
+    atomic_store(&recorder->strayed, RC3DS_RECORDER_NOWHERE);
+    atomic_store(&recorder->changed, RC3DS_RECORDER_NOWHERE);
+    return moment;
+}
+
+const rc3ds_moment *rc3ds_recorder_loop_start(const rc3ds_recorder *recorder)
+{
+    return find(recorder, recorder->loop_from);
 }
 
 const void *rc3ds_recorder_machine(const rc3ds_moment *moment)
@@ -184,16 +228,9 @@ void rc3ds_recorder_go_back(rc3ds_recorder *recorder, const rc3ds_moment *moment
     rc3ds_history_restore(&recorder->history, moment, except);
     rc3ds_journal_go_to(&recorder->journal, &notes_of(moment)->place);
     recorder->frame = moment->frame;
+    recorder->watched_crc = rc3ds_crc32(recorder->watched, recorder->watched_size);
     atomic_store(&recorder->taken_over, false);
     atomic_store(&recorder->mode, RC3DS_RECORDER_REPLAYS);
-}
-
-void rc3ds_recorder_loop(rc3ds_recorder *recorder, uint32_t from, uint32_t until)
-{
-    recorder->loop_from = from;
-    recorder->loop_until = until;
-    atomic_store(&recorder->loops, 0);
-    atomic_store(&recorder->strayed, RC3DS_RECORDER_NOWHERE);
 }
 
 uint64_t rc3ds_recorder_tick(rc3ds_recorder *recorder, uint64_t now)
@@ -243,6 +280,7 @@ rc3ds_recorder_status rc3ds_recorder_status_now(rc3ds_recorder *recorder)
         .first = atomic_load(&recorder->first),
         .last = atomic_load(&recorder->last),
         .strayed = atomic_load(&recorder->strayed),
+        .changed = atomic_load(&recorder->changed),
         .loops = atomic_load(&recorder->loops),
         .moments = atomic_load(&recorder->moments),
         .used = atomic_load(&recorder->used),
