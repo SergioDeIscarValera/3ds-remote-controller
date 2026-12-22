@@ -2,6 +2,7 @@
 
 #include "frame_job_ctr.h"
 #include "rc3ds/ctr_screens.h"
+#include "room_ctr.h"
 
 #include <3ds.h>
 
@@ -12,6 +13,11 @@ static struct {
     rc3ds_screen_copy copy;
 } screens;
 
+static uint8_t *take_pixels(size_t size)
+{
+    return ctr_room_take((uint32_t)size);
+}
+
 static void copy_screens(void *context)
 {
     (void)context;
@@ -21,6 +27,7 @@ static void copy_screens(void *context)
 uint32_t ctr_screens_capture(void *context, rc3ds_screenshot *out)
 {
     (void)context;
+    screens.copy.allocate = take_pixels;
     bool between_frames = ctr_frame_job_run(copy_screens, NULL, HANDOFF_TIMEOUT_NS);
     if (!between_frames)
         copy_screens(NULL);

@@ -25,6 +25,9 @@
    gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
    the main thread's waits, so each frame's CPU time leaves them out.
 
+   The calls that give out file descriptors, and poll, in sockets_ctr.c, keep the
+   probe's sockets out of the game's memory.
+
    Each call to aptMainLoop also copies the values the game watches through
    rc3ds_game.h, and runs what waits for a moment when no frame is being drawn:
    handing over the frame on screen, or changing the game's code. When the host
@@ -47,11 +50,12 @@
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
 #include "restart_ctr.h"
+#include "room_ctr.h"
 #include "screens_ctr.h"
+#include "sockets_ctr.h"
 
 #include <3ds.h>
 
-#include <malloc.h>
 #include <netinet/in.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -63,7 +67,6 @@
 #endif
 
 #define SOC_BUFFER_SIZE 0x20000
-#define SOC_BUFFER_ALIGNMENT 0x1000
 #define THREAD_STACK_SIZE 0x8000
 #define STEP_TIMEOUT_MS 50
 #define DELIVER_ARGUMENT_SIZE 0x300
@@ -181,13 +184,11 @@ static Result start_sockets(u32 buffer_size)
 {
     if (probe.sockets_up)
         return 0;
-    u32 *buffer = memalign(SOC_BUFFER_ALIGNMENT, buffer_size);
+    u32 *buffer = ctr_room_take(buffer_size);
     if (buffer == NULL)
         return MAKERESULT(RL_PERMANENT, RS_OUTOFRESOURCE, RM_SOC, RD_OUT_OF_MEMORY);
     Result result = __real_socInit(buffer, buffer_size);
     probe.sockets_up = R_SUCCEEDED(result);
-    if (!probe.sockets_up)
-        free(buffer);
     return result;
 }
 
@@ -247,12 +248,16 @@ static bool open_endpoint(void)
         .name = {probe.name, (uint32_t)read_console_name()},
         .now_ms = now_ms,
     };
-    return rc3ds_endpoint_open(&probe.endpoint, &config);
+    ctr_sockets_are_the_probes(true);
+    bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);
+    ctr_sockets_are_the_probes(false);
+    return opened;
 }
 
 static void serve(void *argument)
 {
     (void)argument;
+    ctr_sockets_are_the_probes(true);
     while (!atomic_load(&probe.quitting))
         rc3ds_endpoint_step(&probe.endpoint, STEP_TIMEOUT_MS);
 }

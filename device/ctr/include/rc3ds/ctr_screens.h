@@ -6,8 +6,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* A copy of both screens, in a buffer that grows to the largest copy made. */
+/* A copy of both screens, in a buffer that is as large as the largest copy made. allocate
+   gives memory that is kept for good. */
 typedef struct {
+    uint8_t *(*allocate)(size_t size);
     rc3ds_screenshot taken;
     uint8_t *pixels;
     size_t capacity;

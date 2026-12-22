@@ -8,10 +8,10 @@
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
 #include "restart_ctr.h"
+#include "room_ctr.h"
 
 #include <3ds.h>
 
-#include <malloc.h>
 #include <string.h>
 
 #define PAGE_SIZE 0x1000u
@@ -99,13 +99,9 @@ static uint32_t reserve(void *context, uint32_t size)
     u32 rounded = page_of(size + PAGE_MASK);
     if (rounded < size)
         return 0;
-    void *memory = memalign(PAGE_SIZE, rounded);
-    if (memory == NULL)
+    void *memory = ctr_room_take(rounded);
+    if (memory == NULL || !protect((u32)memory, rounded, ANYTHING))
         return 0;
-    if (!protect((u32)memory, rounded, ANYTHING)) {
-        free(memory);
-        return 0;
-    }
     return (uint32_t)memory;
 }
 

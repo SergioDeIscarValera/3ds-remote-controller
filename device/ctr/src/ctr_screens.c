@@ -4,7 +4,6 @@
 
 #include <3ds.h>
 
-#include <stdlib.h>
 #include <string.h>
 
 #define HEIGHT 240
@@ -40,10 +39,10 @@ static bool reserve(rc3ds_screen_copy *copy, size_t size)
 {
     if (size <= copy->capacity)
         return true;
-    uint8_t *grown = realloc(copy->pixels, size);
-    if (grown == NULL)
+    uint8_t *larger = copy->allocate(size);
+    if (larger == NULL)
         return false;
-    copy->pixels = grown;
+    copy->pixels = larger;
     copy->capacity = size;
     return true;
 }

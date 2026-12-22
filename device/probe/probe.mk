@@ -21,7 +21,9 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \
            -Wl,--wrap=hidSetRepeatParameters,--wrap=__assert_func,--wrap=abort \
            -Wl,--wrap=gspWaitForEvent,--wrap=gspWaitForAnyEvent,--wrap=gxCmdQueueWait \
-           -Wl,--wrap=__libctru_exit,--wrap=main,--wrap=exit
+           -Wl,--wrap=__libctru_exit,--wrap=main,--wrap=exit \
+           -Wl,--wrap=poll,--wrap=__alloc_handle,--wrap=__get_handle,--wrap=__release_handle \
+           -Wl,--wrap=_close_r
 
 ifeq ($(RC3DS_RELOAD),yes)
 RC3DS_RELOAD_FLAGS := -flive-patching=inline-only-static -fno-inline-functions-called-once \
