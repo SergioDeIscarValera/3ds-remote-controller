@@ -24,7 +24,7 @@ from rc3ds.dwarf import Dwarf
 from rc3ds.image import Image, ImageError, Item, Key, Kind
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import CrashReportResponse, GameRestartRequest, LiveInfoResponse
-from rc3ds.relink import NewValue, Placed, Plan, Relink, Running
+from rc3ds.relink import NewValue, Own, Placed, Plan, Relink, Running
 
 RELOADABLE = "__rc3ds_reload__"
 """What probe.mk defines in a game compiled so that its functions can be replaced."""
@@ -174,7 +174,7 @@ class Reloader:
             raise ReloadError("the game was started again meanwhile; reload once more")
         new = self._builds.keep(elf)
         _check_reloadable(new, str(elf))
-        relink = Relink(self._started, new, self._loaded, self._run.running)
+        relink = self._relink(new, Dwarf.read(new.path))
         set_anew, kept = await self._sort_values(relink, reset)
         waiting: tuple[Key, ...] = ()
         size = 0
@@ -205,8 +205,9 @@ class Reloader:
             raise ReloadError("the game was started again meanwhile; try once more")
         new = self._loaded if elf is None else self._builds.keep(elf)
         _check_reloadable(new, str(new.path))
-        own = ownership.of(new, Dwarf.read(new.path))
-        relink = Relink(self._started, new, self._loaded, self._run.running, own)
+        dwarf = Dwarf.read(new.path)
+        own = ownership.of(new, dwarf)
+        relink = self._relink(new, dwarf, own)
         stage = partial(stage_start, relink.plan(), info=info)
         staged = await self._write(stage, new, starts_over=True)
         await self._probe.restart_game(
@@ -228,6 +229,11 @@ class Reloader:
             size=len(staged.data),
             seconds=time.perf_counter() - began,
         )
+
+    def _relink(self, new: Image, dwarf: Dwarf, own: Own | None = None) -> Relink:
+        running = self._run.running
+        probes = ownership.is_the_probes(dwarf)
+        return Relink(self._started, new, self._loaded, running, own, probes)
 
     async def lend(self, data: bytes) -> int:
         """Puts data in the game's memory, where it stays until the next reload."""

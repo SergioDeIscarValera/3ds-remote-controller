@@ -57,3 +57,15 @@ def test_what_stays_is_told_in_the_order_of_the_addresses(
     stays: list[ownership.Stretch],
 ) -> None:
     assert stays == sorted(stays)
+
+
+def test_the_code_of_the_probe_is_told_from_all_other(image: Image) -> None:
+    is_the_probes = ownership.is_the_probes(Dwarf.read(GAME))
+    serve = where(image, "serve")
+
+    assert is_the_probes(serve.address)
+    assert is_the_probes(serve.address + serve.size - 4)
+    assert not is_the_probes(where(image, "main").address)
+    assert not is_the_probes(where(image, "touch_channels").address)
+    assert not is_the_probes(where(image, "score").address)
+    assert not is_the_probes(0)

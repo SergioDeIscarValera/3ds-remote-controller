@@ -7,6 +7,7 @@ for: a game carries far more about its libraries than about itself.
 from __future__ import annotations
 
 import struct
+from bisect import bisect_right
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -36,6 +37,8 @@ _OP_ADDR = 0x03
 _UNIT_TYPE_COMPILE = 1
 _RELOADABLE_OPTION = "-flive-patching"
 """What only the game's own files are compiled with, through probe.mk."""
+_FIRST_RANGE = 16
+"""From the start of a unit's table in .debug_aranges, its header and padding."""
 _WORD = struct.Struct("<I")
 
 
@@ -214,6 +217,7 @@ class Dwarf:
         self._abbrev = sections.get(".debug_abbrev", b"")
         self._strings = sections.get(".debug_str", b"")
         self._line_strings = sections.get(".debug_line_str", b"")
+        self._ranges = sections.get(".debug_aranges", b"")
         self._tables: dict[int, dict[int, _Abbreviation]] = {}
         self._types: dict[int, Type] = {}
         if not self._info or not self._abbrev:
@@ -232,26 +236,47 @@ class Dwarf:
 
     @cached_property
     def units(self) -> tuple[Unit, ...]:
-        units = []
-        for header in self._headers:
-            abbreviations = self._table(header.abbreviations)
-            root = self._entry(header.first, header, abbreviations)
-            if root.tag != _COMPILE_UNIT:
-                continue
-            units.append(
-                Unit(
-                    file=root.values.get(_AT_NAME, ""),
-                    directory=root.values.get(_AT_COMP_DIR, ""),
-                    producer=root.values.get(_AT_PRODUCER, ""),
-                    _dwarf=self,
-                    _start=header.start,
-                    _first=root.end if root.has_children else header.end,
-                    _end=header.end,
-                    _abbreviations=abbreviations,
-                    _header=header,
-                )
-            )
-        return tuple(units)
+        units = (self._unit(header) for header in self._headers)
+        return tuple(unit for unit in units if unit is not None)
+
+    def unit_of_code(self, address: int) -> Unit | None:
+        """What the code at address was compiled from, found without reading every unit."""
+        index = bisect_right(self._code, address, key=lambda each: each[0]) - 1
+        if index < 0 or address >= self._code[index][1]:
+            return None
+        return self._unit(self._header_of(self._code[index][2]))
+
+    @cached_property
+    def _code(self) -> list[tuple[int, int, int]]:
+        """Where each piece of code starts and ends, and where its unit is described."""
+        found = []
+        at = 0
+        while at + 12 <= len(self._ranges):
+            length, _, unit = struct.unpack_from("<IHI", self._ranges, at)
+            end = at + 4 + length
+            for place in range(at + _FIRST_RANGE, end - 7, 8):
+                start, size = struct.unpack_from("<II", self._ranges, place)
+                if size:
+                    found.append((start, start + size, unit))
+            at = end
+        return sorted(found)
+
+    def _unit(self, header: _Header) -> Unit | None:
+        abbreviations = self._table(header.abbreviations)
+        root = self._entry(header.first, header, abbreviations)
+        if root.tag != _COMPILE_UNIT:
+            return None
+        return Unit(
+            file=root.values.get(_AT_NAME, ""),
+            directory=root.values.get(_AT_COMP_DIR, ""),
+            producer=root.values.get(_AT_PRODUCER, ""),
+            _dwarf=self,
+            _start=header.start,
+            _first=root.end if root.has_children else header.end,
+            _end=header.end,
+            _abbreviations=abbreviations,
+            _header=header,
+        )
 
     @cached_property
     def _headers(self) -> tuple[_Header, ...]:

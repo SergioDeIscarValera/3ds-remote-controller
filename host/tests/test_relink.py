@@ -53,6 +53,18 @@ def test_a_changed_function_runs_and_the_state_stays() -> None:
     assert playing.machine.word("score") == 6 + 3 * 3
 
 
+def test_the_code_of_the_probe_stays_with_the_constants_only_it_uses() -> None:
+    started, new = game("first"), game("second")
+    probes = {item.address for item in new.items if str(item.key) in {"twice", "prize"}}
+
+    relink = Relink(started, new, is_the_probes=probes.__contains__)
+    plan = relink.plan()
+
+    taken = {str(item.key) for item in [*plan.replaced, *plan.in_place, *plan.constants]}
+    assert not {"twice", "prizes"} & {*names(relink.edited), *taken}
+    assert "levels" in taken
+
+
 def test_pointers_the_game_keeps_reach_the_new_function() -> None:
     playing = Game()
     playing.machine.call("start")

@@ -7,7 +7,7 @@ libraries stay, since they describe what the process still has open.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from math import prod
 from pathlib import PurePath
 from typing import NamedTuple
@@ -75,8 +75,22 @@ def of_the_process(image: Image, dwarf: Dwarf) -> list[Stretch]:
     return sorted([*stays, *_queue_counts(dwarf)])
 
 
+def is_the_probes(dwarf: Dwarf) -> Callable[[int], bool]:
+    """Tells whether the code at an address is the probe's."""
+
+    def tells(address: int) -> bool:
+        unit = dwarf.unit_of_code(address)
+        return unit is not None and _is_of_the_probe(unit)
+
+    return tells
+
+
+def _is_of_the_probe(unit: Unit) -> bool:
+    return unit.directory.endswith(_PROBE_DIRECTORY)
+
+
 def _is_of_the_process(unit: Unit) -> bool:
-    if unit.directory.endswith(_PROBE_DIRECTORY):
+    if _is_of_the_probe(unit):
         return PurePath(unit.file).name != _PROBES_SOUND
     _, of_libctru, part = unit.file.partition(_LIBCTRU)
     return bool(of_libctru) and _FOLLOWS_THE_GAME.match(part) is None

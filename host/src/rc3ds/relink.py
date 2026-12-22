@@ -18,7 +18,7 @@ import re
 import struct
 import zlib
 from collections import defaultdict
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 
@@ -191,6 +191,9 @@ class Relink:
 
     With own, it is for a game that starts over: its own variables lose their values, so
     they may change size, and main and the constructors run again.
+
+    The code that is_the_probes tells stays as the game started with it, and what only that
+    code uses: it is what puts the rest in, and cannot replace itself meanwhile.
     """
 
     def __init__(
@@ -200,8 +203,10 @@ class Relink:
         loaded: Image | None = None,
         running: Running | None = None,
         own: Own | None = None,
+        is_the_probes: Callable[[int], bool] = lambda address: False,
     ) -> None:
         self.own = own
+        self._is_the_probes = is_the_probes
         self.started = started
         self.new = new
         self.running = running or Running()
@@ -231,6 +236,13 @@ class Relink:
         before, home = self.started_item(item), self.variable_home(item)
         return before is not None and (home is None or home.address != before.address)
 
+    def _stays(self, item: Item, above: frozenset[Key] = frozenset()) -> bool:
+        if item.kind is Kind.FUNCTION:
+            return self._is_the_probes(item.address)
+        seen = above | {item.key}
+        users = [self.new.by_key[key] for key in self._users[item.key] if key not in seen]
+        return bool(users) and all(self._stays(user, seen) for user in users)
+
     @cached_property
     def edited(self) -> tuple[Key, ...]:
         """The functions and constants that this build has in another form than the one
@@ -242,6 +254,7 @@ class Relink:
             if item.kind is not Kind.VARIABLE
             and item.key in before
             and self._loaded_shapes.of(before[item.key]) != self.new_shapes.of(item)
+            and not self._stays(item)
         )
 
     @cached_property
@@ -251,7 +264,7 @@ class Relink:
         return tuple(
             item.key
             for item in self.new.items
-            if item.kind is not Kind.VARIABLE and item.key not in before
+            if item.kind is not Kind.VARIABLE and item.key not in before and not self._stays(item)
         )
 
     @cached_property
@@ -263,7 +276,7 @@ class Relink:
             home = self.variable_home(item) if item.kind is Kind.VARIABLE else None
             if before is None or home is None or home.size != item.size:
                 continue
-            if self._loaded_shapes.of(before) != self.new_shapes.of(item):
+            if self._loaded_shapes.of(before) != self.new_shapes.of(item) and not self._stays(item):
                 values.append(NewValue(item.key, home.address, home.size, self._initial(item)))
         return tuple(values)
 
@@ -312,12 +325,17 @@ class Relink:
                     moved.add(item.key)
             elif self._is_left_out(item):
                 continue
-            elif self.new_shapes.of(item) != self._started_shapes.of(before):
+            elif self.new_shapes.of(item) != self._started_shapes.of(before) and not self._stays(
+                item
+            ):
                 changed.add(item.key)
                 if item.kind is Kind.CONSTANT and item.size > before.size:
                     moved.add(item.key)
         return changed | {
-            user for key in moved for user in self._users[key] if user in self.started.by_key
+            user
+            for key in moved
+            for user in self._users[key]
+            if user in self.started.by_key and not self._stays(self.new.by_key[user])
         }
 
     @cached_property
