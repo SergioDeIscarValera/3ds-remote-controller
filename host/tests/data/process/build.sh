@@ -19,7 +19,8 @@ compile . game.c -flive-patching=inline-only-static
 for source in services/service console util/heap ndsp/ndsp ndsp/ndsp-channel; do
   compile . "$here/libctru/source/$source.c"
 done
-compile probe/ctr serving.c
-compile probe/ctr sound_ctr.c
+for source in serving sound_ctr traced_calls_ctr; do
+  compile probe/ctr $source.c
+done
 "$DEVKITARM/bin/arm-none-eabi-gcc" -specs=3dsx.specs -nostartfiles -nodefaultlibs \
   -Wl,-e,main,--no-gc-sections,--defsym=__sync_synchronize_dmb=0 "$objects"/*.o -o game.elf

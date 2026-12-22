@@ -34,7 +34,9 @@ def test_what_the_process_has_open_stays(
     assert where(image, name) in stays
 
 
-@pytest.mark.parametrize("name", ["score", "lives", "console_lines", "sound_queued", "ndspChn"])
+@pytest.mark.parametrize(
+    "name", ["score", "lives", "console_lines", "sound_queued", "traced_calls", "ndspChn"]
+)
 def test_what_describes_the_game_goes_back_with_it(
     image: Image, stays: list[ownership.Stretch], name: str
 ) -> None:
