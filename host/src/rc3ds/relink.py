@@ -22,15 +22,12 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 
-from rc3ds.image import OFFSET_TABLE, Image, Item, Key, Kind, Mode, Relocation, branch_target
+from rc3ds import arm
+from rc3ds.image import OFFSET_TABLE, Image, Item, Key, Kind, Mode, Relocation
 
 ISLAND_SIZE = 8
 RESTART = "rc3ds run starts the new build instead"
 
-_JUMP = 0xE51FF004
-"""ldr pc, [pc, #-4]: jumps to the address in the word after it."""
-_BRANCH = 0xEA000000
-_BRANCH_REACH = 0x02000000
 _MOST_ALIGNMENT = 128
 _DEEPEST_DATA = 8
 _WORD = struct.Struct("<I")
@@ -144,7 +141,7 @@ class Shapes:
             word: int = _WORD.unpack_from(data, offset)[0]
             reference: Reference
             if kind is Relocation.BRANCH:
-                reference = self._reference(branch_target(at, word), owner, depth)
+                reference = self._reference(arm.branch_target(at, word), owner, depth)
                 data[offset : offset + 3] = bytes(3)
             else:
                 if kind is Relocation.ADDRESS:
@@ -487,7 +484,7 @@ class Plan:
             if kind is Relocation.ADDRESS:
                 target = word
             elif kind is Relocation.BRANCH:
-                target = branch_target(at, word)
+                target = arm.branch_target(at, word)
             elif number == _REL32:
                 target = at + word & 0xFFFFFFFF
             else:
@@ -589,7 +586,7 @@ class Plan:
         new = self.relink.new
         for at, kind, _ in new.relocations_in(item.address, item.size):
             if kind is Relocation.BRANCH:
-                target = branch_target(at, _WORD.unpack(new.read_bytes(at, 4))[0])
+                target = arm.branch_target(at, _WORD.unpack(new.read_bytes(at, 4))[0])
                 other = new.item_at(target)
                 if other is None or other.address not in self.offsets:
                     yield target
@@ -608,7 +605,7 @@ class Plan:
             at = item.address + offset * _WORD.size
             if word & 0x0E000000 != 0x0A000000 or at in relocated:
                 continue
-            target = branch_target(at, word)
+            target = arm.branch_target(at, word)
             if not item.address <= target < item.end and new.mode_at(at) is Mode.ARM:
                 yield at, target
 
@@ -643,7 +640,7 @@ class _Linking:
         for start, end in plan.unnamed.items():
             self._place(blob, start, end - start, None)
         for target, offset in plan.veneers.items():
-            struct.pack_into("<II", blob, offset, _JUMP, self._running_address(target))
+            struct.pack_into("<II", blob, offset, arm.JUMP, self._running_address(target))
         in_place = [(item.key, *self._in_place(item)) for item in plan.in_place]
         writes = [
             *((address, data) for _, address, data in in_place),
@@ -692,7 +689,7 @@ class _Linking:
             word: int = _WORD.unpack_from(data, offset)[0]
             here = at + offset
             if kind is Relocation.BRANCH:
-                target = branch_target(place, word)
+                target = arm.branch_target(place, word)
                 if address <= target < address + size:
                     continue
                 word = self._branch(word, here, target)
@@ -724,9 +721,9 @@ class _Linking:
             goal = self._in_blob(item.address) + target - item.address
         else:
             goal = self._running_address(target)
-            if not _reaches(at, goal):
+            if not arm.reaches(at, goal):
                 goal = self._address + self._plan.veneers[target]
-        return instruction & 0xFF000000 | (goal - at - 8) >> 2 & 0x00FFFFFF
+        return arm.aimed(instruction, at, goal)
 
     def _in_blob(self, address: int) -> int:
         return self._address + self._plan.offsets[address]
@@ -782,7 +779,7 @@ class _Linking:
             if item.key in self._plan.islands:
                 yield (
                     self._island(item.key),
-                    struct.pack("<II", _JUMP, self._in_blob(item.address)),
+                    struct.pack("<II", arm.JUMP, self._in_blob(item.address)),
                 )
 
     def _entries(self) -> Iterator[tuple[int, bytes]]:
@@ -790,9 +787,9 @@ class _Linking:
         for item in self._plan.replaced:
             entry = self._started.by_key[item.key].address
             island = self._island(item.key)
-            if not _reaches(entry, island):
+            if not arm.reaches(entry, island):
                 raise RelinkError(f"{item.key} is too far from the memory for jumps; {RESTART}")
-            yield entry, _WORD.pack(_BRANCH | (island - entry - 8) >> 2 & 0x00FFFFFF)
+            yield entry, _WORD.pack(arm.branch(entry, island))
         for key in self._plan.restored:
             before = self._started.by_key[key]
             size = _WORD.size if before.kind is Kind.FUNCTION else before.size
@@ -810,10 +807,6 @@ def _leaves(instruction: int) -> bool:
     loads_pc = instruction & 0x0E108000 == 0x08108000 or instruction & 0x0C10F000 == 0x0410F000
     moves_to_pc = instruction & 0x0DE0F000 == 0x01A0F000
     return branches or loads_pc or moves_to_pc
-
-
-def _reaches(at: int, target: int) -> bool:
-    return -_BRANCH_REACH <= target - (at + 8) < _BRANCH_REACH
 
 
 def _align(value: int, alignment: int) -> int:

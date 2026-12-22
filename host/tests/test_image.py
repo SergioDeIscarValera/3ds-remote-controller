@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds.image import Image, ImageError, Key, Kind, Mode, Relocation, branch_target
+from rc3ds.arm import branch_target
+from rc3ds.image import Image, ImageError, Key, Kind, Mode, Relocation
 from tests.machine import RELOAD_GAMES, game
 
 SECTION_HEADERS_OFFSET = 32
