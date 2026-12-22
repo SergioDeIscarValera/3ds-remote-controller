@@ -8,6 +8,7 @@
 
 #include "clock_ctr.h"
 #include "recording_ctr.h"
+#include "threads_ctr.h"
 
 #include <3ds.h>
 
@@ -31,11 +32,6 @@ __attribute__((constructor)) static void prepare_metrics(void)
 rc3ds_metrics *ctr_metrics(void)
 {
     return &metrics;
-}
-
-static bool on_the_main_thread(void)
-{
-    return threadGetCurrent() == NULL;
 }
 
 static uint32_t gpu_total_us(void)
@@ -74,13 +70,13 @@ void ctr_metrics_held(void)
 
 void ctr_metrics_wait_begin(void)
 {
-    if (on_the_main_thread())
+    if (ctr_on_the_main_thread())
         rc3ds_metrics_wait_begin(&metrics, ctr_clock_now());
 }
 
 void ctr_metrics_wait_end(void)
 {
-    if (on_the_main_thread())
+    if (ctr_on_the_main_thread())
         rc3ds_metrics_wait_end(&metrics, ctr_clock_now());
 }
 

@@ -5,6 +5,7 @@
 #include "rc3ds/ctr_memory.h"
 #include "recording_ctr.h"
 #include "restart_ctr.h"
+#include "threads_ctr.h"
 
 #include <3ds.h>
 
@@ -39,7 +40,7 @@ __attribute__((noreturn)) static void hold_then_leave(void)
 {
     ctr_clock_enter_probe();
     u64 deadline = osGetTime() + HOLD_MS;
-    atomic_store(&resumable, threadGetCurrent() == NULL && ctr_frame_start_known());
+    atomic_store(&resumable, ctr_on_the_main_thread() && ctr_frame_start_known());
     while (leave_now != NULL && !leave_now() && osGetTime() < deadline) {
         bool again = atomic_exchange(&resume_wanted, false);
         bool leave =

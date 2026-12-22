@@ -128,7 +128,7 @@ void __wrap_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param)
 
 bool ctr_recording_hurries(void)
 {
-    return recording.hurries && threadGetCurrent() == NULL;
+    return recording.hurries && ctr_on_the_main_thread();
 }
 
 bool __wrap_C3D_FrameBegin(u8 flags)
@@ -383,7 +383,7 @@ uint64_t ctr_recording_tick(uint64_t now)
 void ctr_recording_scan(rc3ds_input *input, const rc3ds_pad *real)
 {
     rc3ds_pad pad;
-    bool of_the_game = recording.recorder != NULL && threadGetCurrent() == NULL;
+    bool of_the_game = recording.recorder != NULL && ctr_on_the_main_thread();
     if (of_the_game && rc3ds_recorder_replays_pad(recording.recorder, &pad)) {
         rc3ds_input_scan_again(input, &pad);
         return;

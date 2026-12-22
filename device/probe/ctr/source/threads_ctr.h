@@ -8,6 +8,9 @@
 
 #define CTR_THREADS_MOST 24u
 
+/* Also for a thread that libctru did not start, for which threadGetCurrent stops the game. */
+bool ctr_on_the_main_thread(void);
+
 /* Whether a thread besides the main one began or ended since the last call. */
 bool ctr_threads_changed(void);
 

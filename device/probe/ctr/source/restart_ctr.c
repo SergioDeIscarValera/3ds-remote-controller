@@ -9,6 +9,7 @@
 #include "restart_ctr.h"
 
 #include "clock_ctr.h"
+#include "threads_ctr.h"
 
 #include <3ds.h>
 
@@ -105,7 +106,7 @@ int __wrap_main(int argc, char **argv)
 /* A game may leave through exit() instead of returning from main. */
 __attribute__((noreturn)) void __wrap_exit(int status)
 {
-    if (threadGetCurrent() == NULL && ctr_restart_wanted())
+    if (ctr_on_the_main_thread() && ctr_restart_wanted())
         ctr_restart_from_here();
     if (!game.left_in_the_middle)
         __real_exit(status);

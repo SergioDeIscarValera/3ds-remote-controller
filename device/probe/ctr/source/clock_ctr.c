@@ -4,6 +4,7 @@
 #include "clock_ctr.h"
 
 #include "recording_ctr.h"
+#include "threads_ctr.h"
 
 #include <3ds.h>
 
@@ -34,11 +35,10 @@ void ctr_clock_skip(u64 ticks)
     game_clock.behind += ticks;
 }
 
-/* libctru asks before it knows its threads, when the clock is still the system's. */
 u64 __wrap_svcGetSystemTick(void)
 {
     u64 now = __real_svcGetSystemTick();
-    if ((!game_clock.playing && game_clock.behind == 0) || threadGetCurrent() != NULL)
+    if ((!game_clock.playing && game_clock.behind == 0) || !ctr_on_the_main_thread())
         return now;
     u64 told = now - game_clock.behind;
     if (game_clock.playing) {

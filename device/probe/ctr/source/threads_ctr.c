@@ -23,6 +23,18 @@ static struct {
     bool changed;
 } threads = {.guard = UNLOCKED};
 
+static const void *main_thread;
+
+__attribute__((constructor)) static void know_the_main_thread(void)
+{
+    main_thread = getThreadLocalStorage();
+}
+
+bool ctr_on_the_main_thread(void)
+{
+    return getThreadLocalStorage() == main_thread;
+}
+
 /* In the order of their addresses. */
 static void add(Thread thread, Handle ended)
 {
