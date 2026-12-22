@@ -27,6 +27,7 @@
 #include "rc3ds/recorder.h"
 #include "room_ctr.h"
 #include "sound_ctr.h"
+#include "stops_ctr.h"
 #include "threads_ctr.h"
 
 #include <3ds.h>
@@ -530,12 +531,12 @@ static void aim(void *context)
     job->result = RC3DS_RECORDING_DONE;
 }
 
-/* Runs a job between two frames, or right here when a crash holds the main thread. */
+/* Runs a job between two frames, or right here when the main thread is parked. */
 static rc3ds_recording_result run(void (*work)(void *context), recording_job *job)
 {
     if (ctr_crash_holds_the_game())
         return RC3DS_RECORDING_CANNOT_LEAVE;
-    if (rc3ds_crash_happened(ctr_crash()))
+    if (ctr_main_thread_is_parked())
         work(job);
     else if (!ctr_frame_job_run(work, job, JOB_TIMEOUT_NS))
         return RC3DS_RECORDING_NO_FRAME;
@@ -546,7 +547,7 @@ static rc3ds_recording_result start(void *context, const rc3ds_recording_order *
                                     uint32_t *room)
 {
     (void)context;
-    if (rc3ds_crash_happened(ctr_crash()))
+    if (ctr_main_thread_is_parked())
         return RC3DS_RECORDING_NO_FRAME;
     recording_job job = {.order = order};
     rc3ds_recording_result result = run(start_in_frame, &job);
@@ -564,7 +565,7 @@ static rc3ds_recording_result stop(void *context)
 static rc3ds_recording_result keep_this(void *context)
 {
     (void)context;
-    if (rc3ds_crash_happened(ctr_crash()))
+    if (ctr_main_thread_is_parked())
         return RC3DS_RECORDING_NO_FRAME;
     recording_job job = {.result = RC3DS_RECORDING_NOT_THERE};
     return run(keep_in_frame, &job);

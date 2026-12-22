@@ -739,3 +739,58 @@ response = [
     { name = "count", type = "u32" },
     { name = "lost", type = "u32" },
 ]
+
+# How many times the game comes by a place before the next leg of a path counts.
+[records.stop_leg]
+fields = [
+    { name = "place", type = "u32" },
+    { name = "passes", type = "u32" },
+]
+
+# Tells where the game, which must be held or stopped, stops next: in the middle of a frame,
+# with its main thread waiting there. A place is an instruction that the host put a jump in
+# place of. The code it leads to pushes r0 and lr and calls the one at here with the number of
+# the place in r0, from 1 to 256. That returns once the game goes on, and changes no register
+# but those two.
+#
+# path is the address of a list of legs stop_leg records: the game stops at the end of the
+# last. Without a path it stops at the first of the places 1 to wanted that it comes by, if
+# stops_at_wanted is not 0. All is counted from this moment on.
+#
+# At registers the game's are kept while it is stopped or held: r0 to r15, cpsr, d0 to d15 and
+# fpscr. Those of a game that is stopped may be changed, but for sp and pc. pc is not known
+# then, and r0 to r3 and r12 are not when it is held.
+[operations.stops_set]
+type = 155
+request = [
+    { name = "path", type = "u32" },
+    { name = "legs", type = "u32" },
+    { name = "wanted", type = "u32" },
+    { name = "stops_at_wanted", type = "u8" },
+]
+response = [
+    { name = "here", type = "u32" },
+    { name = "registers", type = "u32" },
+]
+
+# Where the game is stopped: at a place, in a frame, for the passes-th time in that frame. The
+# before ones tell the last of the places 1 to wanted that it came by, but for the one it is
+# stopped at; before_place is 0 when there was none.
+[operations.stops_status]
+type = 156
+request = []
+response = [
+    { name = "stopped", type = "u8" },
+    { name = "place", type = "u32" },
+    { name = "frame", type = "u32" },
+    { name = "passes", type = "u32" },
+    { name = "before_place", type = "u32" },
+    { name = "before_frame", type = "u32" },
+    { name = "before_passes", type = "u32" },
+]
+
+# Lets a stopped game go on from where it is.
+[operations.stops_go_on]
+type = 157
+request = []
+response = []

@@ -224,6 +224,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     rc3ds_live_init(&probe->live, &config->live);
     rc3ds_recording_init(&probe->recording, &config->recording, &probe->live);
     rc3ds_profile_init(&probe->profile, &config->profile, &probe->live);
+    rc3ds_stops_init(&probe->stops, &config->stops, &probe->live);
     probe->routes[0] = (rc3ds_route){RC3DS_TYPE_PROBE_STOP, handle_stop, probe};
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
     probe->routes[2] =
@@ -244,6 +245,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     rc3ds_recording_routes(&probe->recording, next);
     next += RC3DS_RECORDING_ROUTE_COUNT;
     rc3ds_profile_routes(&probe->profile, next);
+    next += RC3DS_PROFILE_ROUTE_COUNT;
+    rc3ds_stops_routes(&probe->stops, next);
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
