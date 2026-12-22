@@ -70,6 +70,8 @@ typedef struct {
 
 _Static_assert(sizeof(machine) <= RC3DS_RECORDER_MACHINE_SIZE, "a moment holds the machine");
 
+/* The guard is for what was recorded, which the main thread adds to and the probe's own
+   thread changes with the game's memory. */
 static struct {
     LightLock guard;
     volatile bool holds_memory;
@@ -334,7 +336,9 @@ void ctr_recording_frame(uint32_t frame)
     if (ctr_threads_changed())
         ctr_recording_start_again();
     ctr_sound_frame();
+    LightLock_Lock(&recording.guard);
     rc3ds_recorder_order order = rc3ds_recorder_frame(recording.recorder, frame);
+    LightLock_Unlock(&recording.guard);
     hurry_or_not();
     switch (order) {
     case RC3DS_RECORDER_GO_ON:
@@ -386,20 +390,34 @@ void ctr_recording_write(uint32_t address, const void *source, uint32_t size)
 
 uint64_t ctr_recording_tick(uint64_t now)
 {
-    return recording.recorder == NULL ? now : rc3ds_recorder_tick(recording.recorder, now);
+    if (!records())
+        return now;
+    LightLock_Lock(&recording.guard);
+    uint64_t told = rc3ds_recorder_tick(recording.recorder, now);
+    LightLock_Unlock(&recording.guard);
+    return told;
 }
 
-void ctr_recording_scan(rc3ds_input *input, const rc3ds_pad *real)
+static void scan(rc3ds_input *input, const rc3ds_pad *real)
 {
     rc3ds_pad pad;
-    bool of_the_game = recording.recorder != NULL && ctr_on_the_main_thread();
-    if (of_the_game && rc3ds_recorder_replays_pad(recording.recorder, &pad)) {
+    if (rc3ds_recorder_replays_pad(recording.recorder, &pad)) {
         rc3ds_input_scan_again(input, &pad);
         return;
     }
     rc3ds_input_scan(input, real);
-    if (of_the_game)
-        rc3ds_recorder_pad(recording.recorder, rc3ds_input_pad(input));
+    rc3ds_recorder_pad(recording.recorder, rc3ds_input_pad(input));
+}
+
+void ctr_recording_scan(rc3ds_input *input, const rc3ds_pad *real)
+{
+    if (!records() || !ctr_on_the_main_thread()) {
+        rc3ds_input_scan(input, real);
+        return;
+    }
+    LightLock_Lock(&recording.guard);
+    scan(input, real);
+    LightLock_Unlock(&recording.guard);
 }
 
 /* A recording leaves the game as much of the heap as it takes. */
