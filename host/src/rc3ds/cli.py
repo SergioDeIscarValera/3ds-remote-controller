@@ -540,7 +540,7 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
         await _save_screenshot(probe, arguments.screenshot, "both")
 
 
-async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
+async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> int:
     console = await discovery.wait_for(address, role, title_id=title_id)
     if console is None:
         raise TimeoutError(
@@ -548,6 +548,7 @@ async def _wait_for(address: str, role: Role, started: float, title_id: int | No
         )
     elapsed = time.monotonic() - started
     print(f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s")
+    return console.port
 
 
 async def _reload(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -567,11 +568,43 @@ async def _reload(connection: Connection, arguments: argparse.Namespace) -> None
 
 
 async def _run_build(connection: Connection, arguments: argparse.Namespace) -> None:
-    hello = await _require_probe(connection)
-    reloader = await Reloader.attach(
-        Probe(connection), hello.title_id, build=arguments.elf, known=arguments.running
-    )
-    print(reload.describe_start(await reloader.start_over(arguments.elf, paused=arguments.paused)))
+    package = arguments.elf.with_suffix(".cia")
+    title_id = cia.title_id(package.read_bytes()) if package.exists() else None
+    hello = await _greeting(connection)
+    if hello.role is Role.PROBE and title_id in (None, hello.title_id):
+        try:
+            reloader = await Reloader.attach(
+                Probe(connection), hello.title_id, build=arguments.elf, known=arguments.running
+            )
+            done = await reloader.start_over(arguments.elf, paused=arguments.paused)
+        except (ReloadError, RelinkError, DwarfError, RemoteError) as error:
+            if title_id is None:
+                raise
+            print(f"it cannot start over in place: {error}", flush=True)
+        else:
+            print(reload.describe_start(done))
+            return
+    if title_id is None:
+        raise TargetError(f"no game runs that could start over, and there is no {package}")
+    await _install_and_launch(connection, arguments, package, title_id)
+
+
+async def _install_and_launch(
+    connection: Connection, arguments: argparse.Namespace, package: Path, title_id: int
+) -> None:
+    started = time.monotonic()
+    address, port = arguments.console.address, arguments.console.port
+    if (await _greeting(connection)).role is Role.PROBE:
+        await Probe(connection).stop()
+        await connection.close()
+        port = await _wait_for(address, Role.AGENT, started)
+        connection = await session.connect(address, port, CLIENT_NAME)
+    agent = await _require_agent(connection)
+    await agent.install(package.read_bytes(), title_id=title_id)
+    keep_build(package, title_id)
+    await agent.launch(title_id, paused=arguments.paused)
+    await connection.close()
+    await _wait_for(address, Role.PROBE, started, title_id)
 
 
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -939,12 +972,13 @@ def _parser() -> argparse.ArgumentParser:
 
     running = commands.add_parser(
         "run",
-        help="run a new build from its beginning, in the process of the running game",
+        help="run a new build from its beginning, the fastest way there is",
         description=(
-            "Ends the main loop of the running game and runs main again with the code of the "
-            "ELF, its variables as they are at first, and nothing installed. Works after a "
-            "crash too. The game must include probe.mk and return from main once "
-            "aptMainLoop returns false."
+            "Has the running game start over in its process: its main loop ends and main runs "
+            "again, with the code of the ELF and its variables as they are at first. Works "
+            "after a crash too. The game must include probe.mk and return from main once "
+            "aptMainLoop returns false. Where that cannot be, installs the .cia beside the "
+            "ELF and launches it."
         ),
     )
     running.add_argument("elf", type=Path, metavar="GAME.elf", help="the build to run")

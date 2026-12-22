@@ -1,6 +1,7 @@
 import asyncio
 import shutil
 import struct
+import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -11,8 +12,11 @@ from rc3ds.builds import Builds
 from rc3ds.image import Image, Item, Key, Relocation
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
+from rc3ds.protocol.messages import Role
 from rc3ds.reload import Reloader, ReloadError
+from tests.integration.test_scenarios import consoles_come_back
 from tests.machine import HEAP, ISLANDS, ISLANDS_SIZE, RELOAD_GAMES, Machine, game
+from tests.test_cia import build_cia
 
 GAME = 0x000400000F3D5B00
 FIRST = RELOAD_GAMES / "first.elf"
@@ -247,6 +251,19 @@ async def test_a_reload_goes_on_from_a_game_that_started_over(probe: Probe) -> N
     assert (machine.word("score"), machine.call("twice", 7)) == (40, 14)
 
 
+async def test_starting_over_again_and_again_takes_no_more_memory(
+    probe: Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reload, "ARENA_SIZE", 4096)
+    reloader = await attach(probe)
+
+    for turn in range(16):
+        await reloader.start_over(SECOND if turn % 2 else RELOAD_GAMES / "wider.elf")
+
+    assert (await probe.live_info()).reserved == 4096
+    assert (await memory_of(probe)).call("twice", 7) == 21
+
+
 async def test_a_crashed_game_starts_over(probe: Probe) -> None:
     await probe.play_input(parse_steps(["select"]))
     while await probe.crash_report() is None:
@@ -267,6 +284,40 @@ def test_the_run_command_starts_a_build_from_its_beginning(
     assert cli.main([*host, "run", wider, "--running", str(FIRST)]) == 0
 
     assert capsys.readouterr().out.startswith("the game starts over: changed ")
+
+
+def game_to_run(directory: Path, build: str = "second") -> Path:
+    """An ELF with its .cia beside it, as a build leaves them."""
+    shutil.copy(RELOAD_GAMES / f"{build}.elf", directory / "game.elf")
+    (directory / "game.cia").write_bytes(build_cia(GAME))
+    return directory / "game.elf"
+
+
+def test_the_run_command_installs_what_cannot_start_over(
+    probe_process: subprocess.Popen[str],
+    probe_port: int,
+    simulator_port: int,
+    simulator_state: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    waited = consoles_come_back(monkeypatch, simulator_port, probe_port, probe_process)
+
+    code = cli.main(["--host", f"127.0.0.1:{probe_port}", "run", str(game_to_run(tmp_path))])
+
+    assert code == 0
+    assert waited == [(Role.AGENT, None), (Role.PROBE, GAME)]
+    assert (simulator_state / "installed.cia").read_bytes() == (tmp_path / "game.cia").read_bytes()
+    assert "it cannot start over in place" in capsys.readouterr().out
+
+
+def test_the_run_command_needs_a_package_when_no_game_runs(
+    simulator_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["--host", f"127.0.0.1:{simulator_port}", "run", str(SECOND)]) == 1
+
+    assert "there is no" in capsys.readouterr().err
 
 
 def test_a_build_that_cannot_go_in_is_refused_with_a_way_out(
