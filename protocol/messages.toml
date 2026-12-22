@@ -472,7 +472,8 @@ response = [
     { name = "frames", type = "rest", record = "frame_sample" },
 ]
 
-# The game's memory now, in bytes. heap_used is what malloc holds of the heap.
+# The game's memory now, in bytes. heap_used is what malloc holds of the heap, and all it
+# ever took once the game has crashed.
 # Linear memory is what the GPU and the DSP read. vram_free is also 0 when the
 # game never allocated VRAM through libctru.
 [operations.memory_status]

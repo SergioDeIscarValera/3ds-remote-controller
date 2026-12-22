@@ -7,14 +7,18 @@
 #include "metrics_ctr.h"
 
 #include "clock_ctr.h"
+#include "crash_ctr.h"
 #include "recording_ctr.h"
 #include "threads_ctr.h"
 
 #include <3ds.h>
 
 #include <malloc.h>
+#include <unistd.h>
 
 #define GPU_TIMEOUT_TICKS (SYSCLOCK_ARM11 / 4)
+
+extern u32 __ctru_heap;
 
 void __real_gspWaitForEvent(GSPGPU_Event id, bool next_event);
 GSPGPU_Event __real_gspWaitForAnyEvent(void);
@@ -50,12 +54,21 @@ void ctr_metrics_frame(void)
     rc3ds_metrics_frame(&metrics, ctr_clock_now(), gpu);
 }
 
+/* After a crash, all that malloc ever took: a look at its lists may never end, when they
+   are what broke or the crash left them locked. */
+static uint32_t heap_used(void)
+{
+    if (rc3ds_crash_happened(ctr_crash()))
+        return (uint32_t)((uintptr_t)sbrk(0) - __ctru_heap);
+    struct mallinfo heap = mallinfo();
+    return (uint32_t)heap.uordblks;
+}
+
 void ctr_memory_status(void *context, rc3ds_memory_status_response *out)
 {
     (void)context;
-    struct mallinfo heap = mallinfo();
     *out = (rc3ds_memory_status_response){
-        .heap_used = (uint32_t)heap.uordblks,
+        .heap_used = heap_used(),
         .heap_size = envGetHeapSize(),
         .linear_free = linearSpaceFree(),
         .linear_size = envGetLinearHeapSize(),
