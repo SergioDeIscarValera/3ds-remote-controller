@@ -51,7 +51,7 @@ Consequence: control is split between a resident app that owns the console while
 |---|---|---|
 | `core` | C17 | Wire codec, framing, command dispatch. No libctru calls: everything reaches the platform through a small interface, so it also builds for the host. |
 | `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, draws its state and log on its screens, updates itself. |
-| `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, and returns to the agent on exit. |
+| `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, changes the running game's code and variables, records it and takes it back, and returns to the agent on exit. |
 | `simulator` | C17 | `core` plus a POSIX platform layer. A Linux process that speaks the real protocol, for tests without hardware. |
 | host package | Python | One core used by a CLI and an MCP server. Build orchestration, transport client, image decoding, crash symbolication, test runner, first-install server with QR. |
 | plugin | Markdown, JSON | Claude Code plugin: MCP registration, skills, marketplace manifest. |
@@ -74,6 +74,8 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 | 10 | Titles are always installed with `AM_StartCiaInstallOverwrite` | Measured: it works whether or not the title exists and on the running title itself; a first install costs about 10 s more than an overwrite | Delete then install, as FBI does: pays the first-install cost every time |
 | 11 | The agent announces itself by UDP broadcast every 2 s; hosts also query | Measured: the console missed 38 of 40 broadcast queries, but every announcement arrived. Wi-Fi power saving makes a 3DS a poor receiver of broadcasts and a good sender | Query-only discovery, as 3dslink does: needs retries and still fails often |
 | 12 | Default port 33300, TCP and UDP | Unassigned by IANA | 17500: assigned to Dropbox LAN sync, which a PC on the test network was running |
+| 13 | A new build goes into the running game as the functions that differ, linked on the host from the ELF's own relocations | An install, a launch and a return cost 12.5 s and lose the game's state. The console only copies bytes and flushes caches | The game's logic in a shared library: changes how the game is written, and the 3DS has no loader for one in an application |
+| 14 | A recording keeps whole moments of the memory and, between them, the time and the input of each frame | Frames replay exactly when a game sees the same clock and the same buttons, so a moment every 30 frames reaches all of them | A copy of the memory each frame: no room, and no time to make it. The input alone: every step back would replay the game from its start |
 
 ## Protocol
 
@@ -194,6 +196,58 @@ Pull requests, each validated on the console:
 6. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation
 7. The hardware suite and the demo's scenarios
 
+## Changing a running game
+
+An install, a launch and the return to the agent cost [12.5 s](research.md#bench), and the game loses its state each time. The three parts below replace them while a game runs. They need nothing in the game's source: `probe.mk` compiles the game with flags that keep one function's code out of another's, and links it with its relocations.
+
+### Reload
+
+`rc3ds reload GAME.elf` compares a build with the one that runs and puts what changed into the game, between two frames.
+
+| Concern | How |
+|---|---|
+| What changed | The host reads both ELFs and compares each function and constant without the addresses in it, which move from build to build. A digest of the running code tells which build runs |
+| Link | Each changed function is linked at a new address, against the addresses of the build the game started from. That build keeps its place and its variables for as long as the process lives, and every reload starts again from it |
+| Jump | The old function's first instruction becomes a branch to an island, a page beside the game's code, which jumps to the new one. An ARM branch reaches 32 MiB, and the heap lies further away. The old address stays the function's address, so callbacks and tables that hold it reach the new code |
+| Memory | New code goes to an arena in the game's heap, 64 KiB at a time, mapped with execute permission by `svcControlProcessMemory`. The game's own code is writable only while a patch is applied |
+| Moment | The wrapped `aptMainLoop` applies the patch at the start of a frame, on the game's thread, once every address in it was checked. Then the data cache is flushed and the instruction cache invalidated |
+| Variables | They keep their values. One whose initial value changed gets the new one only if the game never set it, or if `--reset` names it |
+| After a crash | The registers at the start of every frame are kept. A game that crashed goes on from the start of that frame, with the new code |
+| Refused | What cannot change in place, such as the size of a structure or a variable, is refused before anything is written, with the reason. `rc3ds run` starts the new build instead |
+
+`rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source, through the ELF's debug information.
+
+### Starting over
+
+`rc3ds run GAME.elf` runs a build from its beginning. When it can, it does so in the process that runs: `aptMainLoop` returns false, `main` returns, the game's own variables get their first values, its C++ objects are constructed again and `main` is called once more. The variables of libctru's services stay, as they describe what the process has open; the host tells one kind from the other by the files in the debug information. When it cannot, `run` installs and launches the CIA beside the ELF. `rc3ds test --in-place` starts each scenario's game this way.
+
+### Recording
+
+`rc3ds record` keeps the game's past. `rc3ds rewind` takes the game back to a frame of it, `rc3ds replay` runs the same frames again, and `rc3ds rewind --to-change VARIABLE` finds the last frame that changed a variable.
+
+| Concern | How |
+|---|---|
+| Moments | Every 30 frames the probe keeps the game's memory: its variables, the heap in use, the linear memory in use and the stack of the main thread. Only the pages of 4 KiB that differ from the moment before take room, 16 MiB by default. When it runs out, old moments go |
+| Journal | For every frame, the ticks that `svcGetSystemTick` gave the game and the state of its buttons, touch and circle pad |
+| Going back | The moment before the frame is put back, then the frames up to it run again without waiting for the display. They get the ticks and the buttons of the journal, so each comes out the same, bit for bit. If the game asks for them in another way than it did, the replay has strayed, and the status says at which frame |
+| Finding a change | The replay takes a CRC-32 of the variable at the start of each frame. The host walks back one moment at a time until a frame changed it |
+| Cost | Keeping a moment takes time in one frame. The next one is put off until keeping them takes at most a fiftieth of the game's time, and that frame is left out of the metrics |
+| Reload and poke | What the host writes goes into every moment too, so a fix holds in the past. A loop over the frames before a crash shows each edit in the very situation that broke |
+| Sound | ndsp's channels go back with the game. The probe queues again the buffers that were playing |
+| What stays | The variables of libctru's services and of the probe, and the stacks of other threads: they describe what the process has open now |
+
+### Limits
+
+- A reload does not follow C++ exceptions through the code it replaced, and objects on the heap keep the layout they had.
+- To start over, a game must return from `main` when `aptMainLoop` returns false, as devkitPro's template does.
+- Video memory, files, the network and what the game's own threads do are not recorded. A thread that starts or ends begins the recording anew.
+- The end of a sound buffer comes from the DSP at its own time. A game that decides by it may stray in a replay.
+- A game that crashed on another thread than its main one can only be stopped.
+
+### Status
+
+All of it runs in the simulator's tests and, on the real ARM code, in [Azahar](research.md#changing-a-running-game). It still has to pass on a console, which is what makes a feature [done](#validation).
+
 ## Release
 
 Version 0.1.0 is the first a person outside the project can install and trust on their network.
@@ -286,6 +340,9 @@ Few task-level tools, each returning a short structured result:
 | `build` | Runs the project build, returns artifacts or compiler diagnostics |
 | `deploy` | Installs a CIA and optionally launches it |
 | `launch`, `stop` | Start a title, return to the agent |
+| `run_game`, `reload_game` | Run a build from its beginning, or put it into the game that runs |
+| `read_variables`, `set_variable` | Any variable, by its name in the source |
+| `record_game`, `rewind_game`, `replay_game` | Record the game, take it back to a frame, a time ago or a variable's last change, and play it again |
 | `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
 | `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
 | `logs` | Buffered output since a cursor |
@@ -324,6 +381,8 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Return from game to agent | 3.1 s | no regression |
 | Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
+| A changed build into the running game | 235 ms in Azahar; not measured on a console yet | under 500 ms |
+| Recording a game | not measured on a console yet | under 2% of its time |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
 
@@ -346,6 +405,7 @@ Each phase is a series of small pull requests into `develop`.
 | 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
 | 8 Optimization | Done 2026-12-08: the bench, a faster agent loop and file reads, 384 KiB less of the game's heap, faster input waits, clearer errors and tighter skills, v0.2.0 | yes |
 | 9 Branding | Done 2026-12-11: the agent's icon, banner and banner sound, its top screen and bottom log, screenshots of the agent, the last replies before a title exits, v0.3.0 | yes |
+| 10 Changing a running game | In progress: reload, starting over, any variable by name, recording and going back, v0.4.0. Proven in Azahar; the console's turn is next | yes |
 | Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes

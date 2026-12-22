@@ -564,6 +564,30 @@ With sessions in place, agent build 304, on the same console and network the sam
 
 The install varies more with the Wi-Fi than with sealing, which adds about 45 ms over 267 KB at 6 MB/s.
 
+## Changing a running game
+
+On 2026-12-22, in Azahar on the development host, which runs the same ARM code as the console but neither its speed nor its caches. **Nothing here was measured on a console.** The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. 15 rounds of `rc3ds.bench`'s `measure_changes`, medians:
+
+| Measure | Median | Slowest |
+|---|---|---|
+| Put the edited build into the running game, and the first one back | 235 ms | 311 ms |
+| Run the game from its beginning in the same process | 274 ms | 304 ms |
+| Start recording | 394 ms | 423 ms |
+| Go 60 frames back | 192 ms | 194 ms |
+
+About half of a reload is the host at work, comparing and linking in Python; the rest is 34 waits for the network.
+
+| Check | Result |
+|---|---|
+| Six recorded frames, near and far, reached by going back | the game's memory and both screens the same as when they were recorded, byte for byte |
+| Replay from the oldest frame to the last | ends with the same memory and the same screens |
+| `abort()` at frame 60, then 10 frames back, 9 ahead, and on | alive again, then the same crash in the same frame |
+| Loop over the frames that lead to that crash, then a reload with the fix | the loop crashes and starts again each time; with the fix the game goes past frame 60 and plays on |
+| `rc3ds rewind --to-change the_world.bounces` | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
+| A game that streams sound through ndsp, taken back and looped | the buffers go on in turn |
+
+What the emulator cannot show: `svcControlProcessMemory` is a stub there that reports success, so the change of permission on the game's code is not exercised, and there is no instruction cache to get wrong. The first try on a console, the same evening, ended there: the first patch of a code page hung the game. The cause is not known yet.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.
