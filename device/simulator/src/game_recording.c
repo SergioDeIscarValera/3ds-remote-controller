@@ -116,13 +116,13 @@ static bool take_exceptions(const rc3ds_recording_order *order)
     for (uint32_t index = 0; index < order->except_count; index++) {
         rc3ds_address_range range = rc3ds_recording_range_at(order->except, index);
         const rc3ds_live_port *live = recording.game.live;
-        const uint8_t *memory = live->reach(live->context, range.address, range.size);
-        if (memory == NULL || range.size == 0)
+        const uint8_t *reached = live->reach(live->context, range.address, range.size);
+        if (reached == NULL || range.size == 0)
             continue;
         if (recording.except_count == EXCEPTIONS_CAPACITY)
             return false;
         recording.except[recording.except_count++] =
-            (rc3ds_memory_range){(uint8_t *)(uintptr_t)memory, range.size};
+            (rc3ds_memory_range){(uint8_t *)(uintptr_t)reached, range.size};
     }
     qsort(recording.except, recording.except_count, sizeof recording.except[0], by_address);
     return true;
