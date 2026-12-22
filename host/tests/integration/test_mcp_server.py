@@ -35,6 +35,9 @@ TOOLS = {
     "run_game",
     "read_variables",
     "set_variable",
+    "record_game",
+    "rewind_game",
+    "replay_game",
 }
 
 

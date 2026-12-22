@@ -13,6 +13,7 @@ from rc3ds.probe import FrameStalledError, Probe
 from rc3ds.protocol.messages import RecorderMode
 from rc3ds.recording import RecordingError
 from rc3ds.reload import Reloader
+from tests.integration.test_mcp_server import call, text
 from tests.machine import HEAP
 
 GAME = 0x000400000F3D5B00
@@ -243,3 +244,29 @@ def test_a_count_is_at_least_one(count: str, capsys: pytest.CaptureFixture[str])
     with pytest.raises(SystemExit):
         cli.main(["record", f"--every={count}"])
     assert "is not a number of at least 1" in capsys.readouterr().err
+
+
+async def test_agents_record_rewind_and_replay(probe_port: int) -> None:
+    host = {"host": f"127.0.0.1:{probe_port}"}
+    await call("reload_game", {"elf": str(ELF), **host})
+
+    started = await call("record_game", {"every": 5, "room_mib": 1, **host})
+    await call("step_frames", {"frames": 20, **host})
+    back = await call("rewind_game", {"frames": 10, **host})
+    unchanged = await call("rewind_game", {"to_change": "update::count", **host})
+    again = await call("replay_game", dict(host))
+    looping = await call("replay_game", {"loop": 5, **host})
+    status = await call("record_game", {"action": "status", **host})
+    stopped = await call("record_game", {"action": "stop", **host})
+    refused = await call("rewind_game", dict(host))
+
+    assert text(started).startswith("recording from frame ")
+    assert text(back).startswith("held at frame ")
+    assert unchanged.is_error
+    assert "update::count has been 10 since frame" in text(unchanged)
+    assert text(again).startswith("held at frame ")
+    assert text(looping).startswith("replaying frames ")
+    assert text(status).startswith("replaying: frames ")
+    assert text(stopped) == "stopped recording"
+    assert refused.is_error
+    assert "not being recorded" in text(refused)

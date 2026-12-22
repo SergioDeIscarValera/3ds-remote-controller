@@ -24,6 +24,7 @@ from rc3ds import (
     discovery,
     metrics,
     pairing,
+    recording,
     reload,
     runner,
     running_code,
@@ -49,6 +50,7 @@ from rc3ds.probe import (
 )
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
+from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
 from rc3ds.reload import Reloader
 from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
@@ -81,7 +83,13 @@ into the running game between two frames, in a fraction of a second, and its
 state stays. It works on a crashed game too, which then goes on. run_game has
 the new build start from its beginning instead, nearly as fast. Only a first
 run needs install_title. read_variables and set_variable reach any variable of
-the game by its name in the source."""
+the game by its name in the source.
+
+record_game keeps what the game goes through, so that a bug need not be made to
+happen again: rewind_game takes the game back, also out of a crash, to a frame or
+to the one that last changed a variable, and replay_game or step_frames run the
+same frames again with the same input. A reload_game in between shows whether a
+fix holds."""
 
 Host = Annotated[
     str | None,
@@ -358,7 +366,7 @@ async def _game(host: str | None) -> AsyncIterator[tuple[Probe, HelloResponse]]:
     async with _probe(host) as (_, probe, hello):
         try:
             yield probe, hello
-        except (*CANNOT_START_OVER, VariableError) as error:
+        except (*CANNOT_START_OVER, VariableError, RecordingError) as error:
             raise ToolError(str(error)) from error
 
 
@@ -959,6 +967,93 @@ async def step_frames(
         else:
             status = await probe.step(frames)
     return FrameStatus(frame=status.frame, held=action != "resume")
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def record_game(
+    action: Annotated[
+        Literal["start", "status", "stop"],
+        Field(description="start forgets an earlier recording; stop forgets it and ends"),
+    ] = "start",
+    every: Annotated[
+        int,
+        Field(
+            ge=1,
+            description="for start: frames between the copies of the memory; fewer make going "
+            "back faster, more leave the game more time",
+        ),
+    ] = DEFAULT_INTERVAL,
+    room_mib: Annotated[
+        int,
+        Field(ge=1, description="for start: MiB of the game's free heap to use, at most half"),
+    ] = DEFAULT_ROOM // MEBIBYTE,
+    host: Host = None,
+) -> str:
+    """Record the running game from now on, so that rewind_game can take it back.
+
+    The game goes on as before while it is recorded, and the oldest frames go when the room
+    runs out. Video memory, files, the network and the game's own threads do not go back.
+    """
+    async with _game(host) as (probe, hello):
+        if action == "stop":
+            await probe.stop_recording()
+            return "stopped recording"
+        if action == "status":
+            return recording.describe_status(await probe.recording_status())
+        started = await recording.start(
+            probe, hello.title_id, interval=every, room=room_mib * MEBIBYTE
+        )
+        return recording.describe_start(started)
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def rewind_game(
+    frames: Annotated[int, Field(ge=0, description="how many frames to go back")] = 60,
+    to_frame: Annotated[
+        int | None, Field(ge=0, description="go to this frame instead, back or ahead")
+    ] = None,
+    to_change: Annotated[
+        str | None,
+        Field(
+            description="go to the last frame that changed this variable instead, as "
+            "read_variables takes it, and tell its value before and after"
+        ),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Take the recorded game back to an earlier frame and hold it there, also out of a crash.
+
+    Its memory is as it was then: look at it with read_variables and take_screenshot, and
+    run the same frames again with step_frames or replay_game. step_frames with action
+    resume goes on playing from there instead, and drops what was recorded after it.
+    """
+    async with _game(host) as (probe, hello):
+        if to_change is None:
+            return recording.describe_held(
+                await recording.rewind(probe, frames=frames, to=to_frame)
+            )
+        variables = await Variables.of(probe, hello.title_id)
+        return recording.describe_change(await recording.find_change(probe, variables, to_change))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def replay_game(
+    loop: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            description="replay so many frames that lead to the one the game is in, again and "
+            "again, while the code and the variables change; step_frames ends it",
+        ),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Play the recorded frames after the one the game is held at again, with the time and
+    input they had, and the code and variables changed since. Tells if it crashes again."""
+    async with _game(host) as (probe, _):
+        if loop is None:
+            return recording.describe_replay(await recording.replay(probe))
+        return recording.describe_loop(await recording.loop(probe, loop))
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
