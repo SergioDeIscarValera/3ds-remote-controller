@@ -670,3 +670,60 @@ request = [
 response = [
     { name = "moment", type = "u32" },
 ]
+
+# Of the frames recorded from first to last, the one that kept the CPU busy for longest, and
+# for how long. timed is how many of them the probe timed and still keeps: a frame that was
+# replayed counts as it was when it was recorded. frame and cpu_us are 0 when timed is.
+[operations.slowest_frame]
+type = 153
+request = [
+    { name = "first", type = "u32" },
+    { name = "last", type = "u32" },
+]
+response = [
+    { name = "frame", type = "u32" },
+    { name = "cpu_us", type = "u32" },
+    { name = "timed", type = "u32" },
+]
+
+# A function that the host hooked was entered, or left when what has its highest bit set, at
+# tick of the system's clock, of which these are the lower 32 bits. The rest of what is the
+# number the host gave the function. Number 0 is the main loop, which is left as a frame
+# starts and entered as it ends, and 0x7FFFFFFF is a wait for the GPU, the display or the
+# system.
+[records.trace_event]
+fields = [
+    { name = "tick", type = "u32" },
+    { name = "what", type = "u32" },
+]
+
+# Notes what the game's main thread enters and leaves from its next frame on, in at most
+# room bytes. A function is hooked when it starts with a jump to code that the host wrote.
+# That code calls the one at enter with the function's number in r0, its return address in
+# r1 and its stack pointer in r2, puts the result in place of the return address, and goes
+# on with the function. Any earlier trace is forgotten.
+#
+# events is the address of a list of trace_event, for up to capacity of them. A call takes
+# hook_inside ticks longer than it would without the hook, between its two events, and its
+# caller hook_outside more.
+[operations.profile_start]
+type = 151
+request = [
+    { name = "room", type = "u32" },
+]
+response = [
+    { name = "enter", type = "u32" },
+    { name = "events", type = "u32" },
+    { name = "capacity", type = "u32" },
+    { name = "hook_inside", type = "u32" },
+    { name = "hook_outside", type = "u32" },
+]
+
+# count events are in the list, and lost more found no place there.
+[operations.profile_stop]
+type = 152
+request = []
+response = [
+    { name = "count", type = "u32" },
+    { name = "lost", type = "u32" },
+]

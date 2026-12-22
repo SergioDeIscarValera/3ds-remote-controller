@@ -50,6 +50,12 @@ static const rc3ds_field ADDRESS_RANGE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_ADDRESS_RANGE_LAYOUT = {0, 2, ADDRESS_RANGE_FIELDS};
 
+static const rc3ds_field TRACE_EVENT_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_trace_event, tick)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_trace_event, what)},
+};
+const rc3ds_layout RC3DS_TRACE_EVENT_LAYOUT = {0, 2, TRACE_EVENT_FIELDS};
+
 static const rc3ds_field ERROR_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U16, offsetof(rc3ds_error_response, code)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_error_response, platform_result)},
@@ -510,6 +516,41 @@ static const rc3ds_field RECORDING_GO_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_RECORDING_GO_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_GO, 1, RECORDING_GO_RESPONSE_FIELDS};
 
+static const rc3ds_field PROFILE_START_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, room)},
+};
+const rc3ds_layout RC3DS_PROFILE_START_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_START, 1, PROFILE_START_REQUEST_FIELDS};
+
+static const rc3ds_field PROFILE_START_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, enter)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, events)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, capacity)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, hook_inside)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, hook_outside)},
+};
+const rc3ds_layout RC3DS_PROFILE_START_RESPONSE_LAYOUT = {RC3DS_TYPE_PROFILE_START, 5, PROFILE_START_RESPONSE_FIELDS};
+
+const rc3ds_layout RC3DS_PROFILE_STOP_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_STOP, 0, NULL};
+
+static const rc3ds_field PROFILE_STOP_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_stop_response, count)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_stop_response, lost)},
+};
+const rc3ds_layout RC3DS_PROFILE_STOP_RESPONSE_LAYOUT = {RC3DS_TYPE_PROFILE_STOP, 2, PROFILE_STOP_RESPONSE_FIELDS};
+
+static const rc3ds_field SLOWEST_FRAME_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_slowest_frame_request, first)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_slowest_frame_request, last)},
+};
+const rc3ds_layout RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT = {RC3DS_TYPE_SLOWEST_FRAME, 2, SLOWEST_FRAME_REQUEST_FIELDS};
+
+static const rc3ds_field SLOWEST_FRAME_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_slowest_frame_response, frame)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_slowest_frame_response, cpu_us)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_slowest_frame_response, timed)},
+};
+const rc3ds_layout RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT = {RC3DS_TYPE_SLOWEST_FRAME, 3, SLOWEST_FRAME_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -517,6 +558,7 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_STATE_VALUE_LAYOUT,
     &RC3DS_MEMORY_COPY_LAYOUT,
     &RC3DS_ADDRESS_RANGE_LAYOUT,
+    &RC3DS_TRACE_EVENT_LAYOUT,
     &RC3DS_ERROR_RESPONSE_LAYOUT,
     &RC3DS_HELLO_REQUEST_LAYOUT,
     &RC3DS_HELLO_RESPONSE_LAYOUT,
@@ -608,4 +650,10 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_RECORDING_STATUS_RESPONSE_LAYOUT,
     &RC3DS_RECORDING_GO_REQUEST_LAYOUT,
     &RC3DS_RECORDING_GO_RESPONSE_LAYOUT,
+    &RC3DS_PROFILE_START_REQUEST_LAYOUT,
+    &RC3DS_PROFILE_START_RESPONSE_LAYOUT,
+    &RC3DS_PROFILE_STOP_REQUEST_LAYOUT,
+    &RC3DS_PROFILE_STOP_RESPONSE_LAYOUT,
+    &RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT,
+    &RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT,
 };

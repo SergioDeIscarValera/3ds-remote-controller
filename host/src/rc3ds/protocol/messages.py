@@ -162,6 +162,17 @@ class AddressRange(Record):
 
 
 @dataclass(frozen=True, slots=True)
+class TraceEvent(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("tick", FieldType.U32),
+        Field("what", FieldType.U32),
+    )
+
+    tick: int
+    what: int
+
+
+@dataclass(frozen=True, slots=True)
 class ErrorResponse(Message):
     TYPE: ClassVar[int] = 0
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -1091,3 +1102,73 @@ class RecordingGoResponse(Message):
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("moment", FieldType.U32),)
 
     moment: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileStartRequest(Message):
+    TYPE: ClassVar[int] = 151
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("room", FieldType.U32),)
+
+    room: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileStartResponse(Message):
+    TYPE: ClassVar[int] = 151
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("enter", FieldType.U32),
+        Field("events", FieldType.U32),
+        Field("capacity", FieldType.U32),
+        Field("hook_inside", FieldType.U32),
+        Field("hook_outside", FieldType.U32),
+    )
+
+    enter: int
+    events: int
+    capacity: int
+    hook_inside: int
+    hook_outside: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileStopRequest(Message):
+    TYPE: ClassVar[int] = 152
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileStopResponse(Message):
+    TYPE: ClassVar[int] = 152
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("count", FieldType.U32),
+        Field("lost", FieldType.U32),
+    )
+
+    count: int
+    lost: int
+
+
+@dataclass(frozen=True, slots=True)
+class SlowestFrameRequest(Message):
+    TYPE: ClassVar[int] = 153
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("first", FieldType.U32),
+        Field("last", FieldType.U32),
+    )
+
+    first: int
+    last: int
+
+
+@dataclass(frozen=True, slots=True)
+class SlowestFrameResponse(Message):
+    TYPE: ClassVar[int] = 153
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("frame", FieldType.U32),
+        Field("cpu_us", FieldType.U32),
+        Field("timed", FieldType.U32),
+    )
+
+    frame: int
+    cpu_us: int
+    timed: int
