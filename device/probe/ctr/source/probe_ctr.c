@@ -425,7 +425,10 @@ bool ctr_main_loop(void)
         keep_running = hold();
     ctr_metrics_wait_end();
     ctr_clock_leave_probe();
-    return keep_running && !end_requested();
+    bool goes_on = keep_running && !end_requested();
+    if (!goes_on)
+        ctr_frame_start_forget();
+    return goes_on;
 }
 
 Result __wrap_socInit(u32 *context_addr, u32 context_size)

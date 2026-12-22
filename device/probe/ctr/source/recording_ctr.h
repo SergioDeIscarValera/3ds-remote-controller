@@ -36,6 +36,10 @@ void ctr_recording_write(uint32_t address, const void *source, uint32_t size);
 void ctr_recording_hold_still(void);
 void ctr_recording_let_go_on(void);
 
+/* The main thread is in the middle of keeping memory or putting it back, so a crash of it
+   leaves no frame to go on from. */
+bool ctr_recording_holds_memory(void);
+
 /* What svcGetSystemTick and hidScanInput tell the game, by the recorder. */
 uint64_t ctr_recording_tick(uint64_t now);
 void ctr_recording_scan(rc3ds_input *input, const rc3ds_pad *real);

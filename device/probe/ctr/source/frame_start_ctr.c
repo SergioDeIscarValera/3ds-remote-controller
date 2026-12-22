@@ -86,6 +86,11 @@ bool ctr_frame_start_known(void)
     return ctr_frame_start.sp != 0;
 }
 
+void ctr_frame_start_forget(void)
+{
+    ctr_frame_start.sp = 0;
+}
+
 rc3ds_live_frame ctr_frame_start_place(void)
 {
     u32 sp = ctr_frame_start.sp;

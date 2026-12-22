@@ -72,6 +72,7 @@ _Static_assert(sizeof(machine) <= RC3DS_RECORDER_MACHINE_SIZE, "a moment holds t
 
 static struct {
     LightLock guard;
+    volatile bool holds_memory;
     rc3ds_pacer *pacer;
     rc3ds_recorder *recorder;
     uint8_t *room;
@@ -204,22 +205,30 @@ void ctr_recording_let_go_on(void)
 }
 
 /* Memory is kept with the allocator locked, and put back like that, whatever a crash left
-   of the lock. At the highest priority no other thread of the core gets to run. */
+   of the lock. At the highest priority no other thread of the core gets to run, and so
+   none waits for that lock, which would be lost on it when the lock goes back. */
 static void hold_memory_still(void)
 {
     ctr_metrics_wait_for_the_gpu();
-    LightLock_Lock(&recording.guard);
-    __malloc_lock(_REENT);
     if (R_FAILED(svcGetThreadPriority(&recording.priority, CUR_THREAD_HANDLE)))
         recording.priority = DEFAULT_MAIN_PRIORITY;
     svcSetThreadPriority(CUR_THREAD_HANDLE, HIGHEST_APPLICATION_PRIORITY);
+    LightLock_Lock(&recording.guard);
+    __malloc_lock(_REENT);
+    recording.holds_memory = true;
 }
 
 static void let_memory_go_on(void)
 {
+    recording.holds_memory = false;
     svcSetThreadPriority(CUR_THREAD_HANDLE, recording.priority);
     __malloc_unlock(_REENT);
     LightLock_Unlock(&recording.guard);
+}
+
+bool ctr_recording_holds_memory(void)
+{
+    return recording.holds_memory;
 }
 
 /* Keeping a moment stops the game for as long as it takes to read all its memory. Many

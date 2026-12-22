@@ -9,6 +9,7 @@
 #include "restart_ctr.h"
 
 #include "clock_ctr.h"
+#include "frame_start_ctr.h"
 #include "threads_ctr.h"
 
 #include <3ds.h>
@@ -76,6 +77,7 @@ static void close_the_screens(void)
 
 static void start_over(bool returned)
 {
+    ctr_frame_start_forget();
     if (returned) {
         __cxa_finalize(&__dso_handle);
     } else {

@@ -18,6 +18,9 @@ void ctr_frame_start_keep_stack(void);
 /* Whether there is a frame to go back to. */
 bool ctr_frame_start_known(void);
 
+/* The main loop is over, and none has started since. */
+void ctr_frame_start_forget(void);
+
 rc3ds_live_frame ctr_frame_start_place(void);
 
 /* The registers as the frame starts, which a recording keeps with the memory. */
