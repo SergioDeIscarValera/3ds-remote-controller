@@ -11,6 +11,7 @@
 #define RC3DS_TRACE_MAIN_LOOP 0u
 #define RC3DS_TRACE_WAIT 0x7FFFFFFFu
 #define RC3DS_TRACE_CHANGE 0x7FFFFFFEu
+#define RC3DS_TRACE_FIRST_MARK 0x40000000u
 #define RC3DS_TRACE_WATCHED_MOST 256u
 
 /* What the game's main thread enters and leaves, in the order it does. Only that thread

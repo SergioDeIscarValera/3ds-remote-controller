@@ -3,6 +3,7 @@ import struct
 from pathlib import Path
 
 from rc3ds.calls import (
+    FIRST_MARK,
     MAIN_LOOP,
     TICKS_PER_SECOND,
     WAIT,
@@ -81,6 +82,28 @@ def test_a_change_is_told_by_the_calls_around_it() -> None:
     assert (first.after, first.before, first.content) == (DRAW, FREE, bytes((1, 2, 3, 4, 5)))
     assert (last.after, last.before, last.content) == (FREE, None, bytes((7, 8, 9, 10, 11)))
     assert frame.total == 70
+
+
+def test_a_change_is_told_by_the_last_mark_of_its_own_call() -> None:
+    events = trace(
+        (100, FRAME_STARTS),
+        (110, UPDATE),
+        (111, FIRST_MARK + 4),
+        (112, FIRST_MARK + 7),
+        (120, DRAW),
+        (121, FIRST_MARK + 9),
+        (130, DRAW | LEFT),
+        (140, CHANGE),
+        (0x04030201, 0),
+        (140, UPDATE | LEFT),
+        (170, FRAME_ENDS),
+    )
+
+    (frame,) = read(events, 0, NO_COST, watched=4)
+
+    (change,) = frame.changes
+    assert (change.within.function, change.mark) == (UPDATE, FIRST_MARK + 7)
+    assert (frame.total, frame.whole.calls[0].own) == (70, 20)
 
 
 def test_what_the_hooks_took_is_left_out() -> None:

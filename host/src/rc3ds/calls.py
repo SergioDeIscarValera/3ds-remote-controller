@@ -17,6 +17,8 @@ WAIT = 0x7FFFFFFF
 """Not a function: the game waits for the GPU, the display or the system."""
 _CHANGE = 0x7FFFFFFE
 """Not a function: the watched memory changed, and its new content follows."""
+FIRST_MARK = 0x40000000
+"""Not a function: the game came by a place with a mark. Those from here on are marks."""
 _LEFT = 1 << 31
 _TICK_RANGE = 1 << 32
 _EVENT = struct.Struct("<II")
@@ -40,6 +42,8 @@ class Call:
     goes_on: bool = False
     """Whether it began in an earlier frame."""
     calls: list[Call] = field(default_factory=list)
+    mark: int | None = None
+    """The last that it came by."""
 
     @property
     def total(self) -> int:
@@ -60,6 +64,8 @@ class Change:
     callers: tuple[int, ...]
     """The functions it was called from, the main loop first."""
     calls_before: int
+    mark: int | None
+    """The last mark that the call had come by."""
     content: bytes
 
     @property
@@ -123,6 +129,9 @@ def read(events: bytes, first_frame: int, cost: HookCost, watched: int = 0) -> l
         if what == _CHANGE:
             changes.append(_change(open_calls, _content(trace, watched)))
             continue
+        if FIRST_MARK <= what < _CHANGE:
+            open_calls[-1].mark = what
+            continue
         spent += 0 if before is None else (tick - before) % _TICK_RANGE
         before = tick
         now = max(spent, now)
@@ -160,7 +169,13 @@ def _content(trace: Iterator[tuple[int, int]], size: int) -> bytes:
 
 def _change(open_calls: Sequence[Call], content: bytes) -> Change:
     *callers, within = open_calls
-    return Change(within, tuple(call.function for call in callers), len(within.calls), content)
+    return Change(
+        within=within,
+        callers=tuple(call.function for call in callers),
+        calls_before=len(within.calls),
+        mark=within.mark,
+        content=content,
+    )
 
 
 def _go_on(open_calls: Sequence[Call], now: int) -> list[Call]:

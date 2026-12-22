@@ -519,6 +519,7 @@ typedef struct {
     uint32_t capacity;
     uint32_t hook_inside;
     uint32_t hook_outside;
+    uint32_t mark;
 } rc3ds_profile_start_response;
 
 typedef struct {

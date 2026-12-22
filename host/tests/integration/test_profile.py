@@ -18,7 +18,7 @@ from tests.machine import RELOAD_GAMES
 
 GAME = 0x000400000F3D5B00
 ELF = RELOAD_GAMES / "first.elf"
-OUTER, INNER = 1, 2
+OUTER, INNER = 9, 8
 INNER_TICKS = 268
 
 Run = Callable[..., tuple[int, str, str]]

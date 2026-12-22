@@ -1127,6 +1127,7 @@ class ProfileStartResponse(Message):
         Field("capacity", FieldType.U32),
         Field("hook_inside", FieldType.U32),
         Field("hook_outside", FieldType.U32),
+        Field("mark", FieldType.U32),
     )
 
     enter: int
@@ -1134,6 +1135,7 @@ class ProfileStartResponse(Message):
     capacity: int
     hook_inside: int
     hook_outside: int
+    mark: int
 
 
 @dataclass(frozen=True, slots=True)

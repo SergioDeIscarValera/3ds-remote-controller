@@ -529,8 +529,9 @@ static const rc3ds_field PROFILE_START_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, capacity)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, hook_inside)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, hook_outside)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, mark)},
 };
-const rc3ds_layout RC3DS_PROFILE_START_RESPONSE_LAYOUT = {RC3DS_TYPE_PROFILE_START, 5, PROFILE_START_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_PROFILE_START_RESPONSE_LAYOUT = {RC3DS_TYPE_PROFILE_START, 6, PROFILE_START_RESPONSE_FIELDS};
 
 const rc3ds_layout RC3DS_PROFILE_STOP_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_STOP, 0, NULL};
 

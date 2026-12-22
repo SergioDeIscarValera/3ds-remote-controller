@@ -4,6 +4,7 @@
 #include "rc3ds/trace.h"
 
 #define ENTER 0x00170000u
+#define MARK 0x00170010u
 #define TICKS_BETWEEN 100u
 #define HOOK_INSIDE 10u
 #define HOOK_OUTSIDE 20u
@@ -39,6 +40,7 @@ static rc3ds_profile_result start(void *context, const rc3ds_profile_order *orde
         .capacity = capacity,
         .hook_inside = HOOK_INSIDE,
         .hook_outside = HOOK_OUTSIDE,
+        .mark = MARK,
     };
     return RC3DS_PROFILE_DONE;
 }
@@ -77,6 +79,7 @@ void game_trace_frame(uint32_t frame)
     note(TICKS_BETWEEN, GAME_TRACE_INNER);
     note(GAME_TRACE_INNER_TICKS, GAME_TRACE_INNER | RC3DS_TRACE_LEFT);
     note(TICKS_BETWEEN, GAME_TRACE_INNER);
+    note(0, RC3DS_TRACE_FIRST_MARK);
     game_memory_frame(frame);
     note(GAME_TRACE_INNER_TICKS, GAME_TRACE_INNER | RC3DS_TRACE_LEFT);
     rc3ds_trace_wait_begins(&game.trace, after(TICKS_BETWEEN));

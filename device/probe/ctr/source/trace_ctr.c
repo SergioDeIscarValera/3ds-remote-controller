@@ -53,6 +53,13 @@ RUNS_IN_A_HOOK u32 ctr_trace_enter(u32 function, u32 back, u32 stack)
     return (u32)ctr_trace_leave;
 }
 
+/* A place in a function that the host marked. */
+RUNS_IN_A_HOOK void ctr_trace_mark(u32 number)
+{
+    if (rc3ds_trace_is_on(&state.trace) && getThreadLocalStorage() == state.main_thread)
+        rc3ds_trace_note(&state.trace, ticks(), number);
+}
+
 RUNS_IN_A_HOOK u32 ctr_trace_left(u32 stack)
 {
     u32 now = ticks();
@@ -151,6 +158,7 @@ static rc3ds_profile_result start(void *context, const rc3ds_profile_order *orde
         .capacity = state.capacity,
         .hook_inside = state.hook_inside,
         .hook_outside = state.hook_outside,
+        .mark = (uint32_t)ctr_trace_mark,
     };
     return RC3DS_PROFILE_DONE;
 }
