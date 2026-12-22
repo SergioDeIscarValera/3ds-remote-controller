@@ -8,15 +8,35 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from math import prod
 from pathlib import PurePath
+from typing import NamedTuple
 
-from rc3ds.dwarf import Dwarf
+from rc3ds.dwarf import Array, Dwarf, Record, Unit
 from rc3ds.image import Image, Item, Key, Kind
 from rc3ds.relink import Own, Shapes
 
 _GUARD = re.compile(r"_ZGV(.+)")
 _REGISTERS_A_DESTRUCTOR = {"__aeabi_atexit", "__cxa_atexit"}
 _CONSTRUCTS = re.compile(r"_GLOBAL__sub_I_|__static_initialization_and_destruction_")
+_PROBE_DIRECTORY = "/probe/ctr"
+_PROBES_SOUND = "sound_ctr.c"
+_LIBCTRU = "/libctru/source/"
+_FOLLOWS_THE_GAME = re.compile(
+    r"allocator/(?!mappable)|gpu/(?!gxqueue)|util/|applets/|gfx\.c|console\.c|archive_dev\.c|romfs_dev\.c"
+    r"|ndsp/ndsp-channel\.c"
+)
+"""The parts of libctru that describe the game's memory, screens, files and sounds."""
+_HEAP_END = "fake_heap_end"
+_SOUND_CHANNELS, _QUEUE_COUNT = "ndspChn", "syncCount"
+"""By this count of each channel the DSP knows a new queue from the one it has."""
+
+
+class Stretch(NamedTuple):
+    """Memory of the game's process."""
+
+    address: int
+    size: int
 
 
 def of(image: Image, dwarf: Dwarf) -> Own:
@@ -36,6 +56,46 @@ def of(image: Image, dwarf: Dwarf) -> Own:
         variables=frozenset(named | set(_guards(image, named))),
         constructors=tuple(_constructors(image, functions, files)),
     )
+
+
+def of_the_process(image: Image, dwarf: Dwarf) -> list[Stretch]:
+    """The variables that tell what the process has open at the console, in order: those of
+    libctru's services and of the probe. They stay as they are when the game goes back to an
+    earlier frame, and everything else goes back with it."""
+    units = [unit for unit in dwarf.units if _is_of_the_process(unit)]
+    others = {PurePath(unit.file).name for unit in dwarf.units if not _is_of_the_process(unit)}
+    files = {PurePath(unit.file).name for unit in units} - others
+    variables = {variable.address for unit in units for variable in unit.variables()}
+    stays = [
+        Stretch(item.address, item.size)
+        for item in image.items
+        if item.kind is Kind.VARIABLE
+        and (item.address in variables or item.key.file in files or item.key.name == _HEAP_END)
+    ]
+    return sorted([*stays, *_queue_counts(dwarf)])
+
+
+def _is_of_the_process(unit: Unit) -> bool:
+    if unit.directory.endswith(_PROBE_DIRECTORY):
+        return PurePath(unit.file).name != _PROBES_SOUND
+    _, of_libctru, part = unit.file.partition(_LIBCTRU)
+    return bool(of_libctru) and _FOLLOWS_THE_GAME.match(part) is None
+
+
+def _queue_counts(dwarf: Dwarf) -> Iterator[Stretch]:
+    for unit in dwarf.units:
+        if _LIBCTRU not in unit.file:
+            continue
+        for variable in unit.variables():
+            channels = dwarf.type_at(variable.type)
+            if variable.name != _SOUND_CHANNELS or not isinstance(channels, Array):
+                continue
+            channel, stride = dwarf.type_at(channels.element), dwarf.size_of(channels.element)
+            for member in channel.members if isinstance(channel, Record) else ():
+                if member.name == _QUEUE_COUNT:
+                    size = dwarf.size_of(member.type)
+                    for index in range(prod(channels.counts)):
+                        yield Stretch(variable.address + index * stride + member.offset, size)
 
 
 def _guards(image: Image, own: set[Key]) -> Iterator[Key]:

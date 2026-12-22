@@ -27,6 +27,7 @@ _QUALIFIERS = {_TYPEDEF, _CONST, _VOLATILE, _RESTRICT, _ATOMIC}
 _SCOPES = {_NAMESPACE, _FUNCTION, *_RECORDS}
 
 _AT_LOCATION, _AT_NAME, _AT_BYTE_SIZE, _AT_CONST_VALUE = 0x02, 0x03, 0x0B, 0x1C
+_AT_COMP_DIR = 0x1B
 _AT_UPPER_BOUND, _AT_PRODUCER, _AT_COUNT, _AT_MEMBER_LOCATION = 0x2F, 0x25, 0x37, 0x38
 _AT_ENCODING, _AT_SPECIFICATION, _AT_TYPE, _AT_ABSTRACT_ORIGIN = 0x3E, 0x47, 0x49, 0x31
 _AT_BIT_SIZE, _AT_DATA_BIT_OFFSET, _AT_LOW_PC = 0x0D, 0x6B, 0x11
@@ -136,6 +137,8 @@ class Unit:
     """What was compiled from one source file."""
 
     file: str
+    directory: str
+    """Where the compiler ran."""
     producer: str
     """The compiler and the options it was given."""
     _dwarf: Dwarf = field(repr=False)
@@ -238,6 +241,7 @@ class Dwarf:
             units.append(
                 Unit(
                     file=root.values.get(_AT_NAME, ""),
+                    directory=root.values.get(_AT_COMP_DIR, ""),
                     producer=root.values.get(_AT_PRODUCER, ""),
                     _dwarf=self,
                     _start=header.start,
