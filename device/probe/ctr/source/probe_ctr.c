@@ -17,7 +17,8 @@
    to the real one. A game that reads the C-stick or HID shared memory directly
    sees only the real input there.
 
-   main and exit, in restart_ctr.c, let the host run the game's main again.
+   main and exit, in restart_ctr.c, let the host run the game's main again. gspInit and
+   svcCreateEvent, there too, keep each run from taking a kernel object for good.
 
    __assert_func and abort, in crash_ctr.c, record the failure for the host before
    the game leaves, as CPU exceptions are.

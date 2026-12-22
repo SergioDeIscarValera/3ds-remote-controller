@@ -27,7 +27,7 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=__alloc_handle,--wrap=__get_handle,--wrap=__release_handle \
            -Wl,--wrap=_close_r,--wrap=C3D_FrameBegin,--wrap=C3D_FrameSync \
            -Wl,--wrap=ndspInit,--wrap=ndspChnReset,--wrap=ndspChnWaveBufClear \
-           -Wl,--wrap=ndspChnWaveBufAdd
+           -Wl,--wrap=ndspChnWaveBufAdd,--wrap=gspInit,--wrap=svcCreateEvent
 
 ifeq ($(RC3DS_RELOAD),yes)
 RC3DS_RELOAD_FLAGS := -flive-patching=inline-only-static -fno-inline-functions-called-once \
