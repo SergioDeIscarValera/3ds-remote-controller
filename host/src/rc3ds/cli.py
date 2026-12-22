@@ -562,6 +562,14 @@ async def _reload(connection: Connection, arguments: argparse.Namespace) -> None
             print(f"rc3ds: {error}", file=sys.stderr, flush=True)
 
 
+async def _run_build(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    reloader = await Reloader.attach(
+        Probe(connection), hello.title_id, build=arguments.elf, known=arguments.running
+    )
+    print(reload.describe_start(await reloader.start_over(arguments.elf, paused=arguments.paused)))
+
+
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
     agent = await _require_agent(connection)
     await agent.delete(arguments.title)
@@ -918,6 +926,28 @@ def _parser() -> argparse.ArgumentParser:
         help="the build that runs, when rc3ds did not install it",
     )
     reloading.set_defaults(run=_reload)
+
+    running = commands.add_parser(
+        "run",
+        help="run a new build from its beginning, in the process of the running game",
+        description=(
+            "Ends the main loop of the running game and runs main again with the code of the "
+            "ELF, its variables as they are at first, and nothing installed. Works after a "
+            "crash too. The game must include probe.mk and return from main once "
+            "aptMainLoop returns false."
+        ),
+    )
+    running.add_argument("elf", type=Path, metavar="GAME.elf", help="the build to run")
+    running.add_argument(
+        "--paused", action="store_true", help="hold the first frame, for rc3ds step"
+    )
+    running.add_argument(
+        "--running",
+        type=Path,
+        metavar="OLD.elf",
+        help="the build that runs now, if this host neither installed nor reloaded it",
+    )
+    running.set_defaults(run=_run_build)
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",

@@ -219,6 +219,56 @@ def test_the_command_says_what_changed(probe_port: int, capsys: pytest.CaptureFi
     assert capsys.readouterr().out.startswith("nothing changed")
 
 
+async def test_a_game_starts_over_with_the_new_build(probe: Probe) -> None:
+    await set_word(probe, "score", 40)
+    reloader = await attach(probe)
+
+    done = await reloader.start_over(SECOND)
+
+    machine = await memory_of(probe)
+    assert (await probe.live_info()).starts == 2
+    assert (machine.word("score"), machine.word("lives")) == (0, 9)
+    assert machine.call("twice", 7) == 21
+    assert done.crash is None
+    assert "changed" in reload.describe_start(done)
+    assert reload.describe_start(await reloader.start_over(SECOND)).startswith(
+        "the game starts over: the same build"
+    )
+
+
+async def test_a_reload_goes_on_from_a_game_that_started_over(probe: Probe) -> None:
+    await (await attach(probe)).start_over(SECOND)
+    await set_word(probe, "score", 40)
+
+    done = await (await Reloader.attach(probe, GAME)).load(FIRST)
+
+    machine = await memory_of(probe)
+    assert names(done.set_anew) == {"speed", "title", "lives"}
+    assert (machine.word("score"), machine.call("twice", 7)) == (40, 14)
+
+
+async def test_a_crashed_game_starts_over(probe: Probe) -> None:
+    await probe.play_input(parse_steps(["select"]))
+    while await probe.crash_report() is None:
+        await asyncio.sleep(0.01)
+
+    done = await (await attach(probe)).start_over(SECOND)
+
+    assert await probe.crash_report() is None
+    assert "out of its crash" in reload.describe_start(done)
+
+
+def test_the_run_command_starts_a_build_from_its_beginning(
+    probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    host = ["--host", f"127.0.0.1:{probe_port}"]
+    wider = str(RELOAD_GAMES / "wider.elf")
+
+    assert cli.main([*host, "run", wider, "--running", str(FIRST)]) == 0
+
+    assert capsys.readouterr().out.startswith("the game starts over: changed ")
+
+
 def test_a_build_that_cannot_go_in_is_refused_with_a_way_out(
     probe_port: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
