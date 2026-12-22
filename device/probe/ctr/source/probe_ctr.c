@@ -340,6 +340,7 @@ static uint64_t draw_run(void)
 static void start(void)
 {
     probe.started = true;
+    ctr_room_open();
     ctr_crash_watch(leave_after_crash);
     ctr_restart_watch(&(ctr_restart_hooks){.between_runs = between_runs, .shut_down = shut_down});
     bool randomness = start_randomness();
