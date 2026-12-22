@@ -52,8 +52,8 @@ typedef struct {
 void rc3ds_history_init(rc3ds_history *history, uint8_t *room, uint32_t size);
 
 /* Copies what memory holds now. What lies in except is neither read, where it covers a
-   whole page, nor put back. No other moment has the same frame. NULL when it does not fit
-   even without the moments that may go. */
+   whole page, nor put back. It takes the place of a moment of the same frame. NULL when it
+   does not fit even without the moments that may go. */
 rc3ds_moment *rc3ds_history_keep(rc3ds_history *history, uint32_t frame, rc3ds_memory_map memory,
                                  rc3ds_memory_map except);
 

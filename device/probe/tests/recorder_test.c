@@ -175,6 +175,27 @@ static void the_end_of_a_replay_records_again(void)
     CHECK(memcmp(&game, &end, sizeof game) == 0);
 }
 
+static void a_frame_kept_is_there_whatever_the_code_before_it_does_now(void)
+{
+    record();
+    run(24);
+    start_frame();
+    uint32_t machine = game.frame * 3u;
+    CHECK(rc3ds_recorder_keep(&recorder, memory(), NOTHING, &machine, sizeof machine));
+    game_memory kept = game;
+    rewind_to(21);
+    game.sum++;
+    play_frame();
+
+    rewind_to(24);
+
+    CHECK(memcmp(&game, &kept, sizeof game) == 0);
+    play_frame();
+    run(10);
+    CHECK(rc3ds_recorder_status_now(&recorder).mode == RC3DS_RECORDER_RECORDS);
+    CHECK(rc3ds_recorder_status_now(&recorder).last == 34);
+}
+
 static void the_time_goes_on_from_where_the_replay_ends(void)
 {
     record();
@@ -362,6 +383,7 @@ int main(void)
 {
     RUN(a_replay_repeats_every_frame);
     RUN(the_end_of_a_replay_records_again);
+    RUN(a_frame_kept_is_there_whatever_the_code_before_it_does_now);
     RUN(the_time_goes_on_from_where_the_replay_ends);
     RUN(tells_which_frame_is_being_recorded);
     RUN(taking_over_drops_what_lay_ahead);

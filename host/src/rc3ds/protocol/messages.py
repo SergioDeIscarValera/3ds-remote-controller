@@ -1180,3 +1180,15 @@ class SlowestFrameResponse(Message):
     frame: int
     cpu_us: int
     timed: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingKeepRequest(Message):
+    TYPE: ClassVar[int] = 154
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingKeepResponse(Message):
+    TYPE: ClassVar[int] = 154
+    FIELDS: ClassVar[tuple[Field, ...]] = ()

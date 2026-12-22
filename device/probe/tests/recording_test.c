@@ -11,6 +11,7 @@ typedef struct {
     rc3ds_recording_order order;
     rc3ds_replay replay;
     int stops;
+    int keeps;
 } fake_recorder;
 
 typedef struct {
@@ -62,6 +63,13 @@ static rc3ds_recording_result stop_recorder(void *context)
     return recorder->outcome;
 }
 
+static rc3ds_recording_result keep_moment(void *context)
+{
+    fake_recorder *recorder = context;
+    recorder->keeps++;
+    return recorder->outcome;
+}
+
 static rc3ds_recording_result go(void *context, const rc3ds_replay *wanted, uint32_t *moment)
 {
     fake_recorder *recorder = context;
@@ -84,6 +92,7 @@ static void start(void)
     const rc3ds_recording_port port = {.context = &test.recorder,
                                        .start = start_recorder,
                                        .stop = stop_recorder,
+                                       .keep = keep_moment,
                                        .go = go,
                                        .status = status};
     rc3ds_live_init(&test.live, &memory);
@@ -204,6 +213,17 @@ static void watches_what_lies_in_the_games_memory(void)
     CHECK(ask_to_go(&wanted, &moment) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
 }
 
+static void keeps_the_moment_that_the_game_is_in(void)
+{
+    start();
+    CHECK(exchange(RC3DS_TYPE_RECORDING_KEEP, &RC3DS_RECORDING_KEEP_REQUEST_LAYOUT, NULL,
+                   &RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT, NULL) == 0);
+    CHECK(test.recorder.keeps == 1);
+    test.recorder.outcome = RC3DS_RECORDING_NOT_THERE;
+    CHECK(exchange(RC3DS_TYPE_RECORDING_KEEP, &RC3DS_RECORDING_KEEP_REQUEST_LAYOUT, NULL,
+                   &RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT, NULL) == RC3DS_ERROR_CODE_INVALID_STATE);
+}
+
 static void tells_the_status_and_stops(void)
 {
     rc3ds_recording_status_response now = {0};
@@ -242,6 +262,7 @@ int main(void)
     RUN(refuses_a_start_that_makes_no_sense);
     RUN(goes_to_a_frame_or_loops_over_some);
     RUN(watches_what_lies_in_the_games_memory);
+    RUN(keeps_the_moment_that_the_game_is_in);
     RUN(tells_the_status_and_stops);
     RUN(tells_why_it_cannot);
     return check_failures != 0;

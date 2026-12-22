@@ -159,6 +159,16 @@ static rc3ds_recording_result stop(void *context)
     return RC3DS_RECORDING_DONE;
 }
 
+static rc3ds_recording_result keep_this(void *context)
+{
+    (void)context;
+    if (!recording.started)
+        return RC3DS_RECORDING_NOT_THERE;
+    if (rc3ds_crash_happened(recording.game.crash))
+        return RC3DS_RECORDING_NO_FRAME;
+    return keep() ? RC3DS_RECORDING_DONE : RC3DS_RECORDING_NO_ROOM;
+}
+
 static rc3ds_recording_result go_to(void *context, const rc3ds_replay *wanted, uint32_t *moment)
 {
     (void)context;
@@ -209,6 +219,7 @@ rc3ds_recording_port game_recording_open(const recorded_game *game)
     return (rc3ds_recording_port){
         .start = start,
         .stop = stop,
+        .keep = keep_this,
         .go = go_to,
         .status = status,
         .take_over = take_over,

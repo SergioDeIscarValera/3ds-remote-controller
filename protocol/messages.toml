@@ -671,6 +671,13 @@ response = [
     { name = "moment", type = "u32" },
 ]
 
+# Keeps the game's memory as it is at the start of the frame that it is in. recording_go then
+# comes back to exactly this, even if the code of the frames before it has changed since.
+[operations.recording_keep]
+type = 154
+request = []
+response = []
+
 # Of the frames recorded from first to last, the one that kept the CPU busy for longest, and
 # for how long. timed is how many of them the probe timed and still keeps: a frame that was
 # replayed counts as it was when it was recorded. frame and cpu_us are 0 when timed is.

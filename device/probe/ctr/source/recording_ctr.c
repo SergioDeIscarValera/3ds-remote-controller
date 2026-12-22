@@ -502,6 +502,15 @@ static void stop_in_frame(void *context)
     job->result = RC3DS_RECORDING_DONE;
 }
 
+static void keep_in_frame(void *context)
+{
+    recording_job *job = context;
+    if (records() && ctr_threads_changed())
+        ctr_recording_start_again();
+    else if (records())
+        job->result = keep() ? RC3DS_RECORDING_DONE : RC3DS_RECORDING_NO_ROOM;
+}
+
 static void aim(void *context)
 {
     recording_job *job = context;
@@ -550,6 +559,15 @@ static rc3ds_recording_result stop(void *context)
     (void)context;
     recording_job job = {.result = RC3DS_RECORDING_DONE};
     return run(stop_in_frame, &job);
+}
+
+static rc3ds_recording_result keep_this(void *context)
+{
+    (void)context;
+    if (rc3ds_crash_happened(ctr_crash()))
+        return RC3DS_RECORDING_NO_FRAME;
+    recording_job job = {.result = RC3DS_RECORDING_NOT_THERE};
+    return run(keep_in_frame, &job);
 }
 
 /* Waits for the game to be there, so what the host asks next finds it so. */
@@ -601,6 +619,7 @@ rc3ds_recording_port ctr_recording_port(rc3ds_pacer *pacer)
     return (rc3ds_recording_port){
         .start = start,
         .stop = stop,
+        .keep = keep_this,
         .go = go_to,
         .status = status,
         .take_over = take_over,
