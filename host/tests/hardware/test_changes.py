@@ -24,6 +24,8 @@ GAME = "examples/hot-reload"
 CLIENT = "rc3ds hardware"
 CRASH_SECONDS = 5.0
 RECORDED_SECONDS = 3.0
+EVENTS_OF_A_PROGRAM = 32
+"""How many the console's kernel gives to one."""
 
 Edit = tuple[str, str]
 HEAVIER: Edit = ("#define GRAVITY 0.08f", "#define GRAVITY 0.4f")
@@ -154,6 +156,16 @@ async def test_the_game_starts_over_out_of_a_crash(game: Probe, first: Path, cra
     await game.wait_for_main_loop()
     assert await game.crash_report() is None
     assert await frames_of(game) < crashed
+
+
+async def test_the_game_starts_over_as_often_as_one_likes(game: Probe) -> None:
+    reloader = await Reloader.attach(game, await title_of(game))
+
+    for _ in range(EVENTS_OF_A_PROGRAM + 8):
+        await reloader.start_over()
+
+    await game.wait_for_main_loop()
+    assert await game.crash_report() is None
 
 
 async def test_recorded_frames_come_out_the_same_again(game: Probe) -> None:
