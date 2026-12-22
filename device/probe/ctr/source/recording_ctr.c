@@ -363,16 +363,27 @@ void ctr_recording_start_again(void)
     LightLock_Unlock(&recording.guard);
 }
 
-/* In the order of the addresses, which go down as the probe takes more. */
-void ctr_recording_add_memory(void *start, uint32_t size)
+/* In the order of the addresses, which go down as the probe takes more: each lies right
+   below the one before, unless the probe took some for itself in between. */
+static void add_below(uint8_t *start, uint32_t size)
 {
+    rc3ds_memory_range *lowest = &recording.added[0];
+    if (recording.added_count > 0 && start + size == lowest->start) {
+        *lowest = (rc3ds_memory_range){start, size + lowest->size};
+        return;
+    }
     if (recording.added_count == ADDED_MOST)
         return;
-    LightLock_Lock(&recording.guard);
     memmove(recording.added + 1, recording.added,
             recording.added_count * sizeof recording.added[0]);
     recording.added[0] = (rc3ds_memory_range){start, size};
     recording.added_count++;
+}
+
+void ctr_recording_add_memory(void *start, uint32_t size)
+{
+    LightLock_Lock(&recording.guard);
+    add_below(start, size);
     LightLock_Unlock(&recording.guard);
 }
 
