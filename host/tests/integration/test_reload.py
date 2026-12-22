@@ -69,7 +69,8 @@ async def test_a_new_build_runs_in_the_games_memory(probe: Probe) -> None:
     done = await (await attach(probe)).load(SECOND)
 
     machine = await memory_of(probe)
-    assert {"twice", "extra", "prizes"} <= names(done.edited)
+    assert {"twice", "prizes"} <= names(done.edited)
+    assert "extra" in names(done.added)
     assert machine.word("score") == 40
     assert machine.call("twice", 7) == 21
     assert machine.call("prize", 2) == 30
@@ -218,7 +219,7 @@ def test_the_command_says_what_changed(probe_port: int, capsys: pytest.CaptureFi
     first = capsys.readouterr().out
     assert cli.main([*host, "reload", str(SECOND)]) == 0
 
-    assert first.startswith("reloaded ")
+    assert first.startswith("reloaded: changed ")
     assert "twice" in first
     assert capsys.readouterr().out.startswith("nothing changed")
 
@@ -309,7 +310,7 @@ def test_the_run_command_installs_what_cannot_start_over(
     assert code == 0
     assert waited == [(Role.AGENT, None), (Role.PROBE, GAME)]
     assert (simulator_state / "installed.cia").read_bytes() == (tmp_path / "game.cia").read_bytes()
-    assert "it cannot start over in place" in capsys.readouterr().out
+    assert "since the running game is none of the builds" in capsys.readouterr().out
 
 
 def test_the_run_command_needs_a_package_when_no_game_runs(

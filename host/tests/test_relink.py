@@ -160,7 +160,8 @@ def test_the_same_build_changes_nothing() -> None:
 def test_what_was_edited_is_told_against_the_build_loaded_last() -> None:
     playing = Game()
     first = playing.reload("second")
-    assert set(names(first.edited)) >= {"twice", "extra", "prizes", "levels", "greeting"}
+    assert set(names(first.edited)) >= {"twice", "prizes", "levels", "greeting"}
+    assert "extra" in names(first.added)
     assert "frame" not in names(first.edited)
 
     again = playing.relink(game("second"))

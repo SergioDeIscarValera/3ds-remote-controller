@@ -31,7 +31,7 @@ RELOADABLE = "__rc3ds_reload__"
 ARENA_SIZE = 64 * 1024
 """How much memory a reload takes at least, so that the next ones need take none."""
 _MOST_RUNS = 16
-_MOST_NAMES = 8
+_MOST_NAMES = 5
 _WATCH_SECONDS = 0.05
 _MOST_SECONDS_TO_END = 10.0
 _START_POLL = 0.005
@@ -77,7 +77,9 @@ class Reloaded:
     """What one reload did."""
 
     edited: tuple[Key, ...]
-    """The functions and constants that differ from the build that was loaded before."""
+    """The functions and constants that differ from those of the build loaded before."""
+    added: tuple[Key, ...]
+    """Those that the build loaded before does not have."""
     set_anew: tuple[Key, ...]
     """The variables that got their new initial value."""
     kept: tuple[Key, ...]
@@ -92,7 +94,7 @@ class Reloaded:
     seconds: float
 
     def __bool__(self) -> bool:
-        return bool(self.edited or self.set_anew or self.kept)
+        return bool(self.edited or self.added or self.set_anew or self.kept)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +102,9 @@ class StartedOver:
     """What starting a game over did."""
 
     edited: tuple[Key, ...]
-    """The functions and constants that differ from the build that was loaded before."""
+    """The functions and constants that differ from those of the build loaded before."""
+    added: tuple[Key, ...]
+    """Those that the build loaded before does not have."""
     variables: int
     """How many of the game's own variables start again with their initial value."""
     crash: CrashReportResponse | None
@@ -178,6 +182,7 @@ class Reloader:
         self._loaded = new
         return Reloaded(
             edited=relink.edited,
+            added=relink.added,
             set_anew=set_anew,
             kept=kept,
             waiting=waiting,
@@ -212,6 +217,7 @@ class Reloader:
         self._loaded = new
         return StartedOver(
             edited=relink.edited,
+            added=relink.added,
             variables=len(own.variables),
             crash=crash,
             size=len(staged.data),
@@ -294,8 +300,8 @@ class Reloader:
 
 def describe(done: Reloaded) -> str:
     lines = []
-    if done.edited:
-        lines.append(f"reloaded {_names(done.edited)}")
+    if done.edited or done.added:
+        lines.append(f"reloaded: {_differences(done.edited, done.added)}")
     if done.set_anew:
         lines.append(f"set anew {_names(done.set_anew)}")
     if done.kept:
@@ -317,12 +323,20 @@ def describe(done: Reloaded) -> str:
 
 
 def describe_start(done: StartedOver) -> str:
-    changed = f"changed {_names(done.edited)}" if done.edited else "the same build"
+    changed = _differences(done.edited, done.added) or "the same build"
     crash = ", out of its crash" if done.crash is not None else ""
     return (
         f"the game starts over{crash}: {changed} "
         f"({done.size} bytes in {done.seconds * 1000:.0f} ms)"
     )
+
+
+def _differences(edited: Sequence[Key], added: Sequence[Key]) -> str:
+    """What changed and what is new, those that libraries bring last."""
+    parts = [f"changed {_names(edited)}"] if edited else []
+    if added:
+        parts.append(f"added {_names(sorted(added, key=lambda key: key.name.startswith('_')))}")
+    return ", ".join(parts)
 
 
 def _names(keys: Sequence[Key]) -> str:

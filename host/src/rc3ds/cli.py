@@ -16,6 +16,7 @@ from rc3ds import (
     bootstrap,
     cia,
     crash,
+    deploy,
     discovery,
     golden,
     junit,
@@ -388,23 +389,11 @@ async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
     print(state.describe(watched, arguments.names))
 
 
-_LISTED_LENGTH = 160
-"""Characters a variable takes at most in the list of all of them."""
-
-
 async def _peek(connection: Connection, arguments: argparse.Namespace) -> None:
     hello = await _require_probe(connection)
     variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
-    wanted = arguments.expressions or variables.names()
-    shown = await asyncio.gather(*(variables.show(each) for each in wanted), return_exceptions=True)
-    for expression, value in zip(wanted, shown, strict=True):
-        if isinstance(value, VariableError) and not arguments.expressions:
-            continue
-        if isinstance(value, BaseException):
-            raise value
-        line = f"{expression} = {value}"
-        whole = len(line) <= _LISTED_LENGTH or bool(arguments.expressions)
-        print(line if whole else f"{line[:_LISTED_LENGTH]}...")
+    async for line in variables.lines(arguments.expressions):
+        print(line)
 
 
 async def _poke(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -540,7 +529,7 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
         await _save_screenshot(probe, arguments.screenshot, "both")
 
 
-async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> int:
+async def _wait_for(address: str, role: Role, started: float, title_id: int | None = None) -> None:
     console = await discovery.wait_for(address, role, title_id=title_id)
     if console is None:
         raise TimeoutError(
@@ -548,7 +537,6 @@ async def _wait_for(address: str, role: Role, started: float, title_id: int | No
         )
     elapsed = time.monotonic() - started
     print(f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s")
-    return console.port
 
 
 async def _reload(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -568,43 +556,10 @@ async def _reload(connection: Connection, arguments: argparse.Namespace) -> None
 
 
 async def _run_build(connection: Connection, arguments: argparse.Namespace) -> None:
-    package = arguments.elf.with_suffix(".cia")
-    title_id = cia.title_id(package.read_bytes()) if package.exists() else None
-    hello = await _greeting(connection)
-    if hello.role is Role.PROBE and title_id in (None, hello.title_id):
-        try:
-            reloader = await Reloader.attach(
-                Probe(connection), hello.title_id, build=arguments.elf, known=arguments.running
-            )
-            done = await reloader.start_over(arguments.elf, paused=arguments.paused)
-        except (ReloadError, RelinkError, DwarfError, RemoteError) as error:
-            if title_id is None:
-                raise
-            print(f"it cannot start over in place: {error}", flush=True)
-        else:
-            print(reload.describe_start(done))
-            return
-    if title_id is None:
-        raise TargetError(f"no game runs that could start over, and there is no {package}")
-    await _install_and_launch(connection, arguments, package, title_id)
-
-
-async def _install_and_launch(
-    connection: Connection, arguments: argparse.Namespace, package: Path, title_id: int
-) -> None:
-    started = time.monotonic()
-    address, port = arguments.console.address, arguments.console.port
-    if (await _greeting(connection)).role is Role.PROBE:
-        await Probe(connection).stop()
-        await connection.close()
-        port = await _wait_for(address, Role.AGENT, started)
-        connection = await session.connect(address, port, CLIENT_NAME)
-    agent = await _require_agent(connection)
-    await agent.install(package.read_bytes(), title_id=title_id)
-    keep_build(package, title_id)
-    await agent.launch(title_id, paused=arguments.paused)
-    await connection.close()
-    await _wait_for(address, Role.PROBE, started, title_id)
+    done = await deploy.run_build(
+        connection, arguments.elf, known=arguments.running, paused=arguments.paused
+    )
+    print(deploy.describe(done))
 
 
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:

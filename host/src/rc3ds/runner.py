@@ -12,13 +12,11 @@ from pathlib import Path
 from rc3ds import crash, discovery, golden, metrics, screens, session, state
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
-from rc3ds.dwarf import DwarfError
-from rc3ds.image import ImageError
+from rc3ds.deploy import CANNOT_START_OVER
 from rc3ds.probe import FrameStalledError, InputStalledError, Probe
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import Role
-from rc3ds.relink import RelinkError
-from rc3ds.reload import Reloader, ReloadError
+from rc3ds.reload import Reloader
 from rc3ds.scenario import (
     Action,
     Expect,
@@ -246,7 +244,7 @@ async def _start_over(run: _Run, title_id: int, paused: bool) -> bool:
         await run.read_log(probe)
         run.log.clear()
         await reloader.start_over(paused=paused)
-    except (ReloadError, RelinkError, DwarfError, ImageError, RemoteError) as error:
+    except CANNOT_START_OVER as error:
         run.notes.append(f"launched, since the game cannot start over in place: {error}")
         return False
     except OSError:

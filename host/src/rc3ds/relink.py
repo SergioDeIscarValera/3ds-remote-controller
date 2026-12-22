@@ -233,16 +233,25 @@ class Relink:
 
     @cached_property
     def edited(self) -> tuple[Key, ...]:
-        """The functions and constants that this build changes or adds to the one loaded last."""
+        """The functions and constants that this build has in another form than the one
+        loaded last."""
         before = self._loaded.by_key
         return tuple(
             item.key
             for item in self.new.items
             if item.kind is not Kind.VARIABLE
-            and (
-                item.key not in before
-                or self._loaded_shapes.of(before[item.key]) != self.new_shapes.of(item)
-            )
+            and item.key in before
+            and self._loaded_shapes.of(before[item.key]) != self.new_shapes.of(item)
+        )
+
+    @cached_property
+    def added(self) -> tuple[Key, ...]:
+        """The functions and constants that the build loaded last does not have."""
+        before = self._loaded.by_key
+        return tuple(
+            item.key
+            for item in self.new.items
+            if item.kind is not Kind.VARIABLE and item.key not in before
         )
 
     @cached_property

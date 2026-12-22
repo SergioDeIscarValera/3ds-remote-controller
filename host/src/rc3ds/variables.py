@@ -6,10 +6,11 @@ draw.c:top and update::count for the ones that are static to a file or a functio
 
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 import struct
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Collection
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePath
 
@@ -40,6 +41,8 @@ _MOST_ELEMENTS = 32
 _MOST_TEXT = 96
 _PAGE = 4096
 _MOST_DEPTH = 6
+_LISTED_LENGTH = 160
+"""Characters a variable takes at most in the list of all of them."""
 _FLOATS = {4: "<f", 8: "<d"}
 _SIGNED = (Encoding.SIGNED, Encoding.SIGNED_CHARACTER)
 
@@ -98,6 +101,19 @@ class Variables:
     def names(self) -> list[str]:
         """The game's own variables, without those of its libraries."""
         return sorted({each.name for unit in self._own_units() for each in unit.variables()})
+
+    async def lines(self, expressions: Collection[str]) -> AsyncIterator[str]:
+        """NAME = VALUE for each, or for all of the game's own, cut short, when none is named."""
+        names = list(expressions) or self.names()
+        shown = await asyncio.gather(*map(self.show, names), return_exceptions=True)
+        for name, value in zip(names, shown, strict=True):
+            if isinstance(value, VariableError) and not expressions:
+                continue
+            if isinstance(value, BaseException):
+                raise value
+            line = f"{name} = {value}"
+            whole = bool(expressions) or len(line) <= _LISTED_LENGTH
+            yield line if whole else f"{line[:_LISTED_LENGTH]}..."
 
     def _own_units(self) -> list[Unit]:
         """The game's, or all when none was compiled for reloading."""
