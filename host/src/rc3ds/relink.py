@@ -94,9 +94,20 @@ class Linked:
     code: tuple[tuple[int, Item], ...]
     """Where each function of the new build that is in the blob stands."""
     running: Running
+    constructors: tuple[int, ...] = ()
+    """Where the running game has what must run before its main."""
 
 
-class _Shapes:
+@dataclass(frozen=True, slots=True)
+class Own:
+    """What starts over with a game: the rest stays, as it tells what the process has open."""
+
+    variables: frozenset[Key]
+    constructors: tuple[Item, ...]
+    """What must run again before main, in order."""
+
+
+class Shapes:
     """The shapes of an image's items, each worked out once."""
 
     def __init__(self, image: Image) -> None:
@@ -176,7 +187,11 @@ def _keys(shape: Shape) -> Iterator[Key]:
 
 
 class Relink:
-    """One new build of a game, against the one it started from and the one loaded last."""
+    """One new build of a game, against the one it started from and the one loaded last.
+
+    With own, it is for a game that starts over: its own variables lose their values, so
+    they may change size, and main and the constructors run again.
+    """
 
     def __init__(
         self,
@@ -184,14 +199,16 @@ class Relink:
         new: Image,
         loaded: Image | None = None,
         running: Running | None = None,
+        own: Own | None = None,
     ) -> None:
+        self.own = own
         self.started = started
         self.new = new
         self.running = running or Running()
-        self.new_shapes = _Shapes(new)
-        self._started_shapes = _Shapes(started)
+        self.new_shapes = Shapes(new)
+        self._started_shapes = Shapes(started)
         self._loaded = loaded or started
-        self._loaded_shapes = _Shapes(self._loaded) if loaded else self._started_shapes
+        self._loaded_shapes = Shapes(self._loaded) if loaded else self._started_shapes
 
     def started_item(self, item: Item) -> Item | None:
         """The same function, constant or variable in the build the game started from."""
@@ -200,10 +217,19 @@ class Relink:
 
     def variable_home(self, item: Item) -> Placed | None:
         """Where the running game keeps a variable of the new build, if it has it."""
-        before = self.started_item(item)
-        if before is not None:
-            return Placed(before.address, before.size)
-        return self.running.variables.get(item.key)
+        home = self.running.variables.get(item.key)
+        if home is None and (before := self.started_item(item)) is not None:
+            home = Placed(before.address, before.size)
+        outgrown = home is not None and home.size != item.size
+        return None if outgrown and self._loses_its_value(item.key) else home
+
+    def _loses_its_value(self, key: Key) -> bool:
+        return self.own is not None and key in self.own.variables
+
+    def _has_moved(self, item: Item) -> bool:
+        """Whether a variable is not where the build the game started from has it."""
+        before, home = self.started_item(item), self.variable_home(item)
+        return before is not None and (home is None or home.address != before.address)
 
     @cached_property
     def edited(self) -> tuple[Key, ...]:
@@ -243,10 +269,23 @@ class Relink:
         """What to change and add; reset names the variables to give their new initial value."""
         items = self.new.by_key
         plan = Plan(self)
-        for key in sorted({*self._changed, *reset}):
+        for key in sorted({*self._changed, *reset, *self._starting_over}):
             plan.include(items[key])
         plan.settle()
         return plan
+
+    @cached_property
+    def _starting_over(self) -> set[Key]:
+        if self.own is None:
+            return set()
+        items = self.new.by_key
+        variables = {key for key in self.own.variables if self.variable_home(items[key])}
+        added = {item.key for item in self.own.constructors if self.started_item(item) is None}
+        return variables | added
+
+    def _is_left_out(self, item: Item) -> bool:
+        """Whether nothing calls it any more: constructors run once, before main."""
+        return self.own is None and bool(_CONSTRUCTORS.search(item.key.name))
 
     @cached_property
     def _changed(self) -> set[Key]:
@@ -259,7 +298,10 @@ class Relink:
                 continue
             if before.kind is not item.kind:
                 moved.add(item.key)
-            elif item.kind is Kind.VARIABLE or _CONSTRUCTORS.search(item.key.name):
+            elif item.kind is Kind.VARIABLE:
+                if self._has_moved(item):
+                    moved.add(item.key)
+            elif self._is_left_out(item):
                 continue
             elif self.new_shapes.of(item) != self._started_shapes.of(before):
                 changed.add(item.key)
@@ -274,18 +316,18 @@ class Relink:
         """The functions and constants of the new build that point to each of its items."""
         users: dict[Key, set[Key]] = defaultdict(set)
         for item in self.new.items:
-            if item.kind is not Kind.VARIABLE and not _CONSTRUCTORS.search(item.key.name):
+            if item.kind is not Kind.VARIABLE and not self._is_left_out(item):
                 for key in self.new_shapes.keys(item):
                     users[key].add(item.key)
         return users
 
     @cached_property
     def constructed(self) -> frozenset[Key]:
-        """What the functions that construct C++ globals refer to."""
+        """What the functions that construct C++ globals refer to, when they will not run."""
         return frozenset(
             key
             for item in self.new.items
-            if item.kind is Kind.FUNCTION and _CONSTRUCTORS.search(item.key.name)
+            if item.kind is Kind.FUNCTION and self._is_left_out(item)
             for key in self.new_shapes.keys(item)
         )
 
@@ -307,6 +349,8 @@ class Plan:
         """Constants and variables that are written over."""
         self.unnamed: dict[int, int] = {}
         """Where constants without a name start, and where they end."""
+        self.known_texts: dict[int, int] = {}
+        """Where the running game has the texts without a name of the new build."""
         self.veneers: dict[int, int] = {}
         """Offsets of the jumps for calls that may not reach, by what is called."""
         self.offsets: dict[int, int] = {}
@@ -442,6 +486,11 @@ class Plan:
         if segment.writable or segment.executable:
             raise RelinkError(f"{user.key} uses memory at {target:#010x} that has no name")
         end = new.unnamed_end(target)
+        text = new.text_at(target, end)
+        known = None if text is None else self.relink.started.find_text(text, _alignment(target))
+        if known is not None:
+            self.known_texts[target] = known
+            return []
         self.unnamed[target] = max(end, self.unnamed.get(target, 0))
         return [
             missing
@@ -558,7 +607,18 @@ class _Linking:
             *self._entries(),
         ]
         code = [(self._in_blob(item.address), item) for item in [*plan.replaced, *plan.added]]
-        return Linked(bytes(blob), tuple(writes), tuple(code), self._running(bytes(blob), in_place))
+        return Linked(
+            blob=bytes(blob),
+            writes=tuple(writes),
+            code=tuple(code),
+            running=self._running(bytes(blob), in_place),
+            constructors=tuple(self._constructors()),
+        )
+
+    def _constructors(self) -> Iterator[int]:
+        for item in self._relink.own.constructors if self._relink.own else ():
+            before = self._relink.started_item(item)
+            yield self._in_blob(item.address) if before is None else before.address
 
     def _running(self, blob: bytes, in_place: list[tuple[Key, int, bytes]]) -> Running:
         plan = self._plan
@@ -643,6 +703,8 @@ class _Linking:
         return self._running_address(target)
 
     def _unnamed_pointer(self, target: int) -> int:
+        if target in self._plan.known_texts:
+            return self._plan.known_texts[target]
         for start, end in self._plan.unnamed.items():
             if start <= target < end:
                 return self._in_blob(start) + target - start
@@ -652,12 +714,9 @@ class _Linking:
         """Where the running game has what the new build has at target."""
         item = self._new.item_at(target)
         if item is not None:
-            before = self._relink.started_item(item)
-            if before is not None:
-                return before.address + target - item.address
-            placed = self._relink.running.variables.get(item.key)
-            if placed is not None:
-                return placed.address + target - item.address
+            home = self._relink.variable_home(item)
+            if home is not None:
+                return home.address + target - item.address
         label = self._plan._label(target)
         if label is not None:
             return label
@@ -666,9 +725,10 @@ class _Linking:
         raise RelinkError(f"the running game has nothing like {target:#010x}; {RESTART}")
 
     def _in_place(self, item: Item) -> tuple[int, bytes]:
-        before = self._relink.started_item(item)
-        home = before.address if before else self._relink.running.variables[item.key].address
-        return home, self._linked(item.address, item.size, home, item)
+        home = self._relink.variable_home(item)
+        if home is None:
+            raise AssertionError(f"{item.key} is written in place, and has none")
+        return home.address, self._linked(item.address, item.size, home.address, item)
 
     def _island(self, key: Key) -> int:
         return self._islands_at + self._plan.island(key) * ISLAND_SIZE

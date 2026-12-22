@@ -11,43 +11,34 @@ import json
 import struct
 import tempfile
 import time
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from dataclasses import astuple, dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from rc3ds import ownership
+from rc3ds.arena import Arena, Staged, stage_patch, stage_start
 from rc3ds.builds import Builds
+from rc3ds.dwarf import Dwarf
 from rc3ds.image import Image, ImageError, Item, Key, Kind
 from rc3ds.probe import Probe
-from rc3ds.protocol.messages import CrashReportResponse, LiveInfoResponse, MemoryCopy
-from rc3ds.relink import Linked, NewValue, Placed, Plan, Relink, Running
+from rc3ds.protocol.messages import CrashReportResponse, GameRestartRequest, LiveInfoResponse
+from rc3ds.relink import NewValue, Placed, Plan, Relink, Running
 
 RELOADABLE = "__rc3ds_reload__"
 """What probe.mk defines in a game compiled so that its functions can be replaced."""
 ARENA_SIZE = 64 * 1024
 """How much memory a reload takes at least, so that the next ones need take none."""
-_BLOB_ALIGNMENT = 128
-_WORD_SIZE = 4
 _MOST_RUNS = 16
 _MOST_NAMES = 8
 _WATCH_SECONDS = 0.05
+_MOST_SECONDS_TO_END = 10.0
+_START_POLL = 0.005
 
 
 class ReloadError(Exception):
     """The running game stays as it was."""
-
-
-@dataclass(frozen=True, slots=True)
-class Arena:
-    """Memory of the game that reloads put their code in."""
-
-    address: int = 0
-    size: int = 0
-    used: int = 0
-
-    @property
-    def free(self) -> int:
-        return self.size - self.used
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +93,22 @@ class Reloaded:
 
     def __bool__(self) -> bool:
         return bool(self.edited or self.set_anew or self.kept)
+
+
+@dataclass(frozen=True, slots=True)
+class StartedOver:
+    """What starting a game over did."""
+
+    edited: tuple[Key, ...]
+    """The functions and constants that differ from the build that was loaded before."""
+    variables: int
+    """How many of the game's own variables start again with their initial value."""
+    crash: CrashReportResponse | None
+    """The crash the game was left in, if it had crashed."""
+    size: int
+    """How many bytes went to the console."""
+    seconds: float
+    """Until main ran again."""
 
 
 class Reloader:
@@ -179,6 +186,46 @@ class Reloader:
             seconds=time.perf_counter() - began,
         )
 
+    async def start_over(self, elf: Path, *, paused: bool = False) -> StartedOver:
+        """Runs a build from its beginning, in the process of the game that runs."""
+        began = time.perf_counter()
+        info, crash = await asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        if info.run != self._run.run:
+            raise ReloadError("the game was started again meanwhile; try once more")
+        new = self._builds.keep(elf)
+        _check_reloadable(new, str(elf))
+        own = ownership.of(new, Dwarf.read(elf))
+        relink = Relink(self._started, new, self._loaded, self._run.running, own)
+        staged = await self._write(partial(stage_start, relink.plan(), info=info), new)
+        await self._probe.restart_game(
+            GameRestartRequest(
+                copies=staged.copies_at,
+                copy_count=len(staged.copies),
+                constructors=staged.constructors_at,
+                constructor_count=len(staged.linked.constructors),
+                paused=int(paused),
+            )
+        )
+        await self._wait_for_start(info.starts)
+        self._loaded = new
+        return StartedOver(
+            edited=relink.edited,
+            variables=len(own.variables),
+            crash=crash,
+            size=len(staged.data),
+            seconds=time.perf_counter() - began,
+        )
+
+    async def _wait_for_start(self, starts: int) -> None:
+        deadline = time.monotonic() + _MOST_SECONDS_TO_END
+        while (await self._probe.live_info()).starts == starts:
+            if time.monotonic() > deadline:
+                raise ReloadError(
+                    "the game has not left its main loop: it must return from main once "
+                    "aptMainLoop returns false"
+                )
+            await asyncio.sleep(_START_POLL)
+
     async def _sort_values(
         self, relink: Relink, reset: Collection[str]
     ) -> tuple[tuple[Key, ...], tuple[Key, ...]]:
@@ -207,18 +254,25 @@ class Reloader:
         return tuple(sorted(active & replaced))
 
     async def _apply(self, plan: Plan, new: Image, info: LiveInfoResponse) -> int:
+        staged = await self._write(partial(stage_patch, plan, info=info), new)
+        await self._probe.patch_memory(staged.copies)
+        return len(staged.data)
+
+    async def _write(self, stage: Callable[[int], Staged], new: Image) -> Staged:
+        """Puts a part of a new build in the arena, and remembers that it is there."""
         arena = self._run.arena
-        linked, staged, copies = _stage(plan, arena, info)
-        if len(staged) > arena.free:
-            size = max(ARENA_SIZE, len(staged))
+        staged = stage(arena.next)
+        if len(staged.data) > arena.free:
+            size = max(ARENA_SIZE, len(staged.data))
             arena = Arena(await self._probe.reserve_memory(size), size)
-            linked, staged, copies = _stage(plan, arena, info)
-        await self._probe.write_memory(arena.address + arena.used, staged)
+            staged = stage(arena.next)
+        await self._probe.write_memory(arena.next, staged.data)
+        linked = staged.linked
         self._run = replace(
             self._run,
             loaded=new.digest,
             running=linked.running,
-            arena=replace(arena, used=min(arena.used + _align(len(linked.blob)), arena.size)),
+            arena=arena.after(len(linked.blob)),
             functions=self._run.functions
             + tuple(
                 Function(address, item.size, new.digest, item.address)
@@ -226,8 +280,7 @@ class Reloader:
             ),
         )
         save_run(self._builds, self._run)
-        await self._probe.patch_memory(copies)
-        return len(staged)
+        return staged
 
 
 def describe(done: Reloaded) -> str:
@@ -246,12 +299,21 @@ def describe(done: Reloaded) -> str:
     if done.waiting:
         lines.append(
             f"{_names(done.waiting)} runs on as it was until it is called again: what changed "
-            "there needs the game to start again"
+            "there needs rc3ds run, which starts the game over"
         )
     if done.crash is not None:
         lines.append("the game had crashed, and goes on from the start of that frame")
     lines[0] += f" ({done.size} bytes in {done.seconds * 1000:.0f} ms)"
     return "\n".join(lines)
+
+
+def describe_start(done: StartedOver) -> str:
+    changed = f"changed {_names(done.edited)}" if done.edited else "the same build"
+    crash = ", out of its crash" if done.crash is not None else ""
+    return (
+        f"the game starts over{crash}: {changed} "
+        f"({done.size} bytes in {done.seconds * 1000:.0f} ms)"
+    )
 
 
 def _names(keys: Sequence[Key]) -> str:
@@ -281,26 +343,6 @@ def _is_whole(elf: Path) -> bool:
     except (ImageError, IndexError, ValueError):
         return False
     return True
-
-
-def _stage(
-    plan: Plan, arena: Arena, info: LiveInfoResponse
-) -> tuple[Linked, bytes, list[MemoryCopy]]:
-    """What to write in the arena, and what to copy from there over the game: the code goes
-    straight to its place, and the rest waits beside it to be put in all at once."""
-    address = arena.address + arena.used
-    linked = plan.link(address, info.islands, info.islands_size)
-    staged = bytearray(linked.blob)
-    copies = []
-    for target, data in linked.writes:
-        staged += bytes(-len(staged) % _WORD_SIZE)
-        copies.append(MemoryCopy(target, address + len(staged), len(data)))
-        staged += data
-    return linked, bytes(staged), copies
-
-
-def _align(size: int) -> int:
-    return size + -size % _BLOB_ALIGNMENT
 
 
 def _check_reloadable(image: Image, name: str) -> None:

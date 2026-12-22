@@ -15,6 +15,8 @@ from rc3ds.protocol.messages import (
     FrameAction,
     FrameControlRequest,
     FrameControlResponse,
+    GameRestartRequest,
+    GameRestartResponse,
     HelloResponse,
     InputPlayRequest,
     InputPlayResponse,
@@ -260,6 +262,10 @@ class Probe:
     async def patch_memory(self, copies: Sequence[MemoryCopy]) -> None:
         """Copies ranges of the game's memory over others, all between two of its frames."""
         await self._connection.request(MemoryPatchRequest(tuple(copies)), MemoryPatchResponse)
+
+    async def restart_game(self, request: GameRestartRequest) -> None:
+        """Has the game's main end and run again; live_info tells when it has."""
+        await self._connection.request(request, GameRestartResponse)
 
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA

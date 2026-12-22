@@ -26,6 +26,7 @@ _SYMBOL_SIZE = 16
 _PT_LOAD = 1
 _SHT_SYMTAB = 2
 _SHT_REL = 9
+_SHT_INIT_ARRAY = 14
 _SHF_WRITE = 1
 _SHF_ALLOC = 2
 _SHF_EXECUTE = 4
@@ -154,6 +155,8 @@ class Image:
     """Where a thread's block holds each thread-local variable."""
     offset_table: bytes = field(default=b"", repr=False)
     """Where the code looks up the places of some thread-local variables."""
+    constructors: tuple[int, ...] = ()
+    """The functions that run before main, in order."""
 
     @classmethod
     def read(cls, path: Path) -> Image:
@@ -259,6 +262,24 @@ class Image:
             end = max(end, segment.address + terminator + 1)
         return end
 
+    def text_at(self, address: int, end: int) -> bytes | None:
+        """The bytes of a constant without a name when it is a text, with its padding."""
+        data = self.read_bytes(address, end - address)
+        return data if data.endswith(b"\0") and _is_text(data.rstrip(b"\0")) else None
+
+    def find_text(self, text: bytes, alignment: int) -> int | None:
+        """Where the constants hold a text that has no name."""
+        for segment in self.segments:
+            if segment.writable or segment.executable:
+                continue
+            at = segment.data.find(text)
+            while at >= 0:
+                address = segment.address + at
+                if address % alignment == 0 and self.item_at(address) is None:
+                    return address
+                at = segment.data.find(text, at + 1)
+        return None
+
     @cached_property
     def code(self) -> Segment:
         for segment in self.segments:
@@ -318,6 +339,7 @@ def _read(path: Path, data: bytes) -> Image:
             sorted((symbol.name, symbol.address) for symbol in symbols if symbol.kind == _STT_TLS)
         ),
         offset_table=_offset_table(data, sections, symbols),
+        constructors=tuple(_constructors(data, sections)),
     )
 
 
@@ -347,6 +369,15 @@ def _labels(symbols: list[_Symbol], named: set[int]) -> dict[str, int]:
         turn = turns[symbol.name]
         labels[symbol.name if turn == 1 else f"{symbol.name}#{turn}"] = symbol.address
     return labels
+
+
+def _constructors(data: bytes, sections: list[_Section]) -> Iterator[int]:
+    for section in sections:
+        if section.kind == _SHT_INIT_ARRAY:
+            for (address,) in struct.iter_unpack(
+                "<I", data[section.offset : section.offset + section.size]
+            ):
+                yield address
 
 
 def _offset_table(data: bytes, sections: list[_Section], symbols: list[_Symbol]) -> bytes:

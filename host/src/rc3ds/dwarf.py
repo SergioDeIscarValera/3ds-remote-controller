@@ -29,7 +29,7 @@ _SCOPES = {_NAMESPACE, _FUNCTION, *_RECORDS}
 _AT_LOCATION, _AT_NAME, _AT_BYTE_SIZE, _AT_CONST_VALUE = 0x02, 0x03, 0x0B, 0x1C
 _AT_UPPER_BOUND, _AT_PRODUCER, _AT_COUNT, _AT_MEMBER_LOCATION = 0x2F, 0x25, 0x37, 0x38
 _AT_ENCODING, _AT_SPECIFICATION, _AT_TYPE, _AT_ABSTRACT_ORIGIN = 0x3E, 0x47, 0x49, 0x31
-_AT_BIT_SIZE, _AT_DATA_BIT_OFFSET = 0x0D, 0x6B
+_AT_BIT_SIZE, _AT_DATA_BIT_OFFSET, _AT_LOW_PC = 0x0D, 0x6B, 0x11
 
 _OP_ADDR = 0x03
 _UNIT_TYPE_COMPILE = 1
@@ -168,6 +168,14 @@ class Unit:
             if full and address and kind is not None:
                 found.append(Variable(full, self.file, address, kind))
         return found
+
+    def functions(self) -> list[int]:
+        """Where its functions start."""
+        return [
+            entry.values[_AT_LOW_PC]
+            for entry, _ in self._entries()
+            if entry.tag == _FUNCTION and _AT_LOW_PC in entry.values
+        ]
 
     def _entries(self) -> Iterator[tuple[_Entry, tuple[str, ...]]]:
         scopes: list[tuple[str, ...]] = [()]

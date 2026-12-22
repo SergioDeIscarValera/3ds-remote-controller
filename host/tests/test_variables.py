@@ -198,6 +198,8 @@ def test_types_keep_their_shape(dwarf: Dwarf) -> None:
     assert not isinstance(dwarf.type_at(variables["limit"].type), Enumeration)
 
 
-def test_a_build_without_debugging_information_is_refused() -> None:
+def test_a_build_without_debugging_information_is_refused(tmp_path: Path) -> None:
+    stripped = tmp_path / "stripped.elf"
+    stripped.write_bytes(GAME.read_bytes().replace(b".debug_info", b".other_info"))
     with pytest.raises(DwarfError, match="compile the game with -g"):
-        Dwarf.read(DATA / "reload" / "first.elf")
+        Dwarf.read(stripped)
