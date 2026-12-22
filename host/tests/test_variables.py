@@ -1,3 +1,4 @@
+import struct
 from pathlib import Path
 from typing import cast
 
@@ -8,7 +9,7 @@ from rc3ds.dwarf import Array, Dwarf, DwarfError, Enumeration
 from rc3ds.image import Image
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import ErrorCode
-from rc3ds.variables import VariableError, Variables
+from rc3ds.variables import Difference, VariableError, Variables
 
 DATA = Path(__file__).parent / "data"
 GAME = DATA / "variables" / "game.elf"
@@ -182,6 +183,44 @@ async def test_refuses_what_a_variable_cannot_hold(
     with pytest.raises(VariableError, match=message):
         await game.set(expression, value)
     assert await game.show(expression) == before
+
+
+async def changed(
+    game: Variables, expression: str, *changes: tuple[int, bytes]
+) -> list[Difference]:
+    """What differs in a variable once some bytes in it are others, by how far in they lie."""
+    place = await game.find(expression)
+    memory = Memory(Image.read(GAME))
+    before = await memory.read_memory(place.address, game.size_of(place))
+    after = bytearray(before)
+    for at, data in changes:
+        after[at : at + len(data)] = data
+    return await game.differences(place, before, bytes(after))
+
+
+async def test_the_values_that_differ_in_a_variable_are_told_one_by_one(game: Variables) -> None:
+    assert await changed(game, "world::time", (0, bytes(8))) == [Difference("", "1.5", "0")]
+    assert await changed(game, "tiles", (2, b"\x09"), (10, b"\x08")) == [
+        Difference("[0][1]", "2", "9"),
+        Difference("[1][2]", "6", "8"),
+    ]
+    assert await changed(game, "tiles[1]", (4, b"\x08")) == [Difference("[2]", "6", "8")]
+    assert await changed(game, "world::players", (1, b"d"), (16, struct.pack("<f", 7))) == [
+        Difference("[0].name", '"Ana"', '"Ada"'),
+        Difference("[0].position.y", "-2", "7"),
+    ]
+
+
+async def test_bits_beside_those_that_differ_are_the_same(game: Variables) -> None:
+    unused, level = 0b111 << 5, 9
+
+    differences = await changed(game, "world::players[0]", (23, bytes((unused | level,))))
+
+    assert differences == [Difference(".level", "7", "9")]
+
+
+async def test_what_is_the_same_does_not_differ(game: Variables) -> None:
+    assert await changed(game, "world::players") == []
 
 
 def test_tells_the_games_files_from_its_libraries(dwarf: Dwarf) -> None:

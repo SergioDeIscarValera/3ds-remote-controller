@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import blame, cli, recording, session
+from rc3ds import blame, cli, profiler, recording, session
 from rc3ds.blame import BlameError
 from rc3ds.probe import Probe
 from rc3ds.recording import RecordingError
@@ -42,20 +42,34 @@ async def record_the_count(probe: Probe) -> None:
     await probe.step(40)
 
 
-async def test_the_function_that_changed_a_variable_is_named(probe: Probe) -> None:
+async def test_the_line_that_changed_a_variable_is_named(probe: Probe) -> None:
     await record_the_count(probe)
     was = (await probe.pause()).frame
 
     found = await blame.blame(probe, GAME, COUNT)
 
     (write,) = found.writes
-    assert int(found.became) == int(found.was) + 1
-    assert write.value == found.became
-    assert write.function.place.startswith("game.c:")
+    (change,) = write.changes
+    assert found.changes == (change,)
+    assert int(change.became) == int(change.was) + 1
+    assert [Path(place.file or "").name for place in write.lines] == ["game.c"]
+    assert write.lines[0].function == write.function.function == "frame"
     assert len(write.callers) == 2
     assert write.callers[-1] == "main loop"
     assert (await probe.pause()).frame == was == found.came_from
     assert found.frame < was
+
+
+async def test_without_a_place_that_wrote_it_the_function_is_named(
+    probe: Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(profiler, "writing_places", lambda code, is_code: ([], False))
+    await record_the_count(probe)
+
+    (write,) = (await blame.blame(probe, GAME, COUNT)).writes
+
+    assert not write.lines
+    assert write.function.place.startswith("game.c:")
 
 
 async def test_a_variable_that_stayed_the_same_is_blamed_on_nobody(probe: Probe) -> None:

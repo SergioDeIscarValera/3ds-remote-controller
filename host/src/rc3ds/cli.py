@@ -1148,12 +1148,12 @@ def _parser() -> argparse.ArgumentParser:
 
     blaming = commands.add_parser(
         "blame",
-        help="show which function changed a variable of the recorded game last",
+        help="show which line changed a variable of the recorded game last",
         description=(
             "Goes back to the last frame that changed the variable, before the one the game is "
-            "in, runs it once more with the game's functions hooked, and tells which of them "
-            "changed it, between which of its calls. The game is then back where it was. It "
-            "works after a crash too."
+            "in, runs it twice more with the game's functions hooked, and tells which lines of "
+            "the source changed it and who had called them, also in an optimized build. The "
+            "game is then back where it was. It works after a crash too."
         ),
     )
     blaming.add_argument("variable", metavar="VARIABLE", help=names_help)

@@ -96,7 +96,7 @@ to the one that last changed a variable, and replay_game or step_frames run the
 same frames again with the same input. A reload_game in between shows whether a
 fix holds. profile_game times the functions of the frames to come, or of a recorded
 one: at="slowest" shows what made the worst frame slow. blame_variable names the
-function that last changed a variable, which finds who broke it."""
+line of the source that last changed a variable, which finds who broke it."""
 
 _REFUSED = (*CANNOT_START_OVER, VariableError, RecordingError, ProfileError, BlameError)
 
@@ -1129,10 +1129,11 @@ async def blame_variable(
     ],
     host: Host = None,
 ) -> str:
-    """Tell which function of the recorded game last changed a variable, from which value to
-    which, between which of its calls, and who had called it. Works after a crash too.
+    """Tell which lines of the source last changed a variable of the recorded game, each from
+    which value to which, and who had called them. Works after a crash too, and with a build
+    made with -O2.
 
-    Goes back to the frame that changed it, runs that frame once more with the functions
+    Goes back to the frame that changed it, runs that frame twice more with its functions
     hooked, and takes the game back to the frame it was in. Needs record_game before.
     """
     async with _game(host) as (probe, hello):

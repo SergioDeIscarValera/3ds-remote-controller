@@ -10,7 +10,7 @@ import asyncio
 import math
 import re
 import struct
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePath
 
@@ -61,6 +61,16 @@ class Place:
     bit_size: int | None = None
     indexed: int = 0
     """How many of the dimensions of its array were given an index."""
+
+
+@dataclass(frozen=True, slots=True)
+class Difference:
+    """A value that is another than it was. name leads to it from the variable, as .x or [2]
+    do, and is empty when it is the variable itself."""
+
+    name: str
+    was: str
+    became: str
 
 
 class Variables:
@@ -126,11 +136,34 @@ class Variables:
         size = self.size_of(place)
         if size == 0 or size > MOST_BYTES_A_READ:
             raise VariableError(f"{expression} takes {size} bytes, which cannot be shown at once")
-        return await self.text_of(place, await self._read(place.address, size))
+        return await self._text(place, await self._read(place.address, size), 0)
 
-    async def text_of(self, place: Place, content: bytes) -> str:
-        """What show would tell if the game had this content there."""
-        return await self._text(place, content, 0)
+    async def differences(self, place: Place, before: bytes, after: bytes) -> list[Difference]:
+        """The single values in a variable that two contents of it tell apart."""
+        return [
+            Difference(name, was, became)
+            for name, each, at in self._values(place, "", 0)
+            if (was := await self._text(each, before[at:], 0))
+            != (became := await self._text(each, after[at:], 0))
+        ]
+
+    def _values(self, place: Place, name: str, at: int) -> Iterator[tuple[str, Place, int]]:
+        """The values in a variable that are of one piece, and how far in they lie."""
+        kind = self._type_of(place)
+        if isinstance(kind, Record):
+            for member in kind.members:
+                inside = Place(0, member.type, member.bit_offset, member.bit_size)
+                step = f".{member.name}" if member.name else ""
+                yield from self._values(inside, name + step, at + member.offset)
+        elif isinstance(kind, Array) and kind.counts and not self._is_text(kind):
+            each = Place(0, place.type, indexed=place.indexed + 1)
+            if len(kind.counts) == 1:
+                each = Place(0, kind.element)
+            for index in range(kind.counts[0]):
+                offset = index * self.size_of(each)
+                yield from self._values(each, f"{name}[{index}]", at + offset)
+        else:
+            yield name, place, at
 
     async def whereabouts(self, expression: str) -> tuple[int, int]:
         """The address and the size of what holds the value."""
