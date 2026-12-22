@@ -586,7 +586,17 @@ About half of a reload is the host at work, comparing and linking in Python; the
 | `rc3ds rewind --to-change the_world.bounces` | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
 | A game that streams sound through ndsp, taken back and looped | the buffers go on in turn |
 
-What the emulator cannot show: `svcControlProcessMemory` is a stub there that reports success, so the change of permission on the game's code is not exercised, and there is no instruction cache to get wrong. The first try on a console, the same evening, ended there: the first patch of a code page hung the game. The cause is not known yet.
+What the emulator cannot show: it has no `svcControlProcessMemory`, no Luma3DS and no caches, so writing the game's code there proves nothing about the console.
+
+The one try on a console, the same evening, on the Old 3DS XL with Luma3DS 13.4:
+
+| Step | Result |
+|---|---|
+| Make a page of the game's heap and one of its variables executable, with `svcControlProcessMemory` | done |
+| Change them, then write back the data cache and empty the instruction cache, with Luma3DS's `svc 0x92` and `0x94` | done, the game running on |
+| Make the first page of the game's code writable, write 4 bytes to it as they were, and take the permission back | no answer. The port closed 30 s later, as after a crash, and the agent never came back |
+
+So the probe no longer changes the permission of the game's code. It writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game. That has not run on a console yet.
 
 ## Azahar
 
