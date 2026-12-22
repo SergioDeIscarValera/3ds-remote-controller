@@ -6,8 +6,8 @@
 
 /* Traces the simulated game, which runs none of the functions that a host hooks. In each
    frame it pretends to call those that have the numbers GAME_TRACE_OUTER and
-   GAME_TRACE_INNER, the second twice from the first, which then waits. live has room for the
-   events. */
+   GAME_TRACE_INNER, the second twice from the first, which then waits. The second call of the
+   second is where the game's memory changes. live has room for the events. */
 #define GAME_TRACE_OUTER 1u
 #define GAME_TRACE_INNER 2u
 #define GAME_TRACE_INNER_TICKS 268u
@@ -15,7 +15,7 @@
 
 rc3ds_profile_port game_trace_open(const rc3ds_live_port *live);
 
-/* The game plays a frame. */
-void game_trace_frame(void);
+/* The game plays a frame, the one with this number. */
+void game_trace_frame(uint32_t frame);
 
 #endif

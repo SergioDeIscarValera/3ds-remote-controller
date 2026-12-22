@@ -10,6 +10,8 @@
 #define RC3DS_TRACE_LEFT 0x80000000u
 #define RC3DS_TRACE_MAIN_LOOP 0u
 #define RC3DS_TRACE_WAIT 0x7FFFFFFFu
+#define RC3DS_TRACE_CHANGE 0x7FFFFFFEu
+#define RC3DS_TRACE_WATCHED_MOST 256u
 
 /* What the game's main thread enters and leaves, in the order it does. Only that thread
    may use it. */
@@ -20,6 +22,9 @@ typedef struct {
     uint32_t lost;
     bool wanted;
     bool in_a_frame;
+    const uint8_t *watched;
+    uint32_t watched_size;
+    uint8_t seen[RC3DS_TRACE_WATCHED_MOST];
 } rc3ds_trace;
 
 typedef struct {
@@ -37,6 +42,11 @@ typedef struct {
 
 /* Notes events from the next frame on. */
 void rc3ds_trace_start(rc3ds_trace *trace, rc3ds_trace_event *events, uint32_t capacity);
+
+/* Looks at size bytes, at most RC3DS_TRACE_WATCHED_MOST, before each event, and notes their
+   content when it is another than at the event before. What changes between frames is not
+   noted. */
+void rc3ds_trace_watch(rc3ds_trace *trace, const uint8_t *watched, uint32_t size);
 
 void rc3ds_trace_stop(rc3ds_trace *trace);
 

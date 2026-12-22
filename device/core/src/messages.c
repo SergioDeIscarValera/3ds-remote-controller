@@ -518,8 +518,10 @@ const rc3ds_layout RC3DS_RECORDING_GO_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_GO
 
 static const rc3ds_field PROFILE_START_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, room)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, watch_address)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, watch_size)},
 };
-const rc3ds_layout RC3DS_PROFILE_START_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_START, 1, PROFILE_START_REQUEST_FIELDS};
+const rc3ds_layout RC3DS_PROFILE_START_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_START, 3, PROFILE_START_REQUEST_FIELDS};
 
 static const rc3ds_field PROFILE_START_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, enter)},

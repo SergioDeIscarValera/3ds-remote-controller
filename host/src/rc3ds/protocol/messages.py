@@ -1107,9 +1107,15 @@ class RecordingGoResponse(Message):
 @dataclass(frozen=True, slots=True)
 class ProfileStartRequest(Message):
     TYPE: ClassVar[int] = 151
-    FIELDS: ClassVar[tuple[Field, ...]] = (Field("room", FieldType.U32),)
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("room", FieldType.U32),
+        Field("watch_address", FieldType.U32),
+        Field("watch_size", FieldType.U32),
+    )
 
     room: int
+    watch_address: int
+    watch_size: int
 
 
 @dataclass(frozen=True, slots=True)

@@ -509,6 +509,8 @@ typedef struct {
 
 typedef struct {
     uint32_t room;
+    uint32_t watch_address;
+    uint32_t watch_size;
 } rc3ds_profile_start_request;
 
 typedef struct {

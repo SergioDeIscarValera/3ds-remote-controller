@@ -690,7 +690,8 @@ response = [
 # tick of the system's clock, of which these are the lower 32 bits. The rest of what is the
 # number the host gave the function. Number 0 is the main loop, which is left as a frame
 # starts and entered as it ends, and 0x7FFFFFFF is a wait for the GPU, the display or the
-# system.
+# system. 0x7FFFFFFE tells that the watched memory changed since the event before: its new
+# content takes the place of the next events, filled up to a whole one.
 [records.trace_event]
 fields = [
     { name = "tick", type = "u32" },
@@ -705,11 +706,14 @@ fields = [
 #
 # events is the address of a list of trace_event, for up to capacity of them. A call takes
 # hook_inside ticks longer than it would without the hook, between its two events, and its
-# caller hook_outside more.
+# caller hook_outside more. At each event the watch_size bytes at watch_address, at most 256,
+# are looked at.
 [operations.profile_start]
 type = 151
 request = [
     { name = "room", type = "u32" },
+    { name = "watch_address", type = "u32" },
+    { name = "watch_size", type = "u32" },
 ]
 response = [
     { name = "enter", type = "u32" },
