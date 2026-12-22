@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4.0, not released
+
+A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash.
+
+### Probe
+
+- Replaces a running game's functions and constants between two frames. The game keeps its state.
+- Runs the game's `main` again in the same process.
+- Goes on from the start of the frame that crashed, once the host has put a fix in.
+- Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
+- Reads and writes the game's memory for the host.
+- `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.
+
+### Host
+
+- `rc3ds reload GAME.elf` puts a build into the running game; `--watch` does so each time it is built.
+- `rc3ds run GAME.elf` runs a build from its beginning, in the process that runs when it can and with an install when it cannot. `--record` records it from its first frame.
+- `rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source: `player.position.x`, `enemies[2]`.
+- `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
+- `rc3ds test --in-place` starts scenarios in the game that runs instead of launching it again.
+- `python -m rc3ds.bench --edited GAME.elf` measures all of it.
+
+### Plugin
+
+- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game` and `replay_game`. The skills work with them first and install last.
+
+### Examples
+
+- `examples/hot-reload`: a game to change while it runs.
+
 ## 0.3.0, 2026-12-11
 
 The agent's own look on the console, at no measurable cost. Measured on an Old 3DS XL with the agent's own timer, around its drawing: an idle frame spends 5.2 µs on the screens, 0.03% of a frame; a redraw takes 2.5 ms and comes only when the state changes. The network bench was not repeated: the console was reached over a VPN whose latency hides differences of this size. The figures are in [research](docs/research.md#agent-screens).
