@@ -35,6 +35,7 @@ from rc3ds.agent import Agent
 from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
+from rc3ds.dwarf import DwarfError
 from rc3ds.image import ImageError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
 from rc3ds.probe import (
@@ -57,6 +58,7 @@ from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
+from rc3ds.variables import VariableError, Variables
 
 HOST_VARIABLE = target.HOST_VARIABLE
 CLIENT_NAME = "rc3ds"
@@ -384,6 +386,33 @@ async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
     await probe.wait_for_main_loop()
     watched = state.read(await probe.read_state())
     print(state.describe(watched, arguments.names))
+
+
+_LISTED_LENGTH = 160
+"""Characters a variable takes at most in the list of all of them."""
+
+
+async def _peek(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
+    wanted = arguments.expressions or variables.names()
+    shown = await asyncio.gather(*(variables.show(each) for each in wanted), return_exceptions=True)
+    for expression, value in zip(wanted, shown, strict=True):
+        if isinstance(value, VariableError) and not arguments.expressions:
+            continue
+        if isinstance(value, BaseException):
+            raise value
+        line = f"{expression} = {value}"
+        whole = len(line) <= _LISTED_LENGTH or bool(arguments.expressions)
+        print(line if whole else f"{line[:_LISTED_LENGTH]}...")
+
+
+async def _poke(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
+    before = await variables.show(arguments.expression)
+    await variables.set(arguments.expression, arguments.value)
+    print(f"{arguments.expression} = {await variables.show(arguments.expression)}, was {before}")
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -833,6 +862,34 @@ def _parser() -> argparse.ArgumentParser:
     watched.add_argument("names", nargs="*", metavar="NAME", help="show only these values")
     watched.set_defaults(run=_state)
 
+    names_help = (
+        "Names are written as in the source: player.position.x, balls[2], *title, "
+        "draw.c:top for one that is static to a file, update::count for one that is static "
+        "to a function."
+    )
+    elf_help = "the build that runs, if this host did not install it"
+    peeking = commands.add_parser(
+        "peek",
+        help="show any variable of the running game",
+        description=(
+            "Reads variables from the game's memory while it runs, whether or not the game "
+            f"watches them. Without names, shows all those of the game. {names_help}"
+        ),
+    )
+    peeking.add_argument("expressions", nargs="*", metavar="VARIABLE")
+    peeking.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    peeking.set_defaults(run=_peek)
+
+    poking = commands.add_parser(
+        "poke",
+        help="set any variable of the running game",
+        description=f"Changes a variable in the game's memory while it runs. {names_help}",
+    )
+    poking.add_argument("expression", metavar="VARIABLE")
+    poking.add_argument("value", metavar="VALUE", help="a number, a text or the name of an enum's")
+    poking.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    poking.set_defaults(run=_poke)
+
     reloading = commands.add_parser(
         "reload",
         help="put a new build into the running game, which keeps its state",
@@ -963,6 +1020,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         pairing.PairingError,
         ImageError,
         RelinkError,
+        DwarfError,
+        VariableError,
         ReloadError,
         OSError,
     ) as error:
