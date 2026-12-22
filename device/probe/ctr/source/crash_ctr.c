@@ -2,6 +2,7 @@
 
 #include "frame_start_ctr.h"
 #include "rc3ds/ctr_memory.h"
+#include "restart_ctr.h"
 
 #include <3ds.h>
 
@@ -37,14 +38,22 @@ __attribute__((noreturn)) static void hold_then_leave(void)
     u64 deadline = osGetTime() + HOLD_MS;
     atomic_store(&resumable, threadGetCurrent() == NULL && ctr_frame_start_known());
     while (leave_now != NULL && !leave_now() && osGetTime() < deadline) {
-        if (atomic_exchange(&resume_wanted, false)) {
+        bool again = atomic_exchange(&resume_wanted, false);
+        if (again || (atomic_load(&resumable) && ctr_restart_wanted())) {
             atomic_store(&resumable, false);
             rc3ds_crash_forget(&crash);
-            ctr_frame_start_again();
+            if (again)
+                ctr_frame_start_again();
+            ctr_restart_from_here();
         }
         svcSleepThread(HOLD_POLL_NS);
     }
     exit(EXIT_FAILURE);
+}
+
+bool ctr_crash_holds_the_game(void)
+{
+    return rc3ds_crash_happened(&crash) && !atomic_load(&resumable);
 }
 
 rc3ds_live_result ctr_crash_resume(void)

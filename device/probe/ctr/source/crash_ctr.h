@@ -14,6 +14,9 @@ const rc3ds_crash *ctr_crash(void);
    the game returns to the agent. */
 void ctr_crash_watch(bool (*leave_now)(void));
 
+/* A crash that no other than the end of the game can leave: on another thread than main. */
+bool ctr_crash_holds_the_game(void);
+
 /* Forgets the crash and sends the main thread back to the start of its frame.
    Called from the probe's thread, which waits until the main thread has left. */
 rc3ds_live_result ctr_crash_resume(void);

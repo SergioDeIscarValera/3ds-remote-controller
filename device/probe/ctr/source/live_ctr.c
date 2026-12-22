@@ -7,6 +7,7 @@
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
+#include "restart_ctr.h"
 
 #include <3ds.h>
 
@@ -108,10 +109,36 @@ static bool copy_range(const rc3ds_memory_copy *copy)
         bool writable = (memory.perm & MEMPERM_WRITE) != 0;
         if (!writable && !protect(to, length, memory.perm | MEMPERM_WRITE))
             return false;
-        memcpy((void *)to, (const void *)(copy->source + done), length);
+        if (copy->source == 0)
+            memset((void *)to, 0, length);
+        else
+            memcpy((void *)to, (const void *)(copy->source + done), length);
         if (!writable && !protect(to, length, memory.perm))
             return false;
         done += length;
+    }
+    return true;
+}
+
+bool ctr_live_apply(rc3ds_span copies)
+{
+    bool applied = true;
+    for (uint32_t index = 0; index < rc3ds_live_copy_count(copies); index++) {
+        rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
+        applied = copy_range(&copy) && applied;
+    }
+    flush_data_cache();
+    invalidate_instruction_cache();
+    return applied;
+}
+
+static bool reaches_all(rc3ds_span copies)
+{
+    for (uint32_t index = 0; index < rc3ds_live_copy_count(copies); index++) {
+        rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
+        if ((copy.source != 0 && !allows(copy.source, copy.size, MEMPERM_READ)) ||
+            !allows(copy.target, copy.size, MEMPERM_READ))
+            return false;
     }
     return true;
 }
@@ -124,24 +151,14 @@ typedef struct {
 static void apply(void *context)
 {
     patch_job *job = context;
-    job->applied = true;
-    for (uint32_t index = 0; index < rc3ds_live_copy_count(job->copies); index++) {
-        rc3ds_memory_copy copy = rc3ds_live_copy_at(job->copies, index);
-        job->applied = copy_range(&copy) && job->applied;
-    }
-    flush_data_cache();
-    invalidate_instruction_cache();
+    job->applied = ctr_live_apply(job->copies);
 }
 
 static rc3ds_live_result patch(void *context, rc3ds_span copies)
 {
     (void)context;
-    for (uint32_t index = 0; index < rc3ds_live_copy_count(copies); index++) {
-        rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
-        if (!allows(copy.source, copy.size, MEMPERM_READ) ||
-            !allows(copy.target, copy.size, MEMPERM_READ))
-            return RC3DS_LIVE_UNREACHABLE;
-    }
+    if (!reaches_all(copies))
+        return RC3DS_LIVE_UNREACHABLE;
     patch_job job = {.copies = copies};
     if (rc3ds_crash_happened(ctr_crash()))
         apply(&job);
@@ -162,6 +179,23 @@ static rc3ds_live_result resume(void *context)
     return ctr_crash_resume();
 }
 
+static rc3ds_live_result restart(void *context, const rc3ds_live_restart *wanted)
+{
+    (void)context;
+    if (!reaches_all(wanted->copies))
+        return RC3DS_LIVE_UNREACHABLE;
+    if (ctr_crash_holds_the_game())
+        return RC3DS_LIVE_CANNOT_RESUME;
+    ctr_restart_ask(wanted);
+    return RC3DS_LIVE_DONE;
+}
+
+static uint32_t starts(void *context)
+{
+    (void)context;
+    return ctr_restart_starts();
+}
+
 rc3ds_live_port ctr_live_port(uint64_t run)
 {
     live.islands_open = protect((u32)islands, sizeof islands, ANYTHING);
@@ -174,5 +208,7 @@ rc3ds_live_port ctr_live_port(uint64_t run)
         .patch = patch,
         .frame = frame,
         .resume = resume,
+        .restart = restart,
+        .starts = starts,
     };
 }

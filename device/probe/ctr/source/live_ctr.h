@@ -7,4 +7,7 @@
    this run of the game from any other. */
 rc3ds_live_port ctr_live_port(uint64_t run);
 
+/* Makes the copies at once, for a main thread that runs none of what they change. */
+bool ctr_live_apply(rc3ds_span copies);
+
 #endif

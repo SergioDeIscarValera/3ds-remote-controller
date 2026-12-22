@@ -5,7 +5,8 @@
                 the game to stop, so the game leaves its loop and runs its own cleanup.
                 frame_start_ctr.c wraps it and calls ctr_main_loop here.
    socInit      the probe and the game share one soc:u session, which libctru cannot
-   socExit      open twice and closes without counting its users.
+   socExit      open twice and closes without counting its users. Its buffer is the
+                probe's, since a game that runs again has freed its own.
    __libctru_exit  a title the system launched ends with its memory still mapped.
                 libctru unmaps the heap first, for a homebrew loader to reuse; a
                 thread still running then writes to a stack that is gone, and the
@@ -15,6 +16,8 @@
    hidScanInput and the hid getters, in input_ctr.c, add the input the host plays
    to the real one. A game that reads the C-stick or HID shared memory directly
    sees only the real input there.
+
+   main and exit, in restart_ctr.c, let the host run the game's main again.
 
    __assert_func and abort, in crash_ctr.c, record the failure for the host before
    the game leaves, as CPU exceptions are.
@@ -43,6 +46,7 @@
 #include "rc3ds/keys.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
+#include "restart_ctr.h"
 #include "screens_ctr.h"
 
 #include <3ds.h>
@@ -173,19 +177,18 @@ static void follow_the_launch(void)
         rc3ds_pacer_pause(&probe.pacer);
 }
 
-static bool start_sockets(void)
+static Result start_sockets(u32 buffer_size)
 {
     if (probe.sockets_up)
-        return true;
-    u32 *buffer = memalign(SOC_BUFFER_ALIGNMENT, SOC_BUFFER_SIZE);
+        return 0;
+    u32 *buffer = memalign(SOC_BUFFER_ALIGNMENT, buffer_size);
     if (buffer == NULL)
-        return false;
-    if (R_FAILED(__real_socInit(buffer, SOC_BUFFER_SIZE))) {
+        return MAKERESULT(RL_PERMANENT, RS_OUTOFRESOURCE, RM_SOC, RD_OUT_OF_MEMORY);
+    Result result = __real_socInit(buffer, buffer_size);
+    probe.sockets_up = R_SUCCEEDED(result);
+    if (!probe.sockets_up)
         free(buffer);
-        return false;
-    }
-    probe.sockets_up = true;
-    return true;
+    return result;
 }
 
 /* Session nonces must not repeat, so the probe serves nothing without the console's
@@ -288,6 +291,17 @@ static bool leave_after_crash(void)
     return !probe.running || rc3ds_probe_stop_requested(&probe.probe);
 }
 
+static void between_runs(const rc3ds_live_restart *restart)
+{
+    ctr_live_apply(restart->copies);
+    rc3ds_state_forget(rc3ds_game_state());
+    rc3ds_input_play(ctr_input(), (rc3ds_span){0});
+    rc3ds_pacer_init(&probe.pacer);
+    if (restart->paused)
+        rc3ds_pacer_pause(&probe.pacer);
+    ctr_metrics_held();
+}
+
 static uint64_t draw_run(void)
 {
     uint64_t run = 0;
@@ -300,6 +314,7 @@ static void start(void)
 {
     probe.started = true;
     ctr_crash_watch(leave_after_crash);
+    ctr_restart_watch(&(ctr_restart_hooks){.between_runs = between_runs, .shut_down = shut_down});
     bool randomness = start_randomness();
     rc3ds_probe_config config = {
         .log = &output.log,
@@ -320,7 +335,7 @@ static void start(void)
     if (!randomness)
         return;
     rc3ds_keys_init(&probe.keys, "sdmc:", random_bytes);
-    if (!start_sockets()) {
+    if (R_FAILED(start_sockets(SOC_BUFFER_SIZE))) {
         stop_randomness();
         return;
     }
@@ -341,9 +356,9 @@ static void start(void)
     atexit(shut_down);
 }
 
-static bool stop_requested(void)
+static bool end_requested(void)
 {
-    return probe.running && rc3ds_probe_stop_requested(&probe.probe);
+    return ctr_restart_wanted() || (probe.running && rc3ds_probe_stop_requested(&probe.probe));
 }
 
 /* Holds the frame that starts until the host lets it run, the game is asked to
@@ -352,7 +367,7 @@ static bool hold(void)
 {
     ctr_metrics_held();
     while (rc3ds_pacer_holding(&probe.pacer)) {
-        if (stop_requested())
+        if (end_requested())
             return true;
         ctr_frame_jobs_between_frames();
         if (!__real_aptMainLoop())
@@ -376,17 +391,13 @@ bool ctr_main_loop(void)
     if (keep_running && probe.running && rc3ds_pacer_frame(&probe.pacer))
         keep_running = hold();
     ctr_metrics_wait_end();
-    return keep_running && !stop_requested();
+    return keep_running && !end_requested();
 }
 
 Result __wrap_socInit(u32 *context_addr, u32 context_size)
 {
-    if (probe.sockets_up)
-        return 0;
-    Result result = __real_socInit(context_addr, context_size);
-    if (R_SUCCEEDED(result))
-        probe.sockets_up = true;
-    return result;
+    (void)context_addr;
+    return start_sockets(context_size);
 }
 
 Result __wrap_socExit(void)

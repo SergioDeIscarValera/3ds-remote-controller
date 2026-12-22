@@ -21,13 +21,14 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \
            -Wl,--wrap=hidSetRepeatParameters,--wrap=__assert_func,--wrap=abort \
            -Wl,--wrap=gspWaitForEvent,--wrap=gspWaitForAnyEvent,--wrap=gxCmdQueueWait \
-           -Wl,--wrap=__libctru_exit
+           -Wl,--wrap=__libctru_exit,--wrap=main,--wrap=exit
 
 ifeq ($(RC3DS_RELOAD),yes)
 RC3DS_RELOAD_FLAGS := -flive-patching=inline-only-static -fno-inline-functions-called-once \
                       -fno-section-anchors -ffunction-sections -fdata-sections
 CFLAGS   += $(RC3DS_RELOAD_FLAGS)
-CXXFLAGS += $(RC3DS_RELOAD_FLAGS)
+# Tells the game's static objects from those of its libraries, which use atexit.
+CXXFLAGS += $(RC3DS_RELOAD_FLAGS) -fuse-cxa-atexit
 LDFLAGS  += -Wl,--defsym=__rc3ds_reload__=1
 endif
 
