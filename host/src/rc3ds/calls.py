@@ -4,6 +4,7 @@ entered and left.
 
 from __future__ import annotations
 
+import itertools
 import struct
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -14,6 +15,8 @@ MAIN_LOOP = 0
 """The function that is left as a frame starts and entered as it ends."""
 WAIT = 0x7FFFFFFF
 """Not a function: the game waits for the GPU, the display or the system."""
+_CHANGE = 0x7FFFFFFE
+"""Not a function: the watched memory changed, and its new content follows."""
 _LEFT = 1 << 31
 _TICK_RANGE = 1 << 32
 _EVENT = struct.Struct("<II")
@@ -48,6 +51,30 @@ class Call:
 
 
 @dataclass(frozen=True, slots=True)
+class Change:
+    """The watched memory was found changed as the game entered or left a function, so the
+    code that ran since it did so before changed it."""
+
+    within: Call
+    """The call that the code is of."""
+    callers: tuple[int, ...]
+    """The functions it was called from, the main loop first."""
+    calls_before: int
+    content: bytes
+
+    @property
+    def after(self) -> int | None:
+        """The function that the call had called last."""
+        return self.within.calls[self.calls_before - 1].function if self.calls_before else None
+
+    @property
+    def before(self) -> int | None:
+        """The function that the call called next."""
+        following = self.within.calls[self.calls_before :]
+        return following[0].function if following else None
+
+
+@dataclass(frozen=True, slots=True)
 class Frame:
     """What the game did from one call of its main loop to the next."""
 
@@ -55,6 +82,8 @@ class Frame:
     whole: Call
     unfinished: tuple[int, ...] = ()
     """The functions the game was in when the trace ended, for the last frame."""
+    changes: tuple[Change, ...] = ()
+    """Of the watched memory, in the order they were made."""
 
     @property
     def total(self) -> int:
@@ -81,13 +110,19 @@ class Times:
     own: int = 0
 
 
-def read(events: bytes, first_frame: int, cost: HookCost) -> list[Frame]:
-    """The frames in a trace, the last also when it did not end."""
+def read(events: bytes, first_frame: int, cost: HookCost, watched: int = 0) -> list[Frame]:
+    """The frames in a trace, the last also when it did not end. watched is the size of the
+    memory that the trace tells the changes of."""
     frames: list[Frame] = []
     open_calls: list[Call] = []
+    changes: list[Change] = []
     spent = now = 0
     before: int | None = None
-    for tick, what in _EVENT.iter_unpack(events):
+    trace = _EVENT.iter_unpack(events)
+    for tick, what in trace:
+        if what == _CHANGE:
+            changes.append(_change(open_calls, _content(trace, watched)))
+            continue
         spent += 0 if before is None else (tick - before) % _TICK_RANGE
         before = tick
         now = max(spent, now)
@@ -97,7 +132,9 @@ def read(events: bytes, first_frame: int, cost: HookCost) -> list[Frame]:
                 open_calls = _go_on(open_calls, now)
             else:
                 _end(open_calls, now)
-                frames.append(Frame(first_frame + len(frames), open_calls[0]))
+                number = first_frame + len(frames)
+                frames.append(Frame(number, open_calls[0], changes=tuple(changes)))
+                changes = []
         elif what & _LEFT:
             if any(call.function == function for call in open_calls[1:]):
                 while _leave(open_calls, now) != function:
@@ -111,8 +148,19 @@ def read(events: bytes, first_frame: int, cost: HookCost) -> list[Frame]:
     if open_calls and open_calls[0].end == 0:
         unfinished = tuple(call.function for call in open_calls[1:])
         _end(open_calls, now)
-        frames.append(Frame(first_frame + len(frames), open_calls[0], unfinished))
+        number = first_frame + len(frames)
+        frames.append(Frame(number, open_calls[0], unfinished, tuple(changes)))
     return frames
+
+
+def _content(trace: Iterator[tuple[int, int]], size: int) -> bytes:
+    events = -(-size // _EVENT.size)
+    return b"".join(_EVENT.pack(*event) for event in itertools.islice(trace, events))[:size]
+
+
+def _change(open_calls: Sequence[Call], content: bytes) -> Change:
+    *callers, within = open_calls
+    return Change(within, tuple(call.function for call in callers), len(within.calls), content)
 
 
 def _go_on(open_calls: Sequence[Call], now: int) -> list[Call]:

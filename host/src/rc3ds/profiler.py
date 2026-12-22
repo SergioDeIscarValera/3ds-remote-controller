@@ -17,7 +17,7 @@ from rc3ds import arm, calls, recording, running_code
 from rc3ds.calls import Frame, HookCost
 from rc3ds.dwarf import Dwarf
 from rc3ds.hooks import MOST_SIZE, Code, Hooks, lay_out
-from rc3ds.image import Image, Item, Kind, Mode
+from rc3ds.image import Image, Item, Key, Kind, Mode
 from rc3ds.probe import FrameStalledError, Probe
 from rc3ds.protocol.messages import RecorderMode
 from rc3ds.relink import ISLAND_SIZE
@@ -28,7 +28,7 @@ DEFAULT_RECORDED_FRAMES = 1
 DEFAULT_ROOM = 1 << 20
 """How much of the game's memory the trace may take: 131,072 events, two for each call."""
 _EVENT_SIZE = 8
-_WRAPPED = "__wrap_"
+WRAPPED = "__wrap_"
 _NOT_HOOKED = {"aptMainLoop", "setjmp", "longjmp"}
 """The main loop is known without a hook, and the others keep the return address that they
 are given, which a hook changes."""
@@ -54,6 +54,10 @@ class Profile:
     frames: tuple[Frame, ...]
     names: tuple[Name, ...]
     """By the numbers that the calls have; the first is the main loop."""
+    keys: tuple[Key, ...]
+    """Of the functions that have the numbers from 1 on."""
+    build: Image
+    """The build that the game runs."""
     left_out: tuple[str, ...]
     """The functions that could not be hooked."""
     lost: int
@@ -74,22 +78,27 @@ async def profile(
     at: int | None = None,
     known: Path | None = None,
     room: int = DEFAULT_ROOM,
+    watch: tuple[int, int] = (0, 0),
 ) -> Profile:
     """Profiles the next frames of the game, or those from a recorded one on. The game then
-    goes on from where it was, and runs if it ran."""
+    goes on from where it was, and runs if it ran. The frames tell the changes of the memory
+    whose address and size watch gives."""
     if frames is None:
         frames = DEFAULT_FRAMES if at is None else DEFAULT_RECORDED_FRAMES
     reloader = await Reloader.attach(probe, title_id, known=known)
     async with _held(probe, at) as (first, came_from):
         functions = await _code(probe, reloader)
-        trace = await probe.start_profile(room)
+        trace = await probe.start_profile(room, watch)
         hooks = await _put_beside(probe, reloader, functions, trace.enter)
         crashed = await _run_hooked(probe, hooks, frames)
         taken = await probe.stop_profile()
         events = await probe.read_memory(trace.events, taken.count * _EVENT_SIZE)
+    cost = HookCost(trace.hook_inside, trace.hook_outside)
     return Profile(
-        frames=tuple(calls.read(events, first, HookCost(trace.hook_inside, trace.hook_outside))),
+        frames=tuple(calls.read(events, first, cost, watch[1])),
         names=(Name("main loop"), *await _names(probe, title_id, hooks.hooked)),
+        keys=tuple(code.key for code in hooks.hooked),
+        build=reloader.loaded,
         left_out=tuple(str(key) for key in hooks.left_out),
         lost=taken.lost,
         crashed=crashed,
@@ -112,20 +121,15 @@ async def slowest_frame(probe: Probe) -> int:
 async def _held(probe: Probe, at: int | None) -> AsyncIterator[tuple[int, int | None]]:
     """Holds the game at the frame it is in or at a recorded one, and gives that frame with
     the one it came from. Then takes it back there, and lets it run if it did."""
-    crashed = await probe.crash_report() is not None
-    if at is None:
-        if crashed:
-            raise ProfileError("the game has crashed; profile a recorded frame, or start it over")
-        free = await probe.runs_freely()
-        yield (await probe.pause()).frame, None
-    else:
+    if at is not None:
         await _check_recorded(probe, at)
-        free = not crashed and await probe.runs_freely()
-        held = await recording.rewind(probe, to=at)
-        try:
-            yield held.frame, held.came_from
-        finally:
-            await recording.rewind(probe, to=held.came_from)
+        async with recording.excursion(probe) as now:
+            yield (await recording.rewind(probe, to=at)).frame, now
+        return
+    if await probe.crash_report() is not None:
+        raise ProfileError("the game has crashed; profile a recorded frame, or start it over")
+    free = await probe.runs_freely()
+    yield (await probe.pause()).frame, None
     if free and await probe.crash_report() is None:
         await probe.resume()
 
@@ -178,23 +182,25 @@ def _called(image: Image, own: Sequence[Item]) -> list[Item]:
     by_name = {item.key.name: item for item in image.items if item.kind is Kind.FUNCTION}
     found = {}
     for item in own:
-        for target in _branches(image, item):
+        for _, target in branches(image, item):
             function = image.item_at(target)
             if function is None or function.address != target:
                 continue
-            function = by_name.get(function.key.name.removeprefix(_WRAPPED), function)
+            function = by_name.get(function.key.name.removeprefix(WRAPPED), function)
             if _may_be_hooked(function.key.name):
                 found[function.address] = function
     return [found[address] for address in sorted(found)]
 
 
-def _branches(image: Image, item: Item) -> Iterator[int]:
+def branches(image: Image, item: Item) -> Iterator[tuple[int, int]]:
+    """Where a function goes to code outside it, and the address it goes to."""
     code = image.read_bytes(item.address, item.size & -arm.WORD_SIZE)
     for index, (word,) in enumerate(struct.iter_unpack("<I", code)):
         if arm.is_a_branch(word):
-            target = arm.branch_target(item.address + index * arm.WORD_SIZE, word)
+            place = item.address + index * arm.WORD_SIZE
+            target = arm.branch_target(place, word)
             if not item.address <= target < item.end:
-                yield target
+                yield place, target
 
 
 def _may_be_hooked(name: str) -> bool:

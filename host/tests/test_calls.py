@@ -2,12 +2,23 @@ import json
 import struct
 from pathlib import Path
 
-from rc3ds.calls import TICKS_PER_SECOND, WAIT, Call, Frame, HookCost, Times, by_function, read
+from rc3ds.calls import (
+    MAIN_LOOP,
+    TICKS_PER_SECOND,
+    WAIT,
+    Call,
+    Frame,
+    HookCost,
+    Times,
+    by_function,
+    read,
+)
 from rc3ds.profile_report import describe, save_trace
 from rc3ds.profiler import Name, Profile
 
 UPDATE, DRAW, FREE = 1, 2, 3
 LEFT = 1 << 31
+CHANGE = 0x7FFFFFFE
 FRAME_STARTS, FRAME_ENDS = LEFT, 0
 NO_COST = HookCost(0, 0)
 MS = TICKS_PER_SECOND // 1000
@@ -45,6 +56,31 @@ def test_the_clock_may_wrap_around() -> None:
     events = trace((0xFFFFFFF0, FRAME_STARTS), (0x1_0000_0010, FRAME_ENDS))
 
     assert read(events, 0, NO_COST)[0].total == 0x20
+
+
+def test_a_change_is_told_by_the_calls_around_it() -> None:
+    events = trace(
+        (100, FRAME_STARTS),
+        (110, UPDATE),
+        (120, DRAW),
+        (130, DRAW | LEFT),
+        (140, CHANGE),
+        (0x04030201, 0x00000005),
+        (140, FREE),
+        (150, FREE | LEFT),
+        (160, CHANGE),
+        (0x0A090807, 0x0000000B),
+        (160, UPDATE | LEFT),
+        (170, FRAME_ENDS),
+    )
+
+    (frame,) = read(events, 0, NO_COST, watched=5)
+
+    first, last = frame.changes
+    assert (first.within.function, first.callers) == (UPDATE, (MAIN_LOOP,))
+    assert (first.after, first.before, first.content) == (DRAW, FREE, bytes((1, 2, 3, 4, 5)))
+    assert (last.after, last.before, last.content) == (FREE, None, bytes((7, 8, 9, 10, 11)))
+    assert frame.total == 70
 
 
 def test_what_the_hooks_took_is_left_out() -> None:
@@ -142,7 +178,14 @@ def test_a_function_that_calls_itself_counts_its_time_once() -> None:
 
 
 def profile(*frames: Frame, **others: object) -> Profile:
-    known: dict[str, object] = {"left_out": (), "lost": 0, "crashed": False, "came_from": None}
+    known: dict[str, object] = {
+        "keys": (),
+        "build": None,
+        "left_out": (),
+        "lost": 0,
+        "crashed": False,
+        "came_from": None,
+    }
     names = (
         Name("main loop"),
         Name("update", "game.c:12"),

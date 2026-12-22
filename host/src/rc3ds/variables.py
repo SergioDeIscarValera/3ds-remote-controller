@@ -123,20 +123,23 @@ class Variables:
     async def show(self, expression: str) -> str:
         """The value as C would write it."""
         place = await self.find(expression)
-        size = self._size_of(place)
+        size = self.size_of(place)
         if size == 0 or size > MOST_BYTES_A_READ:
             raise VariableError(f"{expression} takes {size} bytes, which cannot be shown at once")
-        data = await self._read(place.address, size)
-        return await self._text(place, data, 0)
+        return await self.text_of(place, await self._read(place.address, size))
+
+    async def text_of(self, place: Place, content: bytes) -> str:
+        """What show would tell if the game had this content there."""
+        return await self._text(place, content, 0)
 
     async def whereabouts(self, expression: str) -> tuple[int, int]:
         """The address and the size of what holds the value."""
         place = await self.find(expression)
-        return place.address, self._size_of(place)
+        return place.address, self.size_of(place)
 
     async def set(self, expression: str, value: str) -> None:
         place = await self.find(expression)
-        size = self._size_of(place)
+        size = self.size_of(place)
         bits = self._bits(place, value, size, expression)
         if place.bit_size is not None:
             whole = int.from_bytes(await self._read(place.address, 4), "little")
@@ -236,7 +239,7 @@ class Variables:
             return Array(kind.element, kind.counts[place.indexed :])
         return kind
 
-    def _size_of(self, place: Place) -> int:
+    def size_of(self, place: Place) -> int:
         kind = self._type_of(place)
         if isinstance(kind, Array):
             return self._dwarf.size_of(kind.element) * math.prod(kind.counts)

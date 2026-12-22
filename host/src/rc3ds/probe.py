@@ -326,9 +326,14 @@ class Probe:
             SlowestFrameRequest(first, last), SlowestFrameResponse
         )
 
-    async def start_profile(self, room: int) -> ProfileStartResponse:
-        """Has the probe note what the hooks tell it, from the next frame on."""
-        return await self._connection.request(ProfileStartRequest(room), ProfileStartResponse)
+    async def start_profile(
+        self, room: int, watch: tuple[int, int] = (0, 0)
+    ) -> ProfileStartResponse:
+        """Has the probe note what the hooks tell it, from the next frame on, and the changes
+        of the memory whose address and size watch gives."""
+        return await self._connection.request(
+            ProfileStartRequest(room, *watch), ProfileStartResponse
+        )
 
     async def stop_profile(self) -> ProfileStopResponse:
         return await self._connection.request(ProfileStopRequest(), ProfileStopResponse)

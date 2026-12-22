@@ -5,8 +5,10 @@ again from there with the time and the input it had.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import struct
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -108,6 +110,22 @@ async def rewind(probe: Probe, *, frames: int = 0, to: int | None = None) -> Hel
     now = (await probe.frame_control()).frame
     wanted = now - frames if to is None else to
     return await _go(probe, min(max(wanted, status.first), status.last), now, began)
+
+
+@contextlib.asynccontextmanager
+async def excursion(probe: Probe) -> AsyncIterator[int]:
+    """Holds the game, which may then go anywhere in its recording. Afterwards takes it back
+    to the frame it was in, which this gives, and lets it run if it did."""
+    await _recorded(probe)
+    crashed = await probe.crash_report() is not None
+    free = not crashed and await probe.runs_freely()
+    now = (await (probe.frame_control() if crashed else probe.pause())).frame
+    try:
+        yield now
+    finally:
+        await rewind(probe, to=now)
+    if free:
+        await probe.resume()
 
 
 async def find_change(probe: Probe, variables: Watched, expression: str) -> Change:
