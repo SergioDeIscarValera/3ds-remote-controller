@@ -52,11 +52,20 @@ static uint8_t *area(uint8_t *bytes, uint32_t start, uint32_t address, uint32_t 
     return inside ? bytes + (address - start) : NULL;
 }
 
-static void *reach(void *context, uint32_t address, uint32_t size, bool write)
+static const void *reach(void *context, uint32_t address, uint32_t size)
 {
     fake_game *game = context;
     uint8_t *found = area(game->heap, HEAP, address, size);
-    return found != NULL || write ? found : area(game->code, CODE, address, size);
+    return found != NULL ? found : area(game->code, CODE, address, size);
+}
+
+static bool write_heap(void *context, uint32_t address, rc3ds_span data)
+{
+    fake_game *game = context;
+    uint8_t *target = area(game->heap, HEAP, address, data.length);
+    if (target != NULL)
+        memcpy(target, data.data, data.length);
+    return target != NULL;
 }
 
 static uint32_t reserve(void *context, uint32_t size)
@@ -74,7 +83,7 @@ static rc3ds_live_result patch(void *context, rc3ds_span copies)
     for (uint32_t index = 0; index < rc3ds_live_copy_count(copies); index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
         uint8_t *target = area(game->code, CODE, copy.target, copy.size);
-        const void *source = reach(game, copy.source, copy.size, false);
+        const void *source = reach(game, copy.source, copy.size);
         if (target == NULL || source == NULL)
             return RC3DS_LIVE_UNREACHABLE;
         memcpy(target, source, copy.size);
@@ -122,6 +131,7 @@ static void start(fixture *test)
         .islands = CODE + 0x1000,
         .islands_size = 0x1000,
         .reach = reach,
+        .write = write_heap,
         .reserve = reserve,
         .patch = patch,
         .frame = frame,

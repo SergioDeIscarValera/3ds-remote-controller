@@ -69,12 +69,28 @@ static bool allows(u32 address, u32 size, u32 permission)
     return true;
 }
 
-static void *reach(void *context, uint32_t address, uint32_t size, bool write)
+static const void *reach(void *context, uint32_t address, uint32_t size)
 {
     (void)context;
-    return allows(address, size, write ? MEMPERM_READ | MEMPERM_WRITE : MEMPERM_READ)
-               ? (void *)address
-               : NULL;
+    return allows(address, size, MEMPERM_READ) ? (const void *)address : NULL;
+}
+
+/* Zeros when source is NULL. */
+static void write_bytes(u32 address, const void *source, u32 size)
+{
+    if (source == NULL)
+        memset((void *)address, 0, size);
+    else
+        memcpy((void *)address, source, size);
+}
+
+static bool write_memory(void *context, uint32_t address, rc3ds_span data)
+{
+    (void)context;
+    if (!allows(address, data.length, MEMPERM_READ | MEMPERM_WRITE))
+        return false;
+    write_bytes(address, data.data, data.length);
+    return true;
 }
 
 static uint32_t reserve(void *context, uint32_t size)
@@ -109,10 +125,8 @@ static bool copy_range(const rc3ds_memory_copy *copy)
         bool writable = (memory.perm & MEMPERM_WRITE) != 0;
         if (!writable && !protect(to, length, memory.perm | MEMPERM_WRITE))
             return false;
-        if (copy->source == 0)
-            memset((void *)to, 0, length);
-        else
-            memcpy((void *)to, (const void *)(copy->source + done), length);
+        write_bytes(to, copy->source == 0 ? NULL : (const void *)(copy->source + done),
+                            length);
         if (!writable && !protect(to, length, memory.perm))
             return false;
         done += length;
@@ -204,6 +218,7 @@ rc3ds_live_port ctr_live_port(uint64_t run)
         .islands = (uint32_t)islands,
         .islands_size = live.islands_open ? sizeof islands : 0,
         .reach = reach,
+        .write = write_memory,
         .reserve = reserve,
         .patch = patch,
         .frame = frame,

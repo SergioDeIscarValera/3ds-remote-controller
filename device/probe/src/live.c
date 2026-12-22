@@ -3,8 +3,6 @@
 #include "rc3ds/crc32.h"
 #include "rc3ds/frame.h"
 
-#include <string.h>
-
 void rc3ds_live_init(rc3ds_live *live, const rc3ds_live_port *port)
 {
     live->port = *port;
@@ -78,7 +76,7 @@ static void handle_read(void *context, const rc3ds_request *request)
                            "a read gives at most 65536 bytes");
         return;
     }
-    const void *bytes = live->port.reach(live->port.context, read.address, read.length, false);
+    const void *bytes = live->port.reach(live->port.context, read.address, read.length);
     if (bytes == NULL) {
         refuse(request, RC3DS_LIVE_UNREACHABLE);
         return;
@@ -93,12 +91,10 @@ static void handle_write(void *context, const rc3ds_request *request)
     rc3ds_memory_write_request write;
     if (!rc3ds_request_decode(request, &RC3DS_MEMORY_WRITE_REQUEST_LAYOUT, &write))
         return;
-    void *target = live->port.reach(live->port.context, write.address, write.data.length, true);
-    if (target == NULL) {
+    if (!live->port.write(live->port.context, write.address, write.data)) {
         refuse(request, RC3DS_LIVE_UNREACHABLE);
         return;
     }
-    memcpy(target, write.data.data, write.data.length);
     rc3ds_request_reply(request, &RC3DS_MEMORY_WRITE_RESPONSE_LAYOUT, NULL);
 }
 
@@ -108,7 +104,7 @@ static void handle_digest(void *context, const rc3ds_request *request)
     rc3ds_memory_digest_request range;
     if (!rc3ds_request_decode(request, &RC3DS_MEMORY_DIGEST_REQUEST_LAYOUT, &range))
         return;
-    const void *bytes = live->port.reach(live->port.context, range.address, range.length, false);
+    const void *bytes = live->port.reach(live->port.context, range.address, range.length);
     if (bytes == NULL) {
         refuse(request, RC3DS_LIVE_UNREACHABLE);
         return;
@@ -163,15 +159,14 @@ static void handle_resume(void *context, const rc3ds_request *request)
         rc3ds_request_reply(request, &RC3DS_CRASH_RESUME_RESPONSE_LAYOUT, NULL);
 }
 
-/* Finds a list that the host left in the game's memory. An empty one may be anywhere. */
-static bool find_list(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size,
-                      const void **list)
+bool rc3ds_live_find_list(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size,
+                          const void **list)
 {
     *list = NULL;
     if (count == 0)
         return true;
     if (count <= UINT32_MAX / size)
-        *list = live->port.reach(live->port.context, address, count * size, false);
+        *list = live->port.reach(live->port.context, address, count * size);
     return *list != NULL;
 }
 
@@ -183,10 +178,10 @@ static void handle_restart(void *context, const rc3ds_request *request)
         return;
     const void *copies;
     const void *constructors;
-    bool found =
-        find_list(live, wanted.copies, wanted.copy_count, RC3DS_MEMORY_COPY_SIZE, &copies) &&
-        find_list(live, wanted.constructors, wanted.constructor_count, sizeof(uint32_t),
-                  &constructors);
+    bool found = rc3ds_live_find_list(live, wanted.copies, wanted.copy_count,
+                                      RC3DS_MEMORY_COPY_SIZE, &copies) &&
+                 rc3ds_live_find_list(live, wanted.constructors, wanted.constructor_count,
+                                      sizeof(uint32_t), &constructors);
     if (!found) {
         refuse(request, RC3DS_LIVE_UNREACHABLE);
         return;

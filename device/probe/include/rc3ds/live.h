@@ -41,8 +41,10 @@ typedef struct {
     uint64_t run;
     uint32_t islands;
     uint32_t islands_size;
-    /* The memory behind a range the game can read, and write when asked; NULL otherwise. */
-    void *(*reach)(void *context, uint32_t address, uint32_t size, bool write);
+    /* The memory behind a range the game can read, or NULL. */
+    const void *(*reach)(void *context, uint32_t address, uint32_t size);
+    /* Writes what the game may write itself; false when it may not. */
+    bool (*write)(void *context, uint32_t address, rc3ds_span data);
     /* Memory that code may run from, or 0. */
     uint32_t (*reserve)(void *context, uint32_t size);
     /* Applies the copies between two frames, through rc3ds_live_copy. */
@@ -64,6 +66,10 @@ void rc3ds_live_init(rc3ds_live *live, const rc3ds_live_port *port);
 
 /* Fills RC3DS_LIVE_ROUTE_COUNT routes. */
 void rc3ds_live_routes(rc3ds_live *live, rc3ds_route *routes);
+
+/* Finds a list that the host left in the game's memory. An empty one may be anywhere. */
+bool rc3ds_live_find_list(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size,
+                          const void **list);
 
 /* One copy of a patch or restart; index counts from 0 to rc3ds_live_copy_count. */
 uint32_t rc3ds_live_copy_count(rc3ds_span copies);

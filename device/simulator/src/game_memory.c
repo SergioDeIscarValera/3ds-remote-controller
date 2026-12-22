@@ -93,16 +93,39 @@ static void load_game(const char *directory)
     }
 }
 
-static void *reach(void *context, uint32_t address, uint32_t size, bool write)
+static uint8_t *find(uint32_t address, uint32_t size, bool to_write)
 {
-    (void)context;
     for (size_t index = 0; index < memory.region_count; index++) {
         const region *each = &memory.regions[index];
         if (address >= each->start && address - each->start <= each->size &&
-            size <= each->size - (address - each->start) && (each->writable || !write))
+            size <= each->size - (address - each->start) && (each->writable || !to_write))
             return each->bytes + (address - each->start);
     }
     return NULL;
+}
+
+static const void *reach(void *context, uint32_t address, uint32_t size)
+{
+    (void)context;
+    return find(address, size, false);
+}
+
+/* Zeros when source is NULL. */
+static void write_bytes(uint8_t *target, const uint8_t *source, uint32_t size)
+{
+    if (source == NULL)
+        memset(target, 0, size);
+    else
+        memmove(target, source, size);
+}
+
+static bool write_memory(void *context, uint32_t address, rc3ds_span data)
+{
+    (void)context;
+    uint8_t *target = find(address, data.length, true);
+    if (target != NULL)
+        write_bytes(target, data.data, data.length);
+    return target != NULL;
 }
 
 static uint32_t reserve(void *context, uint32_t size)
@@ -121,17 +144,14 @@ static rc3ds_live_result patch(void *context, rc3ds_span copies)
     uint32_t count = rc3ds_live_copy_count(copies);
     for (uint32_t index = 0; index < count; index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
-        if (reach(context, copy.target, copy.size, false) == NULL ||
-            (copy.source != 0 && reach(context, copy.source, copy.size, false) == NULL))
+        if (reach(context, copy.target, copy.size) == NULL ||
+            (copy.source != 0 && reach(context, copy.source, copy.size) == NULL))
             return RC3DS_LIVE_UNREACHABLE;
     }
     for (uint32_t index = 0; index < count; index++) {
         rc3ds_memory_copy copy = rc3ds_live_copy_at(copies, index);
-        void *target = reach(context, copy.target, copy.size, false);
-        if (copy.source == 0)
-            memset(target, 0, copy.size);
-        else
-            memcpy(target, reach(context, copy.source, copy.size, false), copy.size);
+        const void *source = copy.source == 0 ? NULL : reach(context, copy.source, copy.size);
+        write_bytes(find(copy.target, copy.size, false), source, copy.size);
     }
     return RC3DS_LIVE_DONE;
 }
@@ -192,6 +212,7 @@ rc3ds_live_port game_memory_open(const char *directory, rc3ds_crash *crash)
         .islands = ISLANDS,
         .islands_size = sizeof memory.islands,
         .reach = reach,
+        .write = write_memory,
         .reserve = reserve,
         .patch = patch,
         .frame = frame,
