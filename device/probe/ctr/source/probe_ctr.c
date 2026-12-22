@@ -25,10 +25,13 @@
    gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
    the main thread's waits, so each frame's CPU time leaves them out.
 
-   svcGetSystemTick, in clock_ctr.c, threadCreate, in threads_ctr.c, and linearAlloc,
-   linearMemAlign, C3D_Init and aptHook, in recording_ctr.c, tell the recorder what it
-   needs to take the game back in time. The calls that give out file descriptors, and
-   poll, in sockets_ctr.c, keep the probe's sockets out of the game's memory for it.
+   svcGetSystemTick, in clock_ctr.c, threadCreate, in threads_ctr.c, linearAlloc,
+   linearMemAlign, C3D_Init and aptHook, in recording_ctr.c, and ndspInit and the calls
+   that queue its buffers, in sound_ctr.c, tell the recorder what it needs to take the
+   game back in time. The calls that give out file descriptors, poll and _close_r, in
+   sockets_ctr.c, keep the probe's sockets out of the game's memory for it.
+   C3D_FrameBegin and C3D_FrameSync wait for the display, but in the frames that a
+   replay hurries through.
 
    Each call to aptMainLoop also copies the values the game watches through
    rc3ds_game.h, and runs what waits for a moment when no frame is being drawn:
