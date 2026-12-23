@@ -41,6 +41,7 @@ from rc3ds import (
     state,
     symbols,
     target,
+    usage,
 )
 from rc3ds.agent import Agent
 from rc3ds.blame import BlameError
@@ -87,6 +88,8 @@ Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
 Consoles are found automatically; pass host only to choose among several.
 Build a .cia on this machine, then install_title with launch=true to run it.
 Files live on the SD card under absolute paths such as /3ds/game/log.txt.
+Other projects may use the same console: others, in discover_consoles, tells who does.
+reserve_console before a long test keeps them from changing what it runs.
 A console that cannot be found usually has the agent app closed or is asleep.
 take_screenshot shows the agent's screens when no game runs.
 
@@ -183,6 +186,11 @@ NewBuild = Annotated[
 ]
 
 
+Others = Annotated[
+    list[str], Field(description="who has reserved the console, and which projects used it lately")
+]
+
+
 class ConsoleCard(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -192,6 +200,7 @@ class ConsoleCard(BaseModel):
     role: str
     build: int
     title_id: str
+    others: Others
 
 
 class ConsoleInfo(BaseModel):
@@ -208,6 +217,7 @@ class ConsoleInfo(BaseModel):
     wifi_strength: int
     sd_free_bytes: int
     sd_total_bytes: int
+    others: Others
 
 
 class InstallResult(BaseModel):
@@ -460,6 +470,7 @@ async def discover_consoles(
             role=console.role.name.lower(),
             build=console.build,
             title_id=_hex(console.title_id),
+            others=usage.known(console.address, console.port),
         )
         for console in await discovery.discover(timeout)
     ]
@@ -471,6 +482,7 @@ async def console_info(host: Host = None) -> ConsoleInfo:
     async with _agent(host) as (address, agent):
         hello = await agent.hello()
         info = await agent.device_info()
+        others = usage.Ledger(hello.console_id.hex()).lines(usage.whoami())
     return ConsoleInfo(
         address=address,
         agent_build=hello.build,
@@ -483,7 +495,35 @@ async def console_info(host: Host = None) -> ConsoleInfo:
         wifi_strength=info.wifi_strength,
         sd_free_bytes=info.sd_free_bytes,
         sd_total_bytes=info.sd_total_bytes,
+        others=others,
     )
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def reserve_console(
+    minutes: Annotated[
+        float, Field(gt=0, le=usage.MOST_MINUTES, description="for how long")
+    ] = usage.DEFAULT_MINUTES,
+    purpose: Annotated[str, Field(description="what for, told to the others")] = "",
+    host: Host = None,
+) -> str:
+    """Keep the console for this project: others can look at it, but not change what it runs.
+    Again, it starts the time anew."""
+    async with _connection(host) as (_, connection):
+        hello = connection.greeting or await connection.hello(CLIENT_NAME)
+        ledger = usage.Ledger(hello.console_id.hex())
+        me = usage.whoami()
+        made = ledger.reserve(me, minutes, purpose)
+        return ". ".join([f"The console is {made}", *(str(use) for use in ledger.uses(but=me))])
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def release_console(host: Host = None) -> str:
+    """Give back the console that reserve_console kept, once the work on it is done."""
+    async with _connection(host) as (_, connection):
+        hello = connection.greeting or await connection.hello(CLIENT_NAME)
+        ended = usage.Ledger(hello.console_id.hex()).release(usage.whoami())
+    return "nothing was reserved" if ended is None else f"released: it was {ended}"
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True))

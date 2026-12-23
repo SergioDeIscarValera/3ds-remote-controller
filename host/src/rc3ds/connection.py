@@ -56,6 +56,14 @@ class FrameSealer(Protocol):
     def open(self, header: bytes, sealed: bytes) -> bytes: ...
 
 
+class Doorkeeper(Protocol):
+    """Sees what a connection is about to ask of the device, and when it ends."""
+
+    def pass_through(self, message: Message) -> None: ...
+
+    def leave(self) -> None: ...
+
+
 class Connection:
     def __init__(
         self,
@@ -74,6 +82,7 @@ class Connection:
         """How many requests of other programs wait for their reply."""
         self._end_reason: Exception = ConnectionLostError("connection closed")
         self._sealer: FrameSealer | None = None
+        self._doorkeeper: Doorkeeper | None = None
         self.greeting: HelloResponse | None = None
         """The reply to the last hello, which says whether the agent or a game's probe serves."""
         self.picture = asyncio.Lock()
@@ -125,6 +134,10 @@ class Connection:
         """Seals every frame from now on; call it once the session's last plain reply came."""
         self._sealer = sealer
 
+    def mind(self, doorkeeper: Doorkeeper) -> None:
+        """Asks it before every request from now on."""
+        self._doorkeeper = doorkeeper
+
     async def hello(self, client: str) -> HelloResponse:
         """Says who is calling and learns whether the agent or a game's probe answers."""
         self.greeting = await self.request(HelloRequest(client), HelloResponse)
@@ -142,6 +155,9 @@ class Connection:
         await self.close()
 
     async def close(self) -> None:
+        if self._doorkeeper is not None:
+            self._doorkeeper.leave()
+            self._doorkeeper = None
         self._receiving.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._receiving
@@ -157,6 +173,8 @@ class Connection:
         Requests posted one after another reach the device in that order, so several
         can be in flight at once.
         """
+        if self._doorkeeper is not None:
+            self._doorkeeper.pass_through(message)
         reply = self._send(message.TYPE, message.encode())
         waiting = asyncio.create_task(
             self._await_reply(

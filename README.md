@@ -91,6 +91,8 @@ uv run rc3ds ls /3ds/game
 uv run rc3ds pull /3ds/game/log.txt
 ```
 
+When several projects, or several agents, work with one console, `rc3ds reserve 30 --for "measuring frames"` keeps it for the project of the current directory: for 30 minutes, or until `rc3ds release`, the others can look at the console but not change what it runs. `rc3ds discover` tells who uses it.
+
 The agent's top screen shows what it is doing: waiting for a host, connected, a pairing code, an install with its progress, a launch, or an update of itself. Its bottom screen shows the keys it answers to, then its last lines with the time of day: gold for what went well, red for what failed. With no game running, `rc3ds screenshot` shows these two screens.
 
 <div align="center">

@@ -13,6 +13,12 @@
 
 - `rc3ds metrics`, `game_metrics` and the studio tell the frames per second beside the late frames, and the studio's chart draws the time that a frame has at the game's own pace.
 - Tells what an error of the SD card means beside its number: nothing with that name, something there already, a directory, a path too long, a full card.
+- `rc3ds reserve MINUTES --for PURPOSE` keeps the console for the project of the directory it runs in. The other projects of the same user on the same host can go on looking at it, but not change what it runs, until `rc3ds release` or the end of the time.
+- `rc3ds discover`, `rc3ds info` and the error of a console that is busy tell which projects use it, since when and with what.
+
+### Plugin
+
+- New tools: `reserve_console` and `release_console`. `discover_consoles` tells who else uses each console.
 
 ### Console agent
 

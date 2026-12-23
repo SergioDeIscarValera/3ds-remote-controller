@@ -16,6 +16,10 @@ These steps need a person, so hand them over rather than running them:
 
 Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.4.0#subdirectory=host" rc3ds pair`.
 
+## When other projects use the console
+
+`discover_consoles()` tells in `others` who has reserved the console and which projects used it in the last minutes. If one did, ask the person before installing or launching over it. `reserve_console(minutes=20, purpose="measuring frames")` keeps it for this project during a long test, and `release_console()` gives it back: do so as soon as the work is done.
+
 ## Build
 
 A devkitPro project builds its CIA with its own Makefile, usually `make cia`; check the Makefile for the target and the output path. To observe and drive the game, add the probe at the end of the Makefile, from a checkout of 3ds-remote-controller:
@@ -54,6 +58,7 @@ On an Old 3DS an install of about 250 KB takes 5 to 8 s, most of it in the conso
 |---|---|
 | no console answered | The agent app is closed or the console is asleep; ask the person to open it |
 | runs the game …, not the agent | A game is running: `stop_game()`, then retry |
+| the console is reserved by … | Another project works with it: wait, or ask the person. Reading, screenshots and metrics still work |
 | not paired, or no longer knows this host | Run `rc3ds pair` with the person at the console |
 | none of the builds this host knows | Another machine installed the running build: `run_game(elf=...)` installs this one |
 | runs the agent, not a game built with the probe | The game is not running, or was built without `probe.mk` |
