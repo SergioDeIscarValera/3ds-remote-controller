@@ -5,9 +5,9 @@
 ### Probe
 
 - Tells which frames were late by the refreshes of the screen that the game waited for and those that went by. A frame used to be late when it took over 17.55 ms, so every frame of a game at 30 fps was, and so were some of a game at 60 whose work varies.
-- Takes 15 KB less of the game's memory.
-- Holds up no frame while it answers. What a large reply takes to encrypt is done in the time that the game leaves over: reading the frame times or 64 KB of memory from a game that works for 12 of its 16.7 ms made one frame late each time.
+- Holds up no frame of a game that works for 14 of its 16.7 ms while it answers. What a large reply takes to encrypt is done in the time that the game leaves over: reading the frame times or 64 KB of memory from a game that works for 12 of its 16.7 ms made one frame late each time.
 - Serves the SD card while the game runs: `push`, `pull`, `ls`, `rm` and `mkdir`, and their tools, no longer need the agent. They take no memory from the game's heap and make no frame late in one that works for 14 of its 16.7 ms.
+- Takes 5 KB less of the game's memory, with all of this in it.
 
 ### Host
 
