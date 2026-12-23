@@ -551,6 +551,8 @@ typedef struct {
     uint32_t path;
     uint32_t legs;
     uint32_t wanted;
+    uint32_t watched;
+    uint32_t watched_count;
     uint8_t stops_at_wanted;
 } rc3ds_stops_set_request;
 
@@ -571,6 +573,7 @@ typedef struct {
     uint32_t before_place;
     uint32_t before_frame;
     uint32_t before_passes;
+    uint32_t changed;
 } rc3ds_stops_status_response;
 
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;

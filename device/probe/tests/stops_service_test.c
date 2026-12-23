@@ -5,7 +5,7 @@
 
 enum { SINK_CAPACITY = 256, REQUEST_CAPACITY = 32, MEMORY = 0x1000, WAIT = 30 };
 
-static const uint8_t memory[64];
+static uint8_t memory[1024];
 
 static struct {
     rc3ds_stops_result outcome;
@@ -146,11 +146,35 @@ static void refuses_a_path_outside_the_games_memory_and_too_many_places(void)
     rc3ds_stops_set_response response = {0};
     start(RC3DS_STOPS_DONE);
 
-    CHECK(ask_to_set(&(rc3ds_stops_set_request){.path = MEMORY + 60, .legs = 2}, &response) ==
+    CHECK(ask_to_set(&(rc3ds_stops_set_request){.path = MEMORY + 1020, .legs = 2}, &response) ==
           RC3DS_ERROR_CODE_INVALID_ARGUMENT);
     CHECK(ask_to_set(&(rc3ds_stops_set_request){.wanted = RC3DS_STOPS_MOST + 1}, &response) ==
           RC3DS_ERROR_CODE_INVALID_ARGUMENT);
     CHECK(ask_to_set(&(rc3ds_stops_set_request){.wanted = RC3DS_STOPS_MOST}, &response) == 0);
+}
+
+static uint16_t ask_to_watch(uint32_t address, uint32_t size, uint32_t count)
+{
+    rc3ds_stops_set_response response = {0};
+    size_t written;
+    for (uint32_t index = 0; index < RC3DS_STOPS_MOST_RANGES; index++)
+        rc3ds_message_encode(&RC3DS_ADDRESS_RANGE_LAYOUT, &(rc3ds_address_range){address, size},
+                             memory + index * RC3DS_ADDRESS_RANGE_SIZE, RC3DS_ADDRESS_RANGE_SIZE,
+                             &written);
+    return ask_to_set(&(rc3ds_stops_set_request){.watched = MEMORY, .watched_count = count},
+                      &response);
+}
+
+static void watches_ranges_that_lie_in_the_games_memory(void)
+{
+    start(RC3DS_STOPS_DONE);
+
+    CHECK(ask_to_watch(MEMORY + 256, 32, RC3DS_STOPS_MOST_RANGES) == 0);
+    CHECK(test.order.range_count == RC3DS_STOPS_MOST_RANGES);
+    CHECK(test.order.ranges[7].start == memory + 256 && test.order.ranges[7].size == 32);
+    CHECK(ask_to_watch(MEMORY + 256, 33, 8) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    CHECK(ask_to_watch(MEMORY + 256, 4, 9) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    CHECK(ask_to_watch(MEMORY + 1022, 4, 1) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
 }
 
 static void tells_where_the_game_is_stopped_after_a_wait_that_has_a_limit(void)
@@ -187,6 +211,7 @@ int main(void)
 {
     RUN(takes_an_order_and_tells_what_to_call);
     RUN(refuses_a_path_outside_the_games_memory_and_too_many_places);
+    RUN(watches_ranges_that_lie_in_the_games_memory);
     RUN(tells_where_the_game_is_stopped_after_a_wait_that_has_a_limit);
     RUN(refuses_what_the_game_is_not_ready_for);
     RUN(lets_a_stopped_game_go_on);

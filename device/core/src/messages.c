@@ -568,9 +568,11 @@ static const rc3ds_field STOPS_SET_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, path)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, legs)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, wanted)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, watched)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, watched_count)},
     {RC3DS_FIELD_U8, offsetof(rc3ds_stops_set_request, stops_at_wanted)},
 };
-const rc3ds_layout RC3DS_STOPS_SET_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_SET, 4, STOPS_SET_REQUEST_FIELDS};
+const rc3ds_layout RC3DS_STOPS_SET_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_SET, 6, STOPS_SET_REQUEST_FIELDS};
 
 static const rc3ds_field STOPS_SET_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_response, here)},
@@ -591,8 +593,9 @@ static const rc3ds_field STOPS_STATUS_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, before_place)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, before_frame)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, before_passes)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, changed)},
 };
-const rc3ds_layout RC3DS_STOPS_STATUS_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_STATUS, 7, STOPS_STATUS_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_STOPS_STATUS_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_STATUS, 8, STOPS_STATUS_RESPONSE_FIELDS};
 
 const rc3ds_layout RC3DS_STOPS_GO_ON_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_GO_ON, 0, NULL};
 

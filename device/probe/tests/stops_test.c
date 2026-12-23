@@ -97,6 +97,63 @@ static void another_order_counts_anew(void)
     CHECK(is(&stops.here, LINE, 7, 1));
 }
 
+static uint8_t score[4];
+static uint8_t lives[2];
+
+static void watch(bool stops_at_wanted)
+{
+    memset(score, 0, sizeof score);
+    memset(lives, 0, sizeof lives);
+    rc3ds_stops_set(&stops,
+                    &(rc3ds_stops_order){.wanted = LINE,
+                                         .stops_at_wanted = stops_at_wanted,
+                                         .range_count = 2,
+                                         .ranges = {{score, sizeof score}, {lives, sizeof lives}}});
+}
+
+static void stops_right_after_a_change_and_tells_the_place_before_it(void)
+{
+    rc3ds_stops_frame(&stops, 7);
+    watch(true);
+
+    CHECK(!rc3ds_stops_pass(&stops, OTHER_LINE));
+    CHECK(!rc3ds_stops_pass(&stops, ON_THE_WAY));
+    CHECK(stops.changed == 0 && stops.before.place == 0);
+    lives[1] = 3;
+    CHECK(rc3ds_stops_pass(&stops, OTHER_LINE));
+    CHECK(stops.changed == 2);
+    CHECK(is(&stops.before, ON_THE_WAY, 7, 1));
+    CHECK(is(&stops.here, OTHER_LINE, 7, 2));
+    CHECK(!rc3ds_stops_pass(&stops, ON_THE_WAY));
+}
+
+static void a_change_that_no_place_comes_after_is_seen_as_the_next_frame_starts(void)
+{
+    rc3ds_stops_frame(&stops, 7);
+    watch(true);
+
+    CHECK(!rc3ds_stops_pass(&stops, OTHER_LINE));
+    CHECK(!rc3ds_stops_frame(&stops, 8));
+    score[0] = 1;
+    CHECK(rc3ds_stops_frame(&stops, 9));
+    CHECK(stops.changed == 1);
+    CHECK(is(&stops.before, OTHER_LINE, 7, 1));
+}
+
+static void a_change_on_the_way_is_told_as_the_last_place_before_it(void)
+{
+    rc3ds_stops_frame(&stops, 7);
+    watch(false);
+
+    CHECK(!rc3ds_stops_pass(&stops, LINE));
+    CHECK(!rc3ds_stops_pass(&stops, ON_THE_WAY));
+    score[3] = 1;
+    CHECK(!rc3ds_stops_pass(&stops, OTHER_LINE));
+    CHECK(is(&stops.before, ON_THE_WAY, 7, 1) && stops.changed == 1);
+    CHECK(!rc3ds_stops_pass(&stops, LINE));
+    CHECK(is(&stops.before, LINE, 7, 2));
+}
+
 static void a_place_with_a_number_out_of_range_is_none(void)
 {
     stop_at_the_first();
@@ -111,6 +168,9 @@ int main(void)
     RUN(a_path_leads_through_more_than_one_frame);
     RUN(a_game_with_nowhere_to_stop_only_tells_where_it_was_last);
     RUN(another_order_counts_anew);
+    RUN(stops_right_after_a_change_and_tells_the_place_before_it);
+    RUN(a_change_that_no_place_comes_after_is_seen_as_the_next_frame_starts);
+    RUN(a_change_on_the_way_is_told_as_the_last_place_before_it);
     RUN(a_place_with_a_number_out_of_range_is_none);
     return check_failures != 0;
 }

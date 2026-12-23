@@ -132,7 +132,8 @@ __attribute__((used)) static void ctr_stop_pass(u32 place, pushed_registers *pus
 
 void ctr_stops_frame(uint32_t frame)
 {
-    rc3ds_stops_frame(&state.stops, frame);
+    if (rc3ds_stops_frame(&state.stops, frame) && atomic_load(&state.asked))
+        rc3ds_pacer_pause(state.pacer);
 }
 
 bool ctr_main_thread_is_parked(void)
@@ -181,6 +182,7 @@ static rc3ds_stops_status_response status(void *context, uint32_t wait_ms)
         .before_place = stops->before.place,
         .before_frame = stops->before.frame,
         .before_passes = stops->before.passes,
+        .changed = stops->changed,
     };
 }
 

@@ -1212,12 +1212,16 @@ class StopsSetRequest(Message):
         Field("path", FieldType.U32),
         Field("legs", FieldType.U32),
         Field("wanted", FieldType.U32),
+        Field("watched", FieldType.U32),
+        Field("watched_count", FieldType.U32),
         Field("stops_at_wanted", FieldType.U8),
     )
 
     path: int
     legs: int
     wanted: int
+    watched: int
+    watched_count: int
     stops_at_wanted: int
 
 
@@ -1252,6 +1256,7 @@ class StopsStatusResponse(Message):
         Field("before_place", FieldType.U32),
         Field("before_frame", FieldType.U32),
         Field("before_passes", FieldType.U32),
+        Field("changed", FieldType.U32),
     )
 
     stopped: int
@@ -1261,6 +1266,7 @@ class StopsStatusResponse(Message):
     before_place: int
     before_frame: int
     before_passes: int
+    changed: int
 
 
 @dataclass(frozen=True, slots=True)

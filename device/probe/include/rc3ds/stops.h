@@ -12,6 +12,8 @@
 #define RC3DS_STOPS_MOST 256u
 #define RC3DS_STOP_LEG_SIZE 8u
 #define RC3DS_STOPS_MOST_WAIT_MS 100u
+#define RC3DS_STOPS_MOST_RANGES 8u
+#define RC3DS_STOPS_MOST_WATCHED 256u
 
 /* The game came by a place, for so many times since the frame started. Places are numbered
    from 1, and place 0 is none. */
@@ -21,18 +23,26 @@ typedef struct {
     uint32_t passes;
 } rc3ds_stop_pass;
 
+typedef struct {
+    const uint8_t *start;
+    uint32_t size;
+} rc3ds_stops_range;
+
 /* The game stops at the end of a path of legs stop_leg records, which stays in its memory.
-   Without a path it stops at the first of the places 1 to wanted, if stops_at_wanted is
-   set. */
+   Without a path it stops at the first of the places 1 to wanted, or where what it watches
+   has changed, if stops_at_wanted is set. */
 typedef struct {
     const uint8_t *path;
     uint32_t legs;
     uint32_t wanted;
     bool stops_at_wanted;
+    uint32_t range_count;
+    rc3ds_stops_range ranges[RC3DS_STOPS_MOST_RANGES];
 } rc3ds_stops_order;
 
 /* Where the game stops. Only its main thread comes by places, and the order changes while
-   that thread waits. */
+   that thread waits. before is the last pass by a place that is wanted, or the last by any
+   before a change was seen; changed is the range that changed, from 1. */
 typedef struct {
     rc3ds_stops_order order;
     rc3ds_stop_leg leg;
@@ -41,12 +51,16 @@ typedef struct {
     uint32_t passes[RC3DS_STOPS_MOST + 1];
     rc3ds_stop_pass here;
     rc3ds_stop_pass before;
+    rc3ds_stop_pass last;
+    uint32_t changed;
+    uint8_t seen[RC3DS_STOPS_MOST_WATCHED];
 } rc3ds_stops;
 
 /* Counts from now on, in the frame that the game is in. */
 void rc3ds_stops_set(rc3ds_stops *stops, const rc3ds_stops_order *order);
 
-void rc3ds_stops_frame(rc3ds_stops *stops, uint32_t frame);
+/* A frame starts. True when the game is to be held there: what it watches has changed. */
+bool rc3ds_stops_frame(rc3ds_stops *stops, uint32_t frame);
 
 /* The game comes by a place. True when it is where it stops, which here then tells. */
 bool rc3ds_stops_pass(rc3ds_stops *stops, uint32_t place);
