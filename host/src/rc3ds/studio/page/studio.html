@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rc3ds studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23f1c32d'/%3E%3Cpath d='M4 3h8v5H4zM5 10h6v3H5z' fill='%230c0b09'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="studio.css">
+<script type="module" src="studio.js"></script>
+</head>
+<body>
+<header>
+  <h1>rc3ds <b>studio</b></h1>
+  <p id="state" role="status">Looking for the console…</p>
+  <p id="rate"></p>
+</header>
+<main>
+  <section id="stage" aria-label="The console">
+    <div id="screens" tabindex="0" aria-describedby="keys">
+      <canvas id="top" width="400" height="240" aria-label="Top screen"></canvas>
+      <canvas id="bottom" width="320" height="240" aria-label="Bottom screen"></canvas>
+    </div>
+    <pre id="crash" role="alert" hidden></pre>
+    <div id="timeline">
+      <input id="frame" type="range" min="0" max="1" value="1" step="1" disabled
+             aria-label="Frame of the recording">
+      <p><span id="first"></span><output id="now" for="frame"></output><span id="last"></span></p>
+    </div>
+    <div id="transport" role="toolbar" aria-label="Playback">
+      <button id="record" aria-pressed="false" title="Record the game, to go back to any frame (R)"><i class="dot"></i><span>Record</span></button>
+      <span class="gap"></span>
+      <button id="back" title="One frame back (←)">◂ Frame</button>
+      <button id="play" class="main" title="Hold the game or let it run (space)">Pause</button>
+      <button id="ahead" title="One frame ahead (→)">Frame ▸</button>
+      <span class="gap"></span>
+      <button id="replay" title="Play again what was recorded after this frame">Replay</button>
+      <button id="loop" title="Play the last two seconds again and again, with the code as it is now">Loop 2 s</button>
+      <button id="film" title="Save the last five seconds as a video, with every frame">Film 5 s</button>
+    </div>
+    <p id="keys">Click the screens to play with the keyboard: <kbd>A</kbd> A, <kbd>S</kbd> B,
+      <kbd>Z</kbd> X, <kbd>X</kbd> Y, <kbd>Q</kbd> L, <kbd>W</kbd> R, <kbd>M</kbd> Start,
+      <kbd>N</kbd> Select, arrows circle pad, <kbd>T</kbd><kbd>F</kbd><kbd>G</kbd><kbd>H</kbd>
+      D-pad. The mouse touches the bottom screen.</p>
+  </section>
+  <aside>
+    <section id="timing">
+      <h2>CPU and GPU time of each frame <span id="usual"></span></h2>
+      <div id="chart">
+        <canvas id="bars" tabindex="0" role="img" aria-label="Milliseconds of CPU and GPU that each of the last frames took"></canvas>
+        <div id="tip" hidden></div>
+      </div>
+      <p class="legend"><i class="late"></i>late: the screen was refreshed without a new frame</p>
+      <p class="row">
+        <button id="slowest" title="Which functions the slowest recorded frame spent its time in">Profile the slowest frame</button>
+        <button id="this" title="Which functions this frame spends its time in">Profile this frame</button>
+      </p>
+    </section>
+    <section id="memory">
+      <h2>Variables</h2>
+      <form id="add">
+        <input id="name" list="names" placeholder="player.speed" autocomplete="off" spellcheck="false" aria-label="Variable to show">
+        <datalist id="names"></datalist>
+        <button>Show</button>
+      </form>
+      <ul id="values"></ul>
+    </section>
+    <section id="report" hidden>
+      <h2><span id="about"></span><button id="close" title="Close">Close</button></h2>
+      <pre id="text"></pre>
+      <p class="row"><button id="visit" hidden></button></p>
+    </section>
+    <section id="logs">
+      <h2>Log</h2>
+      <pre id="log"></pre>
+    </section>
+  </aside>
+</main>
+<div id="notes" role="status"></div>
+</body>
+</html>
