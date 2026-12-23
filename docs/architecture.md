@@ -143,6 +143,7 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Changes on the screens | `screen_changes` names a picture the host has, or none. The probe cuts both screens into stripes of eight columns, as the display's memory runs by columns, and takes a digest of 64 bits of each. It sends the stripes whose digest differs from that picture's, compressed as above, and a name for the new picture, which is a digest of all of them: equal screens have equal names. The first bytes come with the reply, so a small change takes one round trip. Asked for right after a `step`, it waits for the last of its frames, and shows what the game presented in it: the display takes that only at its next refresh |
 | Watching a game | A picture `at_leisure` takes no time from the game. A thread that goes after all of the game's own compares the screens, packs what changed and sends it, and writes the caches back 16 KB at a time, as nothing else runs while the system does that. Other requests are answered in between. When it takes half a second, or somebody needs what it holds, it goes as fast as the thread that serves. The frame on such a picture may be half drawn |
 | Large replies | Sealing 64 KB takes 10 ms, and the thread that serves goes before the game's main one. It hands a frame of 4 KB or more to the thread that makes the pictures at leisure, which seals or opens it in the time that the game leaves over, and waits for it. After 100 ms, as in a game that loads and leaves none, that goes as fast as the thread that serves |
+| SD card | The agent's file requests work with a running game too. The same code serves both, over the FS service alone: it takes nothing from the game's heap nor from its C library's files, and opens a file for each part that it reads, so the game can go on writing it |
 | Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -424,7 +425,7 @@ Few task-level tools, each returning a short structured result:
 | `step` | Pause the game, run it a number of frames, resume it |
 | `run_test` | A scenario file: inputs, waits, assertions, golden screenshots |
 | `crash_report` | Last crash, symbolicated against the ELF |
-| `files` | List, push and pull on the SD card |
+| `files` | List, push and pull on the SD card, through the agent or the running game |
 
 The same operations exist in the CLI, so nothing requires an AI client.
 

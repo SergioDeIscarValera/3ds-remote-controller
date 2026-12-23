@@ -22,11 +22,22 @@ CHUNKS_IN_FLIGHT = 4
 _Reply = tuple[FrameHeader, bytes]
 
 
+MEANINGS = {
+    0x086044D2: "the SD card is full",
+    0xC82044BE: "something is there with that name",
+    0xC8804478: "nothing is there with that name",
+    0xC92044FA: "a directory is there, or the file is in use",
+    0xE0E046BF: "the path is too long",
+}
+"""What the results of the console's FS service say."""
+
+
 class RemoteError(Exception):
     """The device understood the frame and refused the request."""
 
     def __init__(self, code: ErrorCode, detail: str, platform_result: int = 0) -> None:
-        result = f" (0x{platform_result:08X})" if platform_result else ""
+        meaning = f"{MEANINGS[platform_result]}, " if platform_result in MEANINGS else ""
+        result = f" ({meaning}0x{platform_result:08X})" if platform_result else ""
         super().__init__(f"{code.name.lower()}: {detail}{result}")
         self.code = code
         self.detail = detail

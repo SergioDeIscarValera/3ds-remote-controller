@@ -66,6 +66,7 @@ from rc3ds.radio import Vigil
 from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
 from rc3ds.reload import Reloader
 from rc3ds.screenshot import Mirror, Screen
+from rc3ds.sd_card import SdCard, TransferError
 from rc3ds.target import TargetError
 from rc3ds.toolchain import ToolchainError
 from rc3ds.turns import turn
@@ -367,6 +368,7 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
         RemoteError,
         ConnectionLostError,
         ProtocolError,
+        TransferError,
         InputStalledError,
         FrameStalledError,
         symbols.SymbolsError,
@@ -385,6 +387,13 @@ async def _agent(host: str | None) -> AsyncIterator[tuple[str, Agent]]:
                 f"{address} runs the game {hello.title_id:016X}, not the agent; stop_game ends it"
             )
         yield address, agent
+
+
+@asynccontextmanager
+async def _card(host: str | None) -> AsyncIterator[SdCard]:
+    """The SD card, through the agent or through the running game."""
+    async with _connection(host) as (_, connection):
+        yield SdCard(connection)
 
 
 @asynccontextmanager
@@ -559,8 +568,8 @@ async def push_file(
     destination = sd_path + source.name if sd_path.endswith("/") else sd_path
 
     started = time.monotonic()
-    async with _progress(ctx) as report, _agent(host) as (_, agent):
-        await agent.write_file(destination, data, report)
+    async with _progress(ctx) as report, _card(host) as card:
+        await card.write_file(destination, data, report)
     return FileTransfer(
         local_path=str(source),
         sd_path=destination,
@@ -585,8 +594,8 @@ async def pull_file(
         destination /= posixpath.basename(sd_path)
 
     started = time.monotonic()
-    async with _progress(ctx) as report, _agent(host) as (_, agent):
-        data = await agent.read_file(sd_path, report)
+    async with _progress(ctx) as report, _card(host) as card:
+        data = await card.read_file(sd_path, report)
     try:
         destination.write_bytes(data)
     except OSError as error:
@@ -602,8 +611,8 @@ async def pull_file(
 @server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True))
 async def list_directory(sd_path: SdPath = "/", host: Host = None) -> list[DirectoryItem]:
     """List a directory on the SD card, sorted by name; directories have size 0."""
-    async with _agent(host) as (_, agent):
-        entries = await agent.list_directory(sd_path)
+    async with _card(host) as card:
+        entries = await card.list_directory(sd_path)
     return [
         DirectoryItem(
             name=entry.name,
@@ -617,16 +626,16 @@ async def list_directory(sd_path: SdPath = "/", host: Host = None) -> list[Direc
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
 async def delete_path(sd_path: SdPath, host: Host = None) -> str:
     """Delete a file or an empty directory on the SD card."""
-    async with _agent(host) as (_, agent):
-        await agent.delete_path(sd_path)
+    async with _card(host) as card:
+        await card.delete_path(sd_path)
     return f"deleted {sd_path}"
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
 async def create_directory(sd_path: SdPath, host: Host = None) -> str:
     """Create a directory on the SD card; its parent must exist."""
-    async with _agent(host) as (_, agent):
-        await agent.create_directory(sd_path)
+    async with _card(host) as card:
+        await card.create_directory(sd_path)
     return f"created {sd_path}"
 
 

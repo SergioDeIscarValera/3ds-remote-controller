@@ -271,6 +271,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     rc3ds_recording_init(&probe->recording, &config->recording, &probe->live);
     rc3ds_profile_init(&probe->profile, &config->profile, &probe->live);
     rc3ds_stops_init(&probe->stops, &config->stops, &probe->live);
+    rc3ds_file_service_init(&probe->files, config->files, probe->text, sizeof probe->text);
     probe->routes[0] = (rc3ds_route){RC3DS_TYPE_PROBE_STOP, handle_stop, probe};
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
     probe->routes[2] =
@@ -296,6 +297,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     rc3ds_profile_routes(&probe->profile, next);
     next += RC3DS_PROFILE_ROUTE_COUNT;
     rc3ds_stops_routes(&probe->stops, next);
+    next += RC3DS_STOPS_ROUTE_COUNT;
+    memcpy(next, probe->files.routes, sizeof probe->files.routes);
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
@@ -306,4 +309,5 @@ bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
 void rc3ds_probe_host_leaves(rc3ds_probe *probe)
 {
     rc3ds_screenshot_service_finish(&probe->screenshots);
+    rc3ds_file_service_connection_closed(&probe->files);
 }

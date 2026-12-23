@@ -40,8 +40,9 @@ The game's source does not change. Keep the ELF next to the CIA: crash reports n
    - `take_screenshot(screen="top")` returns half the image of `both`, so ask for both screens only when the bottom one matters.
    - `read_game_log()` returns what the game printed; pass its `next_cursor` back as `cursor` to read only what is new.
    - `play_input(steps=[...], screenshot=true)` presses and returns the screens afterwards, in one call.
-7. If the person wants to watch, `rc3ds studio game.elf` prints a link to a page with the live game, its frame times and variables. Run it in the background: it stays open, puts each new build into the game by itself, and these tools work through it meanwhile.
-8. `stop_game()` ends the game and returns to the agent.
+7. `push_file`, `pull_file` and `list_directory` work while the game runs: bring back a save or a log it is writing, or put in an asset that it loads again.
+8. If the person wants to watch, `rc3ds studio game.elf` prints a link to a page with the live game, its frame times and variables. Run it in the background: it stays open, puts each new build into the game by itself, and these tools work through it meanwhile.
+9. `stop_game()` ends the game and returns to the agent.
 
 `paused=true` on `run_game` or a launch holds the game at the start of its first frame, so a test starts from frame 0; `step_frames` then runs it.
 

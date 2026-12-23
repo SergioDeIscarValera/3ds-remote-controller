@@ -566,6 +566,20 @@ Builds 123 and 124, driven from the host on the same Wi-Fi network.
 - `rename` on the console does not replace an existing file. A write goes to `<path>.rc3ds-part`, and committing it removes the old file first.
 - File transfers reach about half to two thirds of the raw TCP rates measured above. Whether the SD card or the agent loop takes the rest is not measured yet.
 
+On 2026-12-23 the probe served them too, from the example game with a loop that takes a given time in each frame. A file of 384 KB, 5 times each way, by the size of its parts:
+
+| CPU time of the game | Parts of | Pull | Push | Late frames |
+|---|---|---|---|---|
+| 0.9 ms | 16 KB | 342 KB/s | 363 KB/s | 0 of 684 |
+| 0.9 ms | 32 KB, and 64 KB up | 397 KB/s | 372 KB/s | 0 of 638 |
+| 14.7 ms | 16 KB | 195 KB/s | 217 KB/s | 0 of 1,194 |
+| 14.7 ms | 32 KB, and 64 KB up | 235 KB/s | 248 KB/s | 0 of 1,022 |
+
+- Sealed at once and one part of 16 KB in each refresh of the screen, 46% of the frames were late while a file came at 14.7 ms, and 58% while one went; with parts of 8 KB, 9 to 31%. Sealed [in spare time](#large-replies), none is, whatever the size, so the parts are as large as the buffers.
+- The game opens and closes nothing for a transfer to go on: each part opens the file anew, and the game may write it in between.
+- A path of 266 characters stopped the console: a kernel panic in the process `fs`, where Luma3DS showed 0x216, the bytes of that path with its end, in R5, and 0x200 in R2. It was a write to a path of 255, the longest that the agent took, which goes to one with `.rc3ds-part` after it until it is whole. In Azahar it works. A path has now 253 characters at most, with that ending.
+- A file that the game holds open for writing can be read. It is not replaced nor deleted: the console refuses.
+
 ### First install
 
 Build 135 of the agent, served by `rc3ds bootstrap` from the host and installed by FBI's Remote Install, Scan QR Code, over build 124.
