@@ -17,7 +17,7 @@ In scope for v1:
 Out of scope for v1:
 
 - Titles that cannot be rebuilt (commercial games). They need code injected by a 3GX plugin or a replaced system module.
-- Video streaming. Screenshots are on demand.
+- Streaming every frame of a game that runs. The network and the console's processor allow a part of them; a film of a recorded game has them all, but is made afterwards.
 - `.3dsx` deployment. The path exists (`hb:ldr`) but is unproven from a CIA app.
 
 ## Constraints that shape the design
@@ -140,6 +140,7 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
 | Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
 | Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
+| Changes on the screens | `screen_changes` names a picture the host has, or none. The probe cuts both screens into stripes of eight columns, as the display's memory runs by columns, and takes a digest of 64 bits of each. It sends the stripes whose digest differs from that picture's, compressed as above, and a name for the new picture, which is a digest of all of them: equal screens have equal names. The first bytes come with the reply, so a small change takes one round trip. Asked for right after a `step`, it waits for the last of its frames |
 | Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -235,6 +236,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | Cost | Keeping a moment takes time in one frame. The next one is put off until keeping them takes at most a fiftieth of the game's time, and that frame is left out of the metrics. When the game goes on after it went back, a moment is kept at once if the one before is far, so going back again there replays little |
 | Reload and poke | What the host writes goes into every moment too, so a fix holds in the past. A loop over the frames before a crash shows each edit in the very situation that broke |
 | Sound | ndsp's channels go back with the game. The probe queues again the buffers that were playing |
+| Film | `rc3ds film` goes back to a frame and asks for a step and for what changed on the screens, frame after frame. The game waits for each picture, so none is lost, and it does not notice: it gets the time and the input of the journal |
 | What stays | The variables of libctru's services and of the probe, and the stacks of other threads: they describe what the process has open now |
 
 ### Profiling
@@ -395,6 +397,7 @@ Few task-level tools, each returning a short structured result:
 | `run_game`, `reload_game` | Run a build from its beginning, or put it into the game that runs |
 | `read_variables`, `set_variable` | Any variable, by its name in the source |
 | `record_game`, `rewind_game`, `replay_game` | Record the game, take it back to a frame, a time ago or a variable's last change, and play it again |
+| `show_frames`, `film_game` | Several frames of the recorded game in one image, or a video with all of them |
 | `profile_game` | Which functions took the time of the next frames, or of the slowest one recorded, and who called them |
 | `blame_variable` | Which lines last changed a variable of the recorded game, from which value to which, and who called them |
 | `debug_game` | What GDB prints for a list of its commands, which may go backwards. Only commands that look at the game or move it are taken, as GDB could run any program of the host |

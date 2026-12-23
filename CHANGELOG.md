@@ -11,6 +11,8 @@ A change no longer costs an install. A new build goes into the game while it run
 - Runs the game's `main` again in the same process.
 - Goes on from the start of the frame that crashed, once the host has put a fix in.
 - Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
+- Sends only what changed on the screens since the picture that the host has. It is as fast as the console can compare: eight columns at a time, by a digest.
+- Gives the picture of the last frame that a `step` ran when both are asked for together.
 - Reads and writes the game's memory for the host.
 - Notes when the game enters and leaves the functions that the host hooked, when it waits, and when a variable changes in between.
 - `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.
@@ -22,6 +24,7 @@ A change no longer costs an install. A new build goes into the game while it run
 - `rc3ds run GAME.elf` runs a build from its beginning, in the process that runs when it can and with an install when it cannot. `--record` records it from its first frame.
 - `rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source: `player.position.x`, `enemies[2]`.
 - `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
+- `rc3ds film FILE` makes a video of a recorded game with every one of its frames, at the rate it ran, as an animated PNG or whatever ffmpeg writes.
 - `rc3ds profile` shows which functions of the running game take its time, without another build. `--slowest` and `--at` profile a frame that the recorded game already ran.
 - `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.
 - `rc3ds gdb` serves GDB's remote protocol, so the `gdb` of devkitARM debugs the running game: breakpoints, steps, `watch`, and all of them backwards in a recorded game, also from a crash.
@@ -32,7 +35,12 @@ A change no longer costs an install. A new build goes into the game while it run
 
 ### Plugin
 
-- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game`, `profile_game`, `blame_variable` and `debug_game`. The skills work with them first and install last.
+- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game`, `profile_game`, `blame_variable`, `debug_game`, `film_game` and `show_frames`, which gives an agent several frames of the game in one image, as a single picture shows no motion. The skills work with them first and install last.
+
+### Console agent
+
+- Sends only what changed on its screens, as the probe does.
+- The agent and the probe no longer hold back the end of a reply that takes more than one TCP segment until the host acknowledges its start.
 
 ### Examples
 
