@@ -8,13 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, profiler, recording, session
+from rc3ds import cli, profiler, recording, session, symbols
 from rc3ds.calls import TICKS_PER_SECOND, by_function
 from rc3ds.image import Image
 from rc3ds.probe import Probe
 from rc3ds.profiler import ProfileError
 from tests.integration.test_mcp_server import call, text
 from tests.machine import RELOAD_GAMES
+from tests.test_symbols import fake_addr2line
 
 GAME = 0x000400000F3D5B00
 ELF = RELOAD_GAMES / "first.elf"
@@ -22,6 +23,11 @@ OUTER, INNER = 9, 8
 INNER_TICKS = 268
 
 Run = Callable[..., tuple[int, str, str]]
+
+
+@pytest.fixture(autouse=True)
+def devkitarm_is_not_needed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
 
 
 @pytest.fixture
@@ -64,7 +70,7 @@ async def test_the_next_frames_are_told_call_by_call(probe: Probe) -> None:
     times = {each.function: each for each in by_function(done.frames)}
     assert times[INNER].calls == 2 * times[OUTER].calls == 6
     assert times[INNER].total == 6 * (INNER_TICKS - 10)
-    assert done.names[OUTER].place.startswith("game.c:")
+    assert done.names[OUTER].place.startswith("game.c")
 
 
 async def test_the_code_is_as_it_was_and_the_game_goes_on(probe: Probe) -> None:
