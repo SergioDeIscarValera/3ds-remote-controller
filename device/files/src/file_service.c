@@ -114,6 +114,11 @@ static void handle_write_abort(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_FILE_WRITE_ABORT_RESPONSE_LAYOUT, NULL);
 }
 
+static size_t smaller(size_t one, size_t other)
+{
+    return one < other ? one : other;
+}
+
 static void handle_read(void *context, const rc3ds_request *request)
 {
     rc3ds_file_service *service = context;
@@ -125,7 +130,7 @@ static void handle_read(void *context, const rc3ds_request *request)
     if (!rc3ds_request_decode(request, &RC3DS_FILE_READ_REQUEST_LAYOUT, &read) ||
         !require_path(request, read.path, path))
         return;
-    size_t capacity = read.length < RC3DS_FILE_READ_MAX ? read.length : RC3DS_FILE_READ_MAX;
+    size_t capacity = smaller(read.length, smaller(service->capacity, RC3DS_FILE_READ_MAX));
     rc3ds_platform_result result = service->files->read(
         service->files->context, path, read.offset, service->buffer, capacity, &length, &file_size);
     if (result != RC3DS_PLATFORM_OK) {
@@ -150,7 +155,7 @@ static uint32_t name_length(const rc3ds_entry_info *entry)
 static bool collect_entries(rc3ds_file_service *service, uint32_t start, size_t *used)
 {
     const rc3ds_directory_reader *directories = &service->files->directories;
-    const size_t capacity = sizeof service->buffer - LISTING_HEADER_SIZE;
+    const size_t capacity = service->capacity - LISTING_HEADER_SIZE;
     rc3ds_entry_info entry;
 
     for (uint32_t skipped = 0; skipped < start; skipped++) {
@@ -230,7 +235,8 @@ static void handle_make_directory(void *context, const rc3ds_request *request)
         rc3ds_request_reply(request, &RC3DS_DIRECTORY_CREATE_RESPONSE_LAYOUT, NULL);
 }
 
-void rc3ds_file_service_init(rc3ds_file_service *service, const rc3ds_file_system *files)
+void rc3ds_file_service_init(rc3ds_file_service *service, const rc3ds_file_system *files,
+                             uint8_t *buffer, size_t capacity)
 {
     const rc3ds_route routes[RC3DS_FILE_ROUTE_COUNT] = {
         {RC3DS_TYPE_FILE_WRITE_BEGIN, handle_write_begin, service},
@@ -244,6 +250,8 @@ void rc3ds_file_service_init(rc3ds_file_service *service, const rc3ds_file_syste
     };
 
     service->files = files;
+    service->buffer = buffer;
+    service->capacity = capacity;
     service->writing = false;
     service->announced_size = 0;
     service->received = 0;

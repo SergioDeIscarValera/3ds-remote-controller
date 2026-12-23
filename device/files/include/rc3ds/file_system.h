@@ -1,7 +1,7 @@
 #ifndef RC3DS_FILE_SYSTEM_H
 #define RC3DS_FILE_SYSTEM_H
 
-#include "rc3ds/platform.h"
+#include "rc3ds/platform_result.h"
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -3,8 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-readonly INCLUDES=(-Idevice/core/include -Idevice/agent/include -Idevice/agent/stdio -Idevice/simulator/src -Idevice/net/include -Idevice/probe/include -Idevice/screens/include -Idevice/third_party/lz4)
-readonly SOURCES=(device/core/src device/agent/src device/agent/stdio device/simulator/src device/net/src device/probe/src device/screens/src)
+readonly INCLUDES=(-Idevice/core/include -Idevice/agent/include -Idevice/agent/stdio -Idevice/simulator/src -Idevice/net/include -Idevice/probe/include -Idevice/screens/include -Idevice/files/include -Idevice/third_party/lz4)
+readonly SOURCES=(device/core/src device/agent/src device/agent/stdio device/simulator/src device/net/src device/probe/src device/screens/src device/files/src)
 
 # It cannot parse the variables that name their register, which only an ARM build has, nor
 # see that the functions of a service are callbacks when another file routes to them.

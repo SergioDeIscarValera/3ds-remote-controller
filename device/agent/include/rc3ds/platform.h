@@ -1,17 +1,14 @@
 #ifndef RC3DS_PLATFORM_H
 #define RC3DS_PLATFORM_H
 
+#include "rc3ds/platform_result.h"
 #include "rc3ds/screens.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define RC3DS_PLATFORM_OK 0u
 #define RC3DS_SYSTEM_VERSION_CAPACITY 32
-
-/* Zero is success. Any other value is the platform's own code, passed to the host untouched. */
-typedef uint32_t rc3ds_platform_result;
 
 typedef struct {
     uint8_t model;
