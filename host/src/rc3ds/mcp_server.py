@@ -59,6 +59,7 @@ from rc3ds.profiler import ProfileError
 from rc3ds.program import DebuggerError
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
+from rc3ds.radio import Vigil
 from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
 from rc3ds.reload import Reloader
 from rc3ds.screenshot import Screen
@@ -72,6 +73,8 @@ METRICS_MAX_SECONDS = 15.0
 MOST_COMMANDS = 100
 MOST_DEBUG_SECONDS = 300.0
 _BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
+_between_calls = Vigil(seconds=60)
+"""An agent takes some seconds to think of its next call."""
 INSTRUCTIONS = """\
 Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
 Consoles are found automatically; pass host only to choose among several.
@@ -349,6 +352,7 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
     try:
         async with await session.connect(console.address, console.port, CLIENT_NAME) as connection:
             yield console.address, connection
+        _between_calls.begin(console.address)
     except (
         pairing.PairingError,
         RemoteError,
