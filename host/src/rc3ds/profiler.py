@@ -27,6 +27,7 @@ from rc3ds.hooks import (
     writing_places,
 )
 from rc3ds.image import Image, Item, Key, Kind, Mode
+from rc3ds.leftovers import Leftovers
 from rc3ds.probe import FrameStalledError, Probe
 from rc3ds.protocol.messages import LiveInfoResponse, ProfileStartResponse, RecorderMode
 from rc3ds.relink import ISLAND_SIZE
@@ -105,13 +106,14 @@ async def profile(
     if frames is None:
         frames = DEFAULT_FRAMES if at is None else DEFAULT_RECORDED_FRAMES
     reloader = await Reloader.attach(probe, title_id, known=known)
+    await reloader.give_back()
     async with _held(probe, at) as (first, came_from):
         functions = await _code(probe, reloader)
         info = await probe.live_info()
         trace = await probe.start_profile(room, watch)
         places, vague = _places(reloader.loaded, functions, mark)
         hooks = await _put_beside(probe, reloader, info, trace, functions, places)
-        crashed = await _run_hooked(probe, hooks, frames)
+        crashed = await _run_hooked(probe, hooks, frames, reloader.leftovers)
         taken = await probe.stop_profile()
         events = await probe.read_memory(trace.events, taken.count * _EVENT_SIZE)
     cost = HookCost(trace.hook_inside, trace.hook_outside)
@@ -273,8 +275,9 @@ async def _put_beside(
     return hooks
 
 
-async def _run_hooked(probe: Probe, hooks: Hooks, frames: int) -> bool:
+async def _run_hooked(probe: Probe, hooks: Hooks, frames: int, leftovers: Leftovers) -> bool:
     """Returns whether the game crashed on the way."""
+    leftovers.note(hooks.instructions)
     try:
         await probe.patch_memory(hooks.put_in)
         await probe.step(frames)
@@ -284,6 +287,7 @@ async def _run_hooked(probe: Probe, hooks: Hooks, frames: int) -> bool:
         return True
     finally:
         await probe.patch_memory(hooks.take_out)
+        leftovers.forget()
     return False
 
 

@@ -280,6 +280,7 @@ async def test_a_build_that_is_not_the_one_running_is_told(probe_port: int, tmp_
 async def test_a_page_sees_the_crash_that_follows_another(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    await page.until(lambda: any("nothing changed" in note for note in page.notes))
     await page.ask("input", page="one", number=1, keys=KEY_SELECT)
     await page.until(lambda: page.last.get("crash", {}).get("text"))
     report = await Probe.crash_report(page.probe)

@@ -17,14 +17,20 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
 
-from rc3ds import ownership
+from rc3ds import arm, ownership
 from rc3ds.arena import Arena, Staged, stage_patch, stage_start
 from rc3ds.builds import Builds
 from rc3ds.connection import Connection
 from rc3ds.dwarf import Dwarf
 from rc3ds.image import Image, ImageError, Item, Key, Kind
+from rc3ds.leftovers import Leftovers
 from rc3ds.probe import Probe
-from rc3ds.protocol.messages import CrashReportResponse, GameRestartRequest, LiveInfoResponse
+from rc3ds.protocol.messages import (
+    CrashReportResponse,
+    GameRestartRequest,
+    LiveInfoResponse,
+    MemoryCopy,
+)
 from rc3ds.relink import NewValue, Placed, Plan, Relink, Running
 from rc3ds.turns import in_turn
 
@@ -36,6 +42,7 @@ RELOADABLE = "__rc3ds_reload__"
 ARENA_SIZE = 64 * 1024
 """How much memory a reload takes at least, so that the next ones need take none."""
 _MOST_RUNS = 16
+_LEFT = ".left"
 _MOST_NAMES = 5
 _WATCH_SECONDS = 0.05
 _MOST_SECONDS_TO_END = 10.0
@@ -195,8 +202,9 @@ class Reloader:
         set, which get the build's initial value.
         """
         began = time.perf_counter()
-        asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
         self._catch_up()
+        await self.give_back()
+        asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
         (info, crash), relink = await _meanwhile(asked, partial(self._compare, elf))
         new = relink.new
         if info.run != self._run.run:
@@ -227,8 +235,9 @@ class Reloader:
         """Runs a build from its beginning, in the process of the game that runs: the one
         that runs already, unless it is given another."""
         began = time.perf_counter()
-        asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
         self._catch_up()
+        await self.give_back()
+        asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
         (info, crash), relink = await _meanwhile(
             asked, partial(self._compare, elf, starts_over=True)
         )
@@ -256,6 +265,23 @@ class Reloader:
             size=len(staged.data),
             seconds=time.perf_counter() - began,
         )
+
+    @property
+    def leftovers(self) -> Leftovers:
+        return Leftovers(_run_path(self._builds, self._run.run).with_suffix(_LEFT))
+
+    async def give_back(self) -> None:
+        """Puts the instructions back that a program had taken the place of when it ended. For
+        whoever is at work on the game alone."""
+        left = self.leftovers.instructions
+        if not left:
+            return
+        size = arm.WORD_SIZE
+        place = await self.lend(struct.pack(f"<{len(left)}I", *left.values()))
+        await self._probe.patch_memory(
+            [MemoryCopy(at, place + index * size, size) for index, at in enumerate(left)]
+        )
+        self.leftovers.forget()
 
     def _catch_up(self) -> None:
         """Another program may have reloaded the game since."""
@@ -492,6 +518,7 @@ def save_run(builds: Builds, run: Run) -> None:
     runs = sorted(path.parent.glob("run-*.json"), key=lambda each: each.stat().st_mtime)
     for old in runs[:-_MOST_RUNS]:
         old.unlink(missing_ok=True)
+        old.with_suffix(_LEFT).unlink(missing_ok=True)
 
 
 def _run_path(builds: Builds, run: int) -> Path:

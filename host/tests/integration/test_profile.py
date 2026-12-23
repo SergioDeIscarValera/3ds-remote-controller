@@ -3,16 +3,19 @@
 import asyncio
 import json
 import shutil
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 
 import pytest
 
 from rc3ds import cli, profiler, recording, session
 from rc3ds.calls import TICKS_PER_SECOND, by_function
+from rc3ds.connection import ConnectionLostError
 from rc3ds.image import Image
 from rc3ds.probe import Probe
 from rc3ds.profiler import ProfileError
+from rc3ds.protocol.messages import MemoryCopy
+from rc3ds.reload import Reloader
 from tests.integration.test_mcp_server import call, text
 from tests.machine import RELOAD_GAMES
 
@@ -74,6 +77,44 @@ async def test_the_code_is_as_it_was_and_the_game_goes_on(probe: Probe) -> None:
 
     assert await code_of(probe) == before
     assert await probe.runs_freely()
+
+
+async def die_with_the_jumps_in(probe: Probe, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Profiles the game as a program does that is killed before it takes its jumps out."""
+    patch = Probe.patch_memory
+    done: list[Sequence[MemoryCopy]] = []
+
+    async def patch_once(self: Probe, copies: Sequence[MemoryCopy]) -> None:
+        if done:
+            raise ConnectionLostError("killed")
+        done.append(copies)
+        await patch(self, copies)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Probe, "patch_memory", patch_once)
+        with pytest.raises(ConnectionLostError):
+            await profiler.profile(probe, GAME, known=ELF, frames=2)
+
+
+async def test_the_next_program_takes_out_what_a_killed_one_left(
+    probe: Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = await code_of(probe)
+    other = RELOAD_GAMES / "second.elf"
+
+    await die_with_the_jumps_in(probe, monkeypatch)
+    assert await code_of(probe) != before
+    assert await (await Reloader.attach(probe, GAME)).load(ELF) is not None
+    assert await code_of(probe) == before
+
+    await die_with_the_jumps_in(probe, monkeypatch)
+    await (await Reloader.attach(probe, GAME)).load(other)
+    await (await Reloader.attach(probe, GAME)).load(ELF)
+    assert await code_of(probe) == before
+
+    await die_with_the_jumps_in(probe, monkeypatch)
+    await profiler.profile(probe, GAME, frames=2)
+    assert await code_of(probe) == before
 
 
 async def test_a_held_game_stays_held_after_the_frames_profiled(probe: Probe) -> None:

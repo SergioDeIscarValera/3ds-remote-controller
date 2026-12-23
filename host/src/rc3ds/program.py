@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import struct
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -36,23 +35,6 @@ class Program:
     @property
     def code(self) -> Segment:
         return self._image.code
-
-    def jumps_out(self, running: bytes) -> list[int]:
-        """The addresses where the code that runs, which a game has instead of its own, leaves
-        it with a jump that the build has not."""
-        code = self.code
-        pairs = zip(
-            struct.iter_unpack("<I", code.data), struct.iter_unpack("<I", running), strict=True
-        )
-        found = []
-        for at, ((own,), (now,)) in zip(
-            itertools.count(code.address, arm.WORD_SIZE), pairs, strict=False
-        ):
-            if now != own and arm.is_a_jump(now):
-                target = arm.branch_target(at, now)
-                if not code.address <= target < code.address + len(code.data):
-                    found.append(at)
-        return found
 
     def function_at(self, address: int) -> Code | None:
         item = self._image.item_at(address)

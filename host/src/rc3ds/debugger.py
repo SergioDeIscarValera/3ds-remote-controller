@@ -33,6 +33,7 @@ from rc3ds.stopping import (
     MOST_WATCHED,
     ROOM_SIZE,
     Leg,
+    Notes,
     Pass,
     Registers,
     Sight,
@@ -82,6 +83,9 @@ class Change:
 class Support(Protocol):
     """What a debugger has others do."""
 
+    @property
+    def notes(self) -> Notes: ...
+
     async def room(self) -> int:
         """The address of ROOM_SIZE bytes of the game's memory."""
 
@@ -97,6 +101,7 @@ class _Tools:
     probe: Probe
     title_id: int
     known: Path | None
+    notes: Notes
 
     async def room(self) -> int:
         reloader = await Reloader.attach(self.probe, self.title_id, known=self.known)
@@ -113,7 +118,7 @@ class Debugger:
     def __init__(self, probe: Probe, program: Program, support: Support) -> None:
         self._probe = probe
         self._support = support
-        self._stopper = Stopper(probe, program)
+        self._stopper = Stopper(probe, program, support.notes)
         self._counts_from = 0
         self._kept: int | None = None
         self._came_by: Pass | None = None
@@ -138,12 +143,13 @@ class Debugger:
                 "the game has functions that were reloaded, which a debugger cannot find; "
                 "install the build and launch it to debug it"
             )
+        await reloader.give_back()
         if await probe.crash_report() is None:
             if (await probe.recording_status()).mode is RecorderMode.OFF:
                 await recording.start(probe, title_id, known=known)
             await probe.pause()
         program = Program(reloader.loaded, Dwarf.read(reloader.loaded.path))
-        return await cls.stop(probe, program, _Tools(probe, title_id, known))
+        return await cls.stop(probe, program, _Tools(probe, title_id, known, reloader.leftovers))
 
     @classmethod
     async def stop(
@@ -152,7 +158,6 @@ class Debugger:
         """Takes a recorded game that is held, or crashed."""
         debugger = cls(probe, program, support)
         await debugger._stopper.settle_in(await support.room())
-        await debugger._stopper.undo_what_was_left()
         if await probe.crash_report() is not None:
             return debugger, await debugger._meet_the_crash()
         frame = (await probe.frame_control()).frame
