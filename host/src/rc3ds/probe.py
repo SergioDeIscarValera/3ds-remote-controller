@@ -73,6 +73,7 @@ from rc3ds.protocol.messages import (
     StopsStatusResponse,
 )
 from rc3ds.screenshot import Mirror, Negative, Screenshot
+from rc3ds.sd_card import SdCard
 from rc3ds.turns import in_turn
 
 REFRESH_SECONDS = 1 / 60
@@ -103,11 +104,11 @@ class FrameStalledError(Exception):
     """The game started no frame for a while before it reached the hold asked for."""
 
 
-class Probe:
+class Probe(SdCard):
     """The operations a game that links the probe offers."""
 
     def __init__(self, connection: Connection, *, client_name: str = "rc3ds") -> None:
-        self._connection = connection
+        super().__init__(connection)
         self._client_name = client_name
         self._tells_the_pace = True
         """Probes before 0.5.0 only tell how long each frame took."""

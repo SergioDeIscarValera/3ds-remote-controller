@@ -70,6 +70,7 @@ from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingE
 from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
+from rc3ds.sd_card import SdCard, TransferError
 from rc3ds.studio import serving
 from rc3ds.target import TargetError
 from rc3ds.turns import turn
@@ -700,32 +701,32 @@ async def _delete(connection: Connection, arguments: argparse.Namespace) -> None
 
 
 async def _push(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
+    card = SdCard(connection)
     data = arguments.file.read_bytes()
     remote: str = arguments.destination
     if remote.endswith("/"):
         remote += arguments.file.name
     started = time.monotonic()
-    await agent.write_file(remote, data)
+    await card.write_file(remote, data)
     elapsed = time.monotonic() - started
     print(f"pushed {arguments.file.name} to {remote}: {_transfer(len(data), elapsed)}")
 
 
 async def _pull(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
+    card = SdCard(connection)
     local: Path = arguments.destination
     if local.is_dir():
         local /= posixpath.basename(arguments.source)
     started = time.monotonic()
-    data = await agent.read_file(arguments.source)
+    data = await card.read_file(arguments.source)
     local.write_bytes(data)
     elapsed = time.monotonic() - started
     print(f"pulled {arguments.source} to {local}: {_transfer(len(data), elapsed)}")
 
 
 async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
-    entries = await agent.list_directory(arguments.path)
+    card = SdCard(connection)
+    entries = await card.list_directory(arguments.path)
     for entry in sorted(
         entries, key=lambda e: (e.kind is not EntryKind.DIRECTORY, e.name.casefold())
     ):
@@ -733,14 +734,14 @@ async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
 
 
 async def _remove(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
-    await agent.delete_path(arguments.path)
+    card = SdCard(connection)
+    await card.delete_path(arguments.path)
     print(f"deleted {arguments.path}")
 
 
 async def _make_directory(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
-    await agent.create_directory(arguments.path)
+    card = SdCard(connection)
+    await card.create_directory(arguments.path)
     print(f"created {arguments.path}")
 
 
@@ -1396,6 +1397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         RemoteError,
         ConnectionLostError,
         ProtocolError,
+        TransferError,
         cia.CiaError,
         TargetError,
         InputSyntaxError,

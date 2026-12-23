@@ -77,11 +77,6 @@ async def test_the_game_tools_refuse_the_agent(
         ("install_title", {"cia_path": "game.cia"}),
         ("launch_title", {"title_id": "000400000F3D5B00"}),
         ("delete_title", {"title_id": "000400000F3D5B00"}),
-        ("push_file", {"local_path": "game.cia", "sd_path": "/game.cia"}),
-        ("pull_file", {"sd_path": "/game.cia", "local_path": "game.cia"}),
-        ("list_directory", {"sd_path": "/"}),
-        ("delete_path", {"sd_path": "/game.cia"}),
-        ("create_directory", {"sd_path": "/games"}),
     ],
 )
 async def test_the_agent_tools_say_a_game_runs(
@@ -98,6 +93,24 @@ async def test_the_agent_tools_say_a_game_runs(
 
     assert result.is_error
     assert f"runs the game {GAME:016X}, not the agent; stop_game ends it" in text(result)
+
+
+async def test_the_file_tools_reach_the_card_while_a_game_runs(
+    game: str, simulator_state: Path, tmp_path: Path
+) -> None:
+    saves = simulator_state / "sd" / "save.bin"
+    saves.write_bytes(b"level 3")
+    local = tmp_path / "save.bin"
+
+    pulled = await call(
+        "pull_file", {"sd_path": "/save.bin", "local_path": str(local), "host": game}
+    )
+    local.write_bytes(b"level 4")
+    pushed = await call("push_file", {"local_path": str(local), "sd_path": "/", "host": game})
+
+    assert not pulled.is_error, text(pulled)
+    assert not pushed.is_error, text(pushed)
+    assert saves.read_bytes() == b"level 4"
 
 
 async def test_stop_game_without_waiting_ends_the_game(

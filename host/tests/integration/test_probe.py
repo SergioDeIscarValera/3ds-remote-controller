@@ -97,11 +97,6 @@ async def test_a_session_keeps_the_hello_it_began_with(probe_port: int) -> None:
         ["install", "game.cia"],
         ["launch", "000400000F3D5B00"],
         ["delete", "000400000F3D5B00"],
-        ["push", "game.cia", "/"],
-        ["pull", "/game.cia", "."],
-        ["ls", "/"],
-        ["rm", "/game.cia"],
-        ["mkdir", "/games"],
     ],
 )
 def test_the_agent_commands_say_a_game_runs(
@@ -119,6 +114,25 @@ def test_the_agent_commands_say_a_game_runs(
     assert f"runs the game {GAME:016X}, not the agent: rc3ds stop ends it" in (
         capsys.readouterr().err
     )
+
+
+def test_the_files_of_the_card_are_at_hand_while_a_game_runs(
+    probe_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    level = tmp_path / "level.bin"
+    level.write_bytes(b"a new level")
+    back = tmp_path / "back.bin"
+
+    assert run(probe_port, "mkdir", "/games") == 0
+    assert run(probe_port, "push", str(level), "/games/") == 0
+    assert (simulator_state / "sd" / "games" / "level.bin").read_bytes() == b"a new level"
+    assert run(probe_port, "pull", "/games/level.bin", str(back)) == 0
+    assert back.read_bytes() == b"a new level"
+    capsys.readouterr()
+    assert run(probe_port, "ls", "/games") == 0
+    assert capsys.readouterr().out == "        11  level.bin\n"
+    assert run(probe_port, "rm", "/games/level.bin") == 0
+    assert not (simulator_state / "sd" / "games" / "level.bin").exists()
 
 
 def test_stop_ends_the_game_without_waiting(
