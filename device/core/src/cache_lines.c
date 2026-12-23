@@ -1,6 +1,6 @@
-#include "rc3ds/pages.h"
+#include "rc3ds/cache_lines.h"
 
-#define WORDS (RC3DS_PAGE_SIZE / (uint32_t)sizeof(uint32_t))
+#define WORD_SIZE (uint32_t)sizeof(uint32_t)
 #define WORDS_AHEAD 16
 
 /* The words of a line of the cache. An ARM11 is fastest when one instruction moves them all,
@@ -37,12 +37,12 @@ static inline uint32_t rotated(uint32_t word, uint32_t bits)
     return word >> bits | word << (32 - bits);
 }
 
-uint64_t rc3ds_page_digest(const void *page)
+uint64_t rc3ds_lines_digest(const void *lines, uint32_t size)
 {
-    const uint32_t *at = page;
+    const uint32_t *at = lines;
     uint32_t first = 1;
     uint32_t second = 2;
-    for (const uint32_t *end = at + WORDS; at != end;) {
+    for (const uint32_t *end = at + size / WORD_SIZE; at != end;) {
         LINE;
         __builtin_prefetch(at + WORDS_AHEAD);
         LOAD(at);
@@ -59,11 +59,11 @@ uint64_t rc3ds_page_digest(const void *page)
     return (uint64_t)first << 32 | second;
 }
 
-void rc3ds_page_copy(void *to, const void *from)
+void rc3ds_lines_copy(void *to, const void *from, uint32_t size)
 {
     uint32_t *into = to;
     const uint32_t *at = from;
-    for (const uint32_t *end = at + WORDS; at != end;) {
+    for (const uint32_t *end = at + size / WORD_SIZE; at != end;) {
         LINE;
         __builtin_prefetch(at + WORDS_AHEAD);
         LOAD(at);
