@@ -10,6 +10,7 @@
 #define LOWEST_PRIORITY 0x3F
 #define DEFAULT_CORE (-2)
 #define MOST_WAIT_TICKS (SYSCLOCK_ARM11 / 2)
+#define MOST_WAIT_FOR_A_RUN_NS 100000000LL
 #define JOIN_TIMEOUT_NS 1000000000ULL
 
 static struct {
@@ -78,6 +79,20 @@ bool ctr_spare_busy(void)
     if (spare.busy && ctr_clock_now() - spare.began > MOST_WAIT_TICKS)
         ctr_spare_hurry();
     return spare.busy;
+}
+
+void ctr_spare_run(void (*work)(void *context), void *context)
+{
+    if (spare.thread == NULL || ctr_spare_busy()) {
+        work(context);
+        return;
+    }
+    begin(work, context);
+    if (LightEvent_WaitTimeout(&spare.done, MOST_WAIT_FOR_A_RUN_NS) != 0) {
+        ctr_spare_hurry();
+        LightEvent_Wait(&spare.done);
+    }
+    spare.busy = false;
 }
 
 const rc3ds_spare_time *ctr_spare_open(int hurried_priority)

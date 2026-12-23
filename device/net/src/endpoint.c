@@ -94,6 +94,7 @@ static void accept_client(rc3ds_endpoint *endpoint)
         .write = write_all,
         .write_context = &endpoint->client,
         .answering = endpoint->config.answering,
+        .run_large = endpoint->config.run_large,
         .incoming = endpoint->incoming,
         .outgoing = endpoint->outgoing,
     };
