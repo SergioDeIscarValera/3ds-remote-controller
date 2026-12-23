@@ -15,6 +15,7 @@
 - Tells what an error of the SD card means beside its number: nothing with that name, something there already, a directory, a path too long, a full card.
 - `rc3ds reserve MINUTES --for PURPOSE` keeps the console for the project of the directory it runs in. The other projects of the same user on the same host can go on looking at it, but not change what it runs, until `rc3ds release` or the end of the time.
 - `rc3ds discover`, `rc3ds info` and the error of a console that is busy tell which projects use it, since when and with what.
+- `rc3ds input`, `play_input` and scenarios wait for a game that takes up to 10 s over one frame, as one that loads a level does; `rc3ds input --stall SECONDS` changes it. They used to give up after 2 s without a frame. A game that draws frames but reads no input is still told of after 2 s, and a crash or a pause at once.
 
 ### Plugin
 
