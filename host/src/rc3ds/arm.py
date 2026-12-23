@@ -10,8 +10,10 @@ WORD_SIZE = 4
 _BRANCH = 0xEA000000
 _BRANCH_REACH = 0x02000000
 _WORD = struct.Struct("<I")
+_SP = 13
 _LR = 14
 _PC = 15
+_ALWAYS = 0xE
 _NEVER = 0xF
 _LINKS = 0x01000000
 """Set when a branch is a call."""
@@ -148,6 +150,31 @@ def moved(instruction: int, at: int, code: bytes, literal: int) -> tuple[int, by
         address = at + 8 + (offset if instruction & _UP else -offset) & 0xFFFFFFFF
         return _load(condition, _field(instruction, 12), distance), _WORD.pack(address)
     return None if _uses_its_place(instruction) else (instruction, b"")
+
+
+def moved_table_jump(instruction: int, at: int) -> bytes | None:
+    """Code that jumps through a table as an instruction does from another place, whatever its
+    condition is. None if it is no jump by a register from where it stands: add pc, pc, r0,
+    lsl #2 or ldr pc, [pc, r0, lsl #2]."""
+    is_an_addition = instruction & 0x0FFFF010 == 0x008FF000
+    if not is_an_addition and instruction & 0x0FFFF010 != 0x079FF000:
+        return None
+    index = _field(instruction, 0)
+    if index in (_SP, _PC):
+        return None
+    spare = 0 if index else 1
+    look_up = 0xE0800000 if is_an_addition else 0xE7900000
+    words = (
+        0xE24DD008,  # sub sp, sp, #8
+        0xE58D0000 | spare << 12,  # str spare, [sp]
+        _load(_ALWAYS, spare, 12),
+        look_up | spare << 16 | spare << 12 | instruction & 0xFFF,
+        0xE58D0004 | spare << 12,  # str spare, [sp, #4]
+        0xE49D0004 | spare << 12,  # pop {spare}
+        0xE49DF004,  # pop {pc}
+        at + 2 * WORD_SIZE,
+    )
+    return struct.pack(f"<{len(words)}I", *words)
 
 
 def _load(condition: int, register: int, distance: int) -> int:

@@ -10,7 +10,7 @@ island beside the game's code when the stub lies further than a branch reaches.
 from __future__ import annotations
 
 import struct
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 from rc3ds import arm
@@ -48,12 +48,21 @@ _BEFORE = (
     0xE58D0014,  # str r0, [sp, #20]
     0xE8BD500F,  # pop {r0-r3, ip, lr}
 )
+_STOPS = (
+    0xE92D4001,  # push {r0, lr}
+    0xE59F0018,  # ldr r0, number
+    0xE59FE018,  # ldr lr, here
+    0xE12FFF3E,  # blx lr
+    0xE8BD4001,  # pop {r0, lr}
+)
 _LITERAL = 5 * arm.WORD_SIZE
 """From the function's own instruction to the end of the stub."""
 MOST_SIZE = (13 + 2 + 2) * arm.WORD_SIZE
 """How much one hook takes at most, outside its island."""
 MOST_MARK_SIZE = (18 + 1 + 2) * arm.WORD_SIZE
 """How much one mark takes at most, outside its island."""
+MOST_STOP_SIZE = (11 + 8) * arm.WORD_SIZE
+"""How much one stop takes at most, outside its island."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,26 +94,30 @@ class Place:
         return word
 
 
+def places_of(code: Code, is_code: Callable[[int], bool]) -> Iterator[tuple[Place, bool]]:
+    """The instructions of a function, and whether something may come before each: between
+    ldrex and strex nothing may. is_code tells them from the constants beside them, by
+    offset."""
+    reserved = False
+    for offset in range(0, len(code.data) & -_WORD.size, _WORD.size):
+        if is_code(offset):
+            place = Place(code, offset)
+            gives_up = arm.gives_up_a_reservation(place.instruction)
+            yield place, not (reserved or gives_up)
+            reserved = (reserved or arm.reserves(place.instruction)) and not gives_up
+
+
 def writing_places(code: Code, is_code: Callable[[int], bool]) -> tuple[list[Place], bool]:
     """The places of a function where it may write to memory: its stores, and its calls of
-    others. False with them when it has one that must not be marked: between ldrex and strex
-    nothing may come. The first instruction is not among them, as the hook of the function
-    stands there. is_code tells the instructions from the constants beside them, by offset."""
-    places = []
-    reserved, every = False, True
-    for offset in range(0, len(code.data) & -_WORD.size, _WORD.size):
-        place = Place(code, offset)
-        there = place.instruction
-        if not is_code(offset):
-            continue
-        reserved = (reserved or arm.reserves(there)) and not arm.gives_up_a_reservation(there)
-        if not (arm.is_a_store(there) or arm.is_a_call(there)):
-            continue
-        if reserved or arm.gives_up_a_reservation(there):
-            every = False
-        elif offset > 0:
-            places.append(place)
-    return places, every
+    others. False with them when it has one that must not be marked. The first instruction is
+    not among them, as the hook of the function stands there."""
+    writing = [
+        (place, may_be_marked)
+        for place, may_be_marked in places_of(code, is_code)
+        if arm.is_a_store(place.instruction) or arm.is_a_call(place.instruction)
+    ]
+    places = [place for place, may_be_marked in writing if may_be_marked and place.offset > 0]
+    return places, all(may_be_marked for _, may_be_marked in writing)
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,9 +151,40 @@ def stub(code: Code, number: int, enter: int) -> bytes | None:
     return struct.pack("<13I", *_BEFORE, instruction, arm.JUMP, after, number, enter) + literal
 
 
+@dataclass(frozen=True, slots=True)
+class Stops:
+    """Jumps to where the game may stop, laid out like Hooks."""
+
+    data: bytes
+    islands: bytes
+    places: tuple[Place, ...]
+    """In the order of their numbers, from 1."""
+    put_in: tuple[MemoryCopy, ...]
+    take_out: tuple[MemoryCopy, ...]
+
+
 def mark_stub(place: Place, number: int, mark: int) -> bytes | None:
     """The code that notes a mark and then does what the instruction at the place does; None
     when that one only works where it is."""
+    return _before(place, _MARKS, number, mark)
+
+
+def stop_stub(place: Place, number: int, here: int) -> bytes | None:
+    """The code that asks the probe whether to stop before the instruction at the place; None
+    when that one only works where it is."""
+    there = place.instruction
+    jump = arm.moved_table_jump(there, place.address)
+    if jump is None:
+        return _before(place, _STOPS, number, here)
+    to_the_jump = arm.branch(0, 5 * _WORD.size) & 0x0FFFFFFF | there & 0xF0000000
+    after = place.address + _WORD.size
+    words = (*_STOPS, _NOTHING, to_the_jump, arm.JUMP, after, number, here)
+    return struct.pack(f"<{len(words)}I", *words) + jump
+
+
+def _before(place: Place, code: Sequence[int], number: int, function: int) -> bytes | None:
+    """Code of the probe's, which finds a number and a function 16 and 20 bytes after its end,
+    and then the instruction at the place."""
     there = place.instruction
     if arm.is_a_call(there):
         call = arm.moved_call(there, place.address, _WAY_BACK, _LITERAL)
@@ -153,7 +197,8 @@ def mark_stub(place: Place, number: int, mark: int) -> bytes | None:
             return None
         first, (second, literal) = _NOTHING, moved
     after = place.address + _WORD.size
-    return struct.pack("<18I", *_MARKS, first, second, arm.JUMP, after, number, mark) + literal
+    words = (*code, first, second, arm.JUMP, after, number, function)
+    return struct.pack(f"<{len(words)}I", *words) + literal
 
 
 class _Layout:
@@ -240,6 +285,25 @@ def lay_out(
         left_out=tuple(left_out),
         marked=tuple(marked),
         unmarked=tuple(unmarked),
+        put_in=layout.put_in,
+        take_out=layout.take_out,
+    )
+
+
+def lay_out_stops(
+    places: Iterable[Place], here: int, address: int, islands: int, free_islands: int
+) -> Stops:
+    """Has the game call the code at here before each of the places. All must be ones that a
+    jump may take the place of."""
+    layout = _Layout(address, islands, free_islands)
+    stopped = tuple(places)
+    for number, place in enumerate(stopped, 1):
+        if not layout.add(place.address, place.instruction, stop_stub(place, number, here)):
+            raise ValueError(f"the game cannot stop at {place.address:#010x}")
+    return Stops(
+        data=layout.data,
+        islands=layout.islands,
+        places=stopped,
         put_in=layout.put_in,
         take_out=layout.take_out,
     )
