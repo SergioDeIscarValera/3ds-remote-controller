@@ -6,7 +6,11 @@
 
 #define PARTIAL_SUFFIX ".rc3ds-part"
 #define UNITS_CAPACITY (RC3DS_PATH_CAPACITY + sizeof PARTIAL_SUFFIX)
+/* Of a path with its end. The kernel panics when the FS service is given one of 534 bytes,
+   and seems to take 512. */
+#define UNITS_MAX 254u
 #define NO_ROOM_LEFT ((rc3ds_platform_result)0x086044D2)
+#define TOO_LONG ((rc3ds_platform_result)0xE0E046BF)
 #define NOT_UNICODE                                                                                \
     ((rc3ds_platform_result)MAKERESULT(RL_PERMANENT, RS_INVALIDARG, RM_APPLICATION,                \
                                        RD_INVALID_COMBINATION))
@@ -16,17 +20,19 @@ typedef struct {
     FS_Path path;
 } card_path;
 
-static bool make_path(card_path *out, const char *path, const char *suffix)
+static rc3ds_platform_result make_path(card_path *out, const char *path, const char *suffix)
 {
     ssize_t length = utf8_to_utf16(out->units, (const uint8_t *)path, RC3DS_PATH_MAX_LENGTH);
     if (length < 0)
-        return false;
+        return NOT_UNICODE;
     size_t units = (size_t)length;
+    if (units + strlen(suffix) >= UNITS_MAX)
+        return TOO_LONG;
     do
         out->units[units++] = (u16)*suffix;
     while (*suffix++ != '\0');
     out->path = (FS_Path){PATH_UTF16, units * sizeof out->units[0], out->units};
-    return true;
+    return RC3DS_PLATFORM_OK;
 }
 
 static FS_Path whole_card(void)
@@ -44,7 +50,7 @@ static void delete_partial(const ctr_files *state)
     FS_Archive card;
     card_path partial;
 
-    if (!make_path(&partial, state->path, PARTIAL_SUFFIX) ||
+    if (make_path(&partial, state->path, PARTIAL_SUFFIX) != RC3DS_PLATFORM_OK ||
         R_FAILED(FSUSER_OpenArchive(&card, ARCHIVE_SDMC, whole_card())))
         return;
     FSUSER_DeleteFile(card, partial.path);
@@ -56,8 +62,9 @@ static rc3ds_platform_result write_begin(void *context, const char *path)
     ctr_files *state = context;
     card_path partial;
 
-    if (!make_path(&partial, path, PARTIAL_SUFFIX))
-        return NOT_UNICODE;
+    rc3ds_platform_result made = make_path(&partial, path, PARTIAL_SUFFIX);
+    if (made != RC3DS_PLATFORM_OK)
+        return made;
     Result result = open_file(&state->writing, &partial, FS_OPEN_WRITE | FS_OPEN_CREATE);
     if (R_FAILED(result))
         return (rc3ds_platform_result)result;
@@ -106,8 +113,8 @@ static rc3ds_platform_result write_finish(void *context)
 
     Result result = FSFILE_Close(state->writing);
     state->writing = 0;
-    if (!make_path(&partial, state->path, PARTIAL_SUFFIX) || !make_path(&target, state->path, ""))
-        return NOT_UNICODE;
+    make_path(&partial, state->path, PARTIAL_SUFFIX);
+    make_path(&target, state->path, "");
     if (R_SUCCEEDED(result))
         result = move_into_place(&partial, &target);
     return R_SUCCEEDED(result) ? RC3DS_PLATFORM_OK : (rc3ds_platform_result)result;
@@ -134,8 +141,9 @@ static rc3ds_platform_result read_data(void *context, const char *path, uint32_t
     u32 got = 0;
 
     *read = 0;
-    if (!make_path(&full, path, ""))
-        return NOT_UNICODE;
+    rc3ds_platform_result made = make_path(&full, path, "");
+    if (made != RC3DS_PLATFORM_OK)
+        return made;
     Result result = open_file(&file, &full, FS_OPEN_READ);
     if (R_FAILED(result))
         return (rc3ds_platform_result)result;
@@ -173,8 +181,9 @@ static rc3ds_platform_result change(const char *path, Result (*how)(FS_Archive, 
     FS_Archive card;
     card_path full;
 
-    if (!make_path(&full, path, ""))
-        return NOT_UNICODE;
+    rc3ds_platform_result made = make_path(&full, path, "");
+    if (made != RC3DS_PLATFORM_OK)
+        return made;
     Result result = FSUSER_OpenArchive(&card, ARCHIVE_SDMC, whole_card());
     if (R_FAILED(result))
         return (rc3ds_platform_result)result;
@@ -200,8 +209,9 @@ static rc3ds_platform_result list_open(void *context, const char *path)
     ctr_files *state = context;
     card_path full;
 
-    if (!make_path(&full, path, ""))
-        return NOT_UNICODE;
+    rc3ds_platform_result made = make_path(&full, path, "");
+    if (made != RC3DS_PLATFORM_OK)
+        return made;
     Result result = FSUSER_OpenArchive(&state->archive, ARCHIVE_SDMC, whole_card());
     if (R_FAILED(result))
         return (rc3ds_platform_result)result;
