@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequen
 from dataclasses import astuple, dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from rc3ds import ownership
 from rc3ds.arena import Arena, Staged, stage_patch, stage_start
@@ -24,7 +24,10 @@ from rc3ds.dwarf import Dwarf
 from rc3ds.image import Image, ImageError, Item, Key, Kind
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import CrashReportResponse, GameRestartRequest, LiveInfoResponse
-from rc3ds.relink import NewValue, Own, Placed, Plan, Relink, Running
+from rc3ds.relink import NewValue, Placed, Plan, Relink, Running
+
+AnswerT = TypeVar("AnswerT")
+DoneT = TypeVar("DoneT")
 
 RELOADABLE = "__rc3ds_reload__"
 """What probe.mk defines in a game compiled so that its functions can be replaced."""
@@ -185,12 +188,11 @@ class Reloader:
         set, which get the build's initial value.
         """
         began = time.perf_counter()
-        info, crash = await asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        (info, crash), relink = await _meanwhile(asked, partial(self._compare, elf))
+        new = relink.new
         if info.run != self._run.run:
             raise ReloadError("the game was started again meanwhile; reload once more")
-        new = self._builds.keep(elf)
-        _check_reloadable(new, str(elf))
-        relink = self._relink(new, Dwarf.read(new.path))
         set_anew, kept = await self._sort_values(relink, reset)
         waiting: tuple[Key, ...] = ()
         size = 0
@@ -216,14 +218,13 @@ class Reloader:
         """Runs a build from its beginning, in the process of the game that runs: the one
         that runs already, unless it is given another."""
         began = time.perf_counter()
-        info, crash = await asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        (info, crash), relink = await _meanwhile(
+            asked, partial(self._compare, elf, starts_over=True)
+        )
+        new = relink.new
         if info.run != self._run.run:
             raise ReloadError("the game was started again meanwhile; try once more")
-        new = self._loaded if elf is None else self._builds.keep(elf)
-        _check_reloadable(new, str(new.path))
-        dwarf = Dwarf.read(new.path)
-        own = ownership.of(new, dwarf)
-        relink = self._relink(new, dwarf, own)
         stage = partial(stage_start, relink.plan(), info=info)
         staged = await self._write(stage, new, starts_over=True)
         await self._probe.restart_game(
@@ -240,16 +241,19 @@ class Reloader:
         return StartedOver(
             edited=relink.edited,
             added=relink.added,
-            variables=len(own.variables),
+            variables=len(relink.own.variables) if relink.own else 0,
             crash=crash,
             size=len(staged.data),
             seconds=time.perf_counter() - began,
         )
 
-    def _relink(self, new: Image, dwarf: Dwarf, own: Own | None = None) -> Relink:
-        running = self._run.running
+    def _compare(self, elf: Path | None, *, starts_over: bool = False) -> Relink:
+        new = self._loaded if elf is None else self._builds.keep(elf)
+        _check_reloadable(new, str(elf or new.path))
+        dwarf = Dwarf.read(new.path)
+        own = ownership.of(new, dwarf) if starts_over else None
         probes = ownership.is_the_probes(dwarf)
-        return Relink(self._started, new, self._loaded, running, own, probes)
+        return Relink(self._started, new, self._loaded, self._run.running, own, probes)
 
     async def lend(self, data: bytes) -> int:
         """Puts data in the game's memory, where it stays until the next reload."""
@@ -341,6 +345,19 @@ class Reloader:
 
     async def _reserve(self, size: int) -> Arena:
         return Arena(await self._probe.reserve_memory(size), size)
+
+
+async def _meanwhile(
+    asked: asyncio.Future[AnswerT], work: Callable[[], DoneT]
+) -> tuple[AnswerT, DoneT]:
+    """Does some work while the console answers."""
+    await asyncio.sleep(0)
+    try:
+        done = work()
+    except BaseException:
+        asked.cancel()
+        raise
+    return await asked, done
 
 
 def describe(done: Reloaded) -> str:
