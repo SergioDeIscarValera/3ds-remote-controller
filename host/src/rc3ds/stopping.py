@@ -11,7 +11,7 @@ import asyncio
 import struct
 import zlib
 from collections.abc import Awaitable, Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from rc3ds import arm
@@ -255,7 +255,7 @@ class Stopper:
         report = await self._probe.crash_report()
         if report is None:
             return None
-        return replace(report, pc=self._order.stops.stands_for(report.pc))
+        return report.replacing(pc=self._order.stops.stands_for(report.pc))
 
     async def write_registers(self, registers: Registers) -> None:
         """Changes the registers of the stopped game, but for sp and pc."""

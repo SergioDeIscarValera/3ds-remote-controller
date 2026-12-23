@@ -330,7 +330,6 @@ def python_class(message: Message, base: str, type_line: str) -> str:
         f"    {field.name}: {python_field_type(field)}\n" for field in message.fields
     )
     return (
-        "@dataclass(frozen=True, slots=True)\n"
         f"class {pascal_case(message.name)}({base}):\n"
         f"{type_line}"
         f"{PYTHON_TABLE_PREFIX}{table}\n"
@@ -360,7 +359,6 @@ def render_python(schema: Schema) -> str:
     ]
     header = (
         f'"""{BANNER}"""\n\n'
-        "from dataclasses import dataclass\n"
         "from enum import IntEnum\n"
         "from typing import ClassVar\n\n"
         f"from rc3ds.protocol.codec import Field, FieldType, Message{record_import}\n"
