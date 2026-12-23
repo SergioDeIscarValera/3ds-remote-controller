@@ -113,6 +113,16 @@ async def test_what_the_console_refuses_the_guest_hears(shared: Connection) -> N
             await Probe(guest).read_memory(0x10, 4)
 
 
+async def test_who_waits_for_the_console_goes_through_who_gets_it_first(probe_port: int) -> None:
+    async with await session.connect(HOST, probe_port, "the one") as owner:
+        waiting = asyncio.create_task(session.connect(HOST, probe_port, "another"))
+        await asyncio.sleep(0.1)
+        assert not waiting.done()
+
+        async with Sharing(owner), asyncio.timeout(2), await waiting as guest:
+            assert guest.borrowed
+
+
 async def test_a_command_works_meanwhile(
     shared: Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
