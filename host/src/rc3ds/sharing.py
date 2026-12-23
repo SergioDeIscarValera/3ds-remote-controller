@@ -19,6 +19,7 @@ from socket import SOCK_STREAM
 from typing import Self
 
 from rc3ds.connection import Connection
+from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
@@ -36,6 +37,7 @@ from rc3ds.protocol.messages import (
     ScreenshotReadResponse,
     ScreenshotRequest,
     ScreenshotResponse,
+    StopsGoOnRequest,
     StopsSetRequest,
 )
 from rc3ds.screenshot import read_block
@@ -46,6 +48,11 @@ _ENDS = {
     FileWriteAbortRequest.TYPE: FileWriteBeginRequest.TYPE,
     InstallFinishRequest.TYPE: InstallBeginRequest.TYPE,
     InstallAbortRequest.TYPE: InstallBeginRequest.TYPE,
+}
+_UNDO: dict[int, tuple[Message, ...]] = {
+    FileWriteBeginRequest.TYPE: (FileWriteAbortRequest(),),
+    InstallBeginRequest.TYPE: (InstallAbortRequest(),),
+    StopsSetRequest.TYPE: (StopsSetRequest(0, 0, 0, 0, 0, 0), StopsGoOnRequest()),
 }
 _Reply = tuple[int, bytes]
 _SOCKET = "sock"
@@ -110,8 +117,8 @@ class _Guest:
 
 
 class Sharing:
-    """Shares a connection while the block runs. It ends the connection when a guest leaves
-    something unfinished that the console would have given up with its client."""
+    """Shares a connection while the block runs. What a guest leaves unfinished it undoes, as
+    the console does when a client of its own leaves."""
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
@@ -156,8 +163,12 @@ class Sharing:
             self._guests.discard(guest)
             with contextlib.suppress(OSError):
                 writer.close()
-            if guest.unfinished:
-                await self._connection.close()
+            await self._undo(guest)
+
+    async def _undo(self, guest: _Guest) -> None:
+        with contextlib.suppress(Exception):
+            for request in [each for begun in guest.unfinished for each in _UNDO[begun]]:
+                await self._connection.forward(request.TYPE, request.encode())
 
     async def _pass_on(
         self, guest: _Guest, request: FrameHeader, reply: Awaitable[_Reply], begins: bool

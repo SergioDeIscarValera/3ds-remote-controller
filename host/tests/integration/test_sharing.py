@@ -26,6 +26,8 @@ from rc3ds.protocol.messages import (
     PingRequest,
     PingResponse,
     Role,
+    StopsGoOnRequest,
+    StopsSetRequest,
 )
 from rc3ds.screenshot import Mirror, take_whole
 from rc3ds.sharing import Sharing
@@ -42,12 +44,6 @@ async def shared(probe_port: int) -> AsyncIterator[Connection]:
 
 async def guest_of(owner: Connection) -> Connection:
     return await session.connect(HOST, owner.peer_port, "another")
-
-
-async def ping_for_ever(connection: Connection) -> None:
-    async with asyncio.timeout(5):
-        while True:
-            await connection.request(PingRequest(1), PingResponse)
 
 
 async def test_a_program_goes_through_the_one_that_shares(shared: Connection) -> None:
@@ -138,19 +134,51 @@ async def test_guests_lose_the_console_with_the_owner(probe_port: int) -> None:
         assert await sharing.join(HOST, probe_port) is None
 
 
-async def test_what_a_guest_leaves_unfinished_ends_with_the_connection(
-    simulator_port: int,
-) -> None:
+async def test_what_a_guest_leaves_unfinished_is_in_nobodys_way(simulator_port: int) -> None:
     async with await session.connect(HOST, simulator_port, "the one") as owner, Sharing(owner):
         guest = await guest_of(owner)
         await guest.request(FileWriteBeginRequest("/half", 100), FileWriteBeginResponse)
         await guest.close()
 
-        with pytest.raises(ConnectionLostError):
-            await ping_for_ever(owner)
+        async with await guest_of(owner) as after:
+            await Agent(after, client_name="the next").write_file("/whole", b"all of it")
+        assert await Agent(owner, client_name="the one").read_file("/whole") == b"all of it"
 
-    async with await session.connect(HOST, simulator_port, "the next") as after:
-        await Agent(after, client_name="the next").write_file("/whole", b"all of it")
+
+async def test_the_game_forgets_the_stops_of_a_guest_that_vanished() -> None:
+    asked: list[tuple[int, bytes]] = []
+
+    async def agree(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(asyncio.IncompleteReadError):
+            while True:
+                request = FrameHeader.decode(await reader.readexactly(HEADER_SIZE))
+                asked.append((request.type, await reader.readexactly(request.payload_length)))
+                answer = replace(request, kind=FrameKind.RESPONSE, payload_length=0)
+                writer.write(answer.encode())
+        writer.close()
+
+    server = await asyncio.start_server(agree, HOST, 0)
+    async with (
+        server,
+        await Connection.open(*server.sockets[0].getsockname()) as owner,
+        Sharing(owner),
+    ):
+        guest = await sharing.join(HOST, owner.peer_port)
+        assert guest is not None
+        stops = StopsSetRequest(0, 0, 3, 0, 0, 1)
+        nothing = StopsSetRequest(0, 0, 0, 0, 0, 0)
+        await guest.forward(stops.TYPE, stops.encode())
+        await guest.close()
+
+        async with asyncio.timeout(5):
+            while len(asked) < 3:
+                await asyncio.sleep(0.01)
+
+    assert asked == [
+        (stops.TYPE, stops.encode()),
+        (nothing.TYPE, nothing.encode()),
+        (StopsGoOnRequest.TYPE, b""),
+    ]
 
 
 async def test_a_guest_that_finished_leaves_the_connection_open(simulator_port: int) -> None:
