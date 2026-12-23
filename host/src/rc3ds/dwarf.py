@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import struct
 from bisect import bisect_right
-from collections.abc import Iterator, Mapping
+from collections.abc import Container, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 _COMPILE_UNIT = 0x11
 _VARIABLE = 0x34
@@ -26,14 +26,22 @@ _RECORDS = {_STRUCTURE, _CLASS, _UNION}
 _POINTERS = {_POINTER, _REFERENCE, _RVALUE_REFERENCE}
 _QUALIFIERS = {_TYPEDEF, _CONST, _VOLATILE, _RESTRICT, _ATOMIC}
 _SCOPES = {_NAMESPACE, _FUNCTION, *_RECORDS}
+_INLINED, _CALL, _CALL_BEFORE_DWARF_5 = 0x1D, 0x48, 0x4109
+_NOT_DEFINED_WITHIN = {_ARRAY, _ENUMERATION, _SUBROUTINE, _INLINED, _CALL, _CALL_BEFORE_DWARF_5}
+"""Entries with no function nor variable of their own in them: what is in a call that was
+inlined is described with its function as well."""
 
-_AT_LOCATION, _AT_NAME, _AT_BYTE_SIZE, _AT_CONST_VALUE = 0x02, 0x03, 0x0B, 0x1C
+_AT_SIBLING, _AT_LOCATION, _AT_NAME, _AT_BYTE_SIZE, _AT_CONST_VALUE = 0x01, 0x02, 0x03, 0x0B, 0x1C
 _AT_COMP_DIR = 0x1B
 _AT_UPPER_BOUND, _AT_PRODUCER, _AT_COUNT, _AT_MEMBER_LOCATION = 0x2F, 0x25, 0x37, 0x38
 _AT_ENCODING, _AT_SPECIFICATION, _AT_TYPE, _AT_ABSTRACT_ORIGIN = 0x3E, 0x47, 0x49, 0x31
 _AT_BIT_SIZE, _AT_DATA_BIT_OFFSET, _AT_LOW_PC = 0x0D, 0x6B, 0x11
 
+_FORM_REF4 = 0x13
 _OP_ADDR = 0x03
+_AT_DECLARATION = 0x3C
+_FIELD = -_MEMBER
+"""A member that each object has, and not one of the class, which is a variable."""
 _UNIT_TYPE_COMPILE = 1
 _RELOADABLE_OPTION = "-flive-patching"
 """What only the game's own files are compiled with, through probe.mk."""
@@ -123,7 +131,16 @@ class Variable:
     """Where the debugging information describes its type."""
 
 
-_Abbreviation = tuple[int, bool, tuple[tuple[int, int, int], ...]]
+class _Abbreviation(NamedTuple):
+    """How the entries that name it are laid out."""
+
+    tag: int
+    has_children: bool
+    attributes: tuple[tuple[int, int, int], ...]
+    size: int | None
+    """What their values take; None when it depends on the values."""
+    sibling: int | None
+    """Where among their values is the one that tells where the next after its children is."""
 
 
 @dataclass(slots=True)
@@ -160,9 +177,7 @@ class Unit:
         """Those with a place in memory, function statics included."""
         found = []
         described: dict[int, tuple[str, int | None]] = {}
-        for entry, scope in self._entries():
-            if entry.tag not in (_VARIABLE, _MEMBER):
-                continue
+        for entry, scope in self._entries({_VARIABLE, _MEMBER}):
             name = entry.values.get(_AT_NAME)
             kind = entry.values.get(_AT_TYPE)
             if name is not None:
@@ -179,22 +194,37 @@ class Unit:
         """Where its functions start."""
         return [
             entry.values[_AT_LOW_PC]
-            for entry, _ in self._entries()
-            if entry.tag == _FUNCTION and _AT_LOW_PC in entry.values
+            for entry, _ in self._entries({_FUNCTION})
+            if _AT_LOW_PC in entry.values
         ]
 
-    def _entries(self) -> Iterator[tuple[_Entry, tuple[str, ...]]]:
+    def _entries(self, tags: Container[int]) -> Iterator[tuple[_Entry, tuple[str, ...]]]:
+        """Those with one of the tags, and the names of what each is in. The others are the
+        most by far, and are gone past unread where that can be."""
+        dwarf, abbreviations = self._dwarf, self._abbreviations
         scopes: list[tuple[str, ...]] = [()]
         at = self._first
         while at < self._end and scopes:
-            entry = self._dwarf._entry(at, self._header, self._abbreviations)
-            at = entry.end
-            if entry.tag == 0:
+            shape, values = dwarf._shape_at(at, abbreviations)
+            if shape is None:
                 scopes.pop()
+                at = values
                 continue
-            yield entry, scopes[-1]
-            if entry.has_children:
-                name = entry.values.get(_AT_NAME) if entry.tag in _SCOPES else None
+            tag, has_children, _, size, sibling = shape
+            if sibling is not None and tag in _NOT_DEFINED_WITHIN:
+                at = self._start + dwarf._word_at(values + sibling)
+                continue
+            name = None
+            if size is not None and tag not in tags and not (has_children and tag in _SCOPES):
+                at = values + size
+            else:
+                entry = dwarf._entry(at, self._header, abbreviations)
+                at = entry.end
+                if tag in tags:
+                    yield entry, scopes[-1]
+                if tag in _SCOPES:
+                    name = entry.values.get(_AT_NAME)
+            if has_children:
                 scopes.append((*scopes[-1], name) if name else scopes[-1])
 
 
@@ -377,16 +407,31 @@ class Dwarf:
             table = self._tables[offset] = dict(_abbreviations(self._abbrev, offset))
         return table
 
+    def _shape_at(
+        self, at: int, table: Mapping[int, _Abbreviation]
+    ) -> tuple[_Abbreviation | None, int]:
+        """How the entry there is laid out, None if it ends its siblings, and where its
+        values start."""
+        code = self._info[at]
+        if code < 0x80:
+            at += 1
+        else:
+            code, at = _uleb(self._info, at)
+        return (table[code] if code else None), at
+
+    def _word_at(self, at: int) -> int:
+        word: int = _WORD.unpack_from(self._info, at)[0]
+        return word
+
     def _entry(self, at: int, header: _Header, table: Mapping[int, _Abbreviation]) -> _Entry:
         offset = at
-        code, at = _uleb(self._info, at)
-        if code == 0:
+        shape, at = self._shape_at(at, table)
+        if shape is None:
             return _Entry(offset, 0, False, {}, at)
-        tag, has_children, attributes = table[code]
         values: dict[int, Any] = {}
-        for attribute, form, constant in attributes:
+        for attribute, form, constant in shape.attributes:
             values[attribute], at = self._value(form, constant, at, header)
-        return _Entry(offset, tag, has_children, values, at)
+        return _Entry(offset, shape.tag, shape.has_children, values, at)
 
     def _value(self, form: int, constant: int, at: int, header: _Header) -> tuple[Any, int]:
         info = self._info
@@ -394,7 +439,7 @@ class Dwarf:
         if fixed is not None:
             return fixed.unpack_from(info, at)[0], at + fixed.size
         match form:
-            case 0x13:  # ref4
+            case _ if form == _FORM_REF4:
                 return header.start + _WORD.unpack_from(info, at)[0], at + 4
             case 0x0E:  # strp
                 return _text(self._strings, _WORD.unpack_from(info, at)[0]), at + 4
@@ -445,12 +490,17 @@ _FIXED = {
     0x17: _WORD,  # sec_offset
     0x20: struct.Struct("<Q"),  # ref_sig8
 }
+_SIZES = {
+    **{form: each.size for form, each in _FIXED.items()},
+    **{_FORM_REF4: 4, 0x0E: 4, 0x1F: 4, 0x19: 0, 0x21: 0, 0x11: 1, 0x12: 2, 0x1E: 16},
+}
+"""What the values of a form take, for the forms where that is always the same."""
 
 
 def _members(children: list[_Entry]) -> Iterator[Member]:
     for each in children:
         values = each.values
-        if each.tag not in (_MEMBER, _INHERITANCE) or _AT_TYPE not in values:
+        if each.tag not in (_FIELD, _INHERITANCE) or _AT_TYPE not in values:
             continue
         offset = values.get(_AT_MEMBER_LOCATION, 0)
         if not isinstance(offset, int):
@@ -494,7 +544,22 @@ def _abbreviations(data: bytes, at: int) -> Iterator[tuple[int, _Abbreviation]]:
             if attribute == 0 and form == 0:
                 break
             attributes.append((attribute, form, constant))
-        yield code, (tag, has_children, tuple(attributes))
+        yield code, _abbreviation(tag, has_children, tuple(attributes))
+
+
+def _abbreviation(
+    tag: int, has_children: bool, attributes: tuple[tuple[int, int, int], ...]
+) -> _Abbreviation:
+    size: int | None = 0
+    sibling = None
+    for attribute, form, _ in attributes:
+        if attribute == _AT_SIBLING and form == _FORM_REF4:
+            sibling = size
+        of_the_form = _SIZES.get(form)
+        size = None if size is None or of_the_form is None else size + of_the_form
+    if tag == _MEMBER and all(attribute != _AT_DECLARATION for attribute, _, _ in attributes):
+        tag = _FIELD
+    return _Abbreviation(tag, has_children, attributes, size, sibling)
 
 
 def _uleb(data: bytes, at: int) -> tuple[int, int]:
