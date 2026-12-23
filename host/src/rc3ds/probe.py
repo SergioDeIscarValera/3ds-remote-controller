@@ -4,7 +4,6 @@ import asyncio
 import time
 from collections.abc import Iterator, Sequence
 
-from rc3ds import screenshot
 from rc3ds.connection import Connection
 from rc3ds.protocol.messages import (
     CrashKind,
@@ -58,7 +57,6 @@ from rc3ds.protocol.messages import (
     RecordingStatusResponse,
     RecordingStopRequest,
     RecordingStopResponse,
-    ScreenshotEncoding,
     SlowestFrameRequest,
     SlowestFrameResponse,
     StateReadRequest,
@@ -70,7 +68,7 @@ from rc3ds.protocol.messages import (
     StopsStatusRequest,
     StopsStatusResponse,
 )
-from rc3ds.screenshot import Screenshot
+from rc3ds.screenshot import Mirror, Screenshot
 
 REFRESH_SECONDS = 1 / 60
 INPUT_POLL_SECONDS = (0.005, 0.25)
@@ -367,11 +365,10 @@ class Probe:
         """Lets a game that is stopped in the middle of a frame go on."""
         await self._connection.request(StopsGoOnRequest(), StopsGoOnResponse)
 
-    async def screenshot(
-        self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
-    ) -> Screenshot:
-        """Both screens as they show now."""
-        return await screenshot.take(self._connection, encoding)
+    async def screenshot(self, mirror: Mirror | None = None) -> Screenshot:
+        """Both screens as they show now. A mirror spares it what did not change since the one
+        before that it was given to."""
+        return await (mirror or Mirror()).look(self._connection)
 
 
 def _parts(address: int, size: int, most: int) -> Iterator[tuple[int, int]]:

@@ -11,9 +11,7 @@ import sys
 import zlib
 from array import array
 from dataclasses import dataclass
-from functools import cache
-from itertools import accumulate
-from operator import add
+from functools import cache, lru_cache
 
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import PixelFormat
@@ -49,14 +47,26 @@ def pixel_size(pixel_format: PixelFormat) -> int:
 
 
 def undo_difference(data: bytes, pixel_size: int) -> bytes:
-    """Undoes the lz4_delta filter: each byte had the same byte of the pixel before taken away."""
-    restored = bytearray(len(data))
-    low_byte = (0xFF).__and__
-    for channel in range(pixel_size):
-        restored[channel::pixel_size] = bytes(
-            map(low_byte, accumulate(data[channel::pixel_size], add))
-        )
-    return bytes(restored)
+    """Undoes the lz4_delta filter: each byte had the same byte of the pixel before taken away.
+
+    Each pixel is the sum of all differences up to its own. Added to themselves a pixel on,
+    then two, then four, all of them have their sums at once.
+    """
+    size, shift = len(data), 8 * pixel_size
+    low, high = _byte_masks(size)
+    every = low | high
+    sums = int.from_bytes(data, "little")
+    while shift < 8 * size:
+        before = sums << shift & every
+        sums = (sums & low) + (before & low) ^ (sums ^ before) & high
+        shift *= 2
+    return sums.to_bytes(size, "little")
+
+
+@lru_cache(maxsize=4)
+def _byte_masks(size: int) -> tuple[int, int]:
+    """The low seven bits of so many bytes, and the highest bit of each."""
+    return int.from_bytes(b"\x7f" * size, "little"), int.from_bytes(b"\x80" * size, "little")
 
 
 def screen_image(data: bytes, pixel_format: PixelFormat, width: int, height: int) -> Image:

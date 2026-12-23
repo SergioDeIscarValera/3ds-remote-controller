@@ -10,7 +10,18 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery, golden, metrics, session, state, symbols
+from rc3ds import (
+    cli,
+    connection,
+    crash,
+    discovery,
+    golden,
+    metrics,
+    screenshot,
+    session,
+    state,
+    symbols,
+)
 from rc3ds.agent import Agent
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
@@ -25,6 +36,7 @@ from rc3ds.protocol.messages import (
     ScreenshotEncoding,
 )
 from rc3ds.screens import Image, png
+from rc3ds.screenshot import Mirror, Screenshot
 from tests.test_cia import build_cia
 from tests.test_symbols import ARM_BL, arm, fake_places, write_elf
 
@@ -239,18 +251,32 @@ def png_size(path: Path) -> tuple[int, int]:
     return width, height
 
 
-@pytest.mark.parametrize("encoding", list(ScreenshotEncoding))
-async def test_a_screenshot_shows_both_screens_upright(
-    probe_port: int, encoding: ScreenshotEncoding
-) -> None:
-    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
-        shot = await Probe(connection).screenshot(encoding)
-
+def assert_shows_the_pattern(shot: Screenshot) -> None:
     assert (shot.top.width, shot.top.height) == (400, 240)
     assert (shot.bottom.width, shot.bottom.height) == (320, 240)
     assert shot.top.rgb == expected_top()
     assert shot.bottom.rgb == expected_bottom()
     assert shot.between_frames
+
+
+async def test_a_screenshot_shows_both_screens_upright(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert_shows_the_pattern(await Probe(connection).screenshot())
+
+
+@pytest.mark.parametrize("encoding", list(ScreenshotEncoding))
+async def test_a_screenshot_comes_whole_from_builds_that_tell_no_changes(
+    probe_port: int, encoding: ScreenshotEncoding
+) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert_shows_the_pattern(await screenshot.take_whole(connection, encoding))
+
+
+async def test_a_mirror_keeps_what_did_not_change(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        mirror = Mirror()
+        assert_shows_the_pattern(await mirror.look(connection))
+        assert_shows_the_pattern(await mirror.look(connection))
 
 
 def test_screenshot_saves_both_screens_stacked(
