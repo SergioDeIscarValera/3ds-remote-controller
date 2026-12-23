@@ -591,7 +591,7 @@ In the emulator the medians were 235, 274, 394 and 192 ms for the last four, ove
 | A crash, then 20 frames back, and on | console | alive again, then the same crash in the same frame |
 | A crash, 20 frames back, then a reload with the fix, and on | console | the game goes past the frame that crashed |
 | A crash, then a reload with the fix | console | the game goes on from the frame that crashed |
-| A recorded game | console | no late frame in the 3 s watched |
+| A recorded game | console | CPU median 0.85 ms a frame without recording, 0.89 ms with it; one frame of about a hundred takes 50 ms, in which a moment is kept, 33 ms of work. No other frame is late |
 | Loop over the frames that lead to that crash, then a reload with the fix | Azahar | the loop crashes and starts again each time; with the fix the game goes past frame 60 and plays on |
 | `rc3ds rewind --to-change the_world.bounces` | Azahar | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
 | A game that streams sound through ndsp, taken back and looped | Azahar | the buffers go on in turn |
@@ -617,7 +617,16 @@ A soak that reloaded, rewound and started the game over hung the console at its 
 
 libctru takes an event from the kernel each time it opens GSP, and `gspExit` does not close it. The kernel gives a program 32. The process had opened GSP as it started, and had started over once in a first test, 12 times in a second and 19 in this one: 33 events. The last call failed, nothing looks at its result, and libctru's thread for the GPU, of priority `0x1A`, then waits for a handle that is not there. The wait returns at once, for ever, and no other thread of the game runs again: neither the main one nor the probe's.
 
-The probe now closes the event of the time before as GSP opens again.
+The probe now closes the event of the time before as GSP opens again. The same soak then ran for ten minutes, until it was told to stop, over Wi-Fi:
+
+| Step | Times | Median | Slowest |
+|---|---|---|---|
+| Reload one of two builds in turn | 1,234 | 178 ms | 698 ms |
+| Go up to 300 frames back | 411 | 139 ms | 821 ms |
+| Screenshot | 176 | 153 ms | 702 ms |
+| Start over | 49 | 175 ms | 729 ms |
+
+The game answered after each of them, and its heap held 54,488 bytes at the end.
 
 ## Azahar
 

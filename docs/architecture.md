@@ -384,7 +384,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
 | A changed build into the running game | 187 ms, against 11.8 s to return, install and launch | under 500 ms |
-| Recording a game | not measured on a console yet | under 2% of its time |
+| Recording a game | 0.04 ms a frame, and 33 ms in one frame of about a hundred, when it keeps a moment: 2.2% of the time of the example game | under 2% of its time |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
 
