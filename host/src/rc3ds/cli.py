@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import codecs
+import math
 import os
 import posixpath
 import signal
@@ -53,6 +54,7 @@ from rc3ds.dwarf import DwarfError
 from rc3ds.image import ImageError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
 from rc3ds.probe import (
+    FRAME_STALL_SECONDS,
     HELD_INPUT,
     MOST_FRAMES_A_STEP,
     FrameStalledError,
@@ -664,6 +666,16 @@ def _count(text: str) -> int:
     return count
 
 
+def _patience(text: str) -> float:
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = 0
+    if not 0 < seconds < math.inf:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds over 0")
+    return seconds
+
+
 def _seconds(text: str) -> float:
     try:
         seconds = float(text)
@@ -696,7 +708,7 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
         return
-    if not await probe.plays_out_input():
+    if not await probe.plays_out_input(arguments.stall):
         print(f"queued {played}: {HELD_INPUT}")
         return
     print(f"played {played}, in {time.monotonic() - started:.2f} s")
@@ -940,6 +952,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     play.add_argument(
         "--screenshot", type=Path, metavar="FILE", help="save both screens once the steps played"
+    )
+    play.add_argument(
+        "--stall",
+        type=_patience,
+        default=FRAME_STALL_SECONDS,
+        metavar="SECONDS",
+        help="how long the game may stay in one frame, such as one that loads, before this gives "
+        f"up on it (default: {FRAME_STALL_SECONDS:g})",
     )
     play.set_defaults(run=_input)
 

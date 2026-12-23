@@ -80,8 +80,12 @@ REFRESH_SECONDS = 1 / 60
 INPUT_POLL_SECONDS = (0.005, 0.25)
 """The shortest and longest pause between two looks at input still playing."""
 INPUT_STALL_SECONDS = 2.0
+"""How long a game may read no input while its frames go by, which may be on a loading screen."""
+FRAMES_WITHOUT_INPUT = 30
+"""How many frames go by at least before that: a game reads none in the middle of a long one."""
 FRAME_POLL_SECONDS = 0.005
-FRAME_STALL_SECONDS = 2.0
+FRAME_STALL_SECONDS = 10.0
+"""How long a game may stay in one frame, such as one that loads or works out something."""
 CRASH_LOOK_SECONDS = 0.1
 """How long a frame may take before the game is asked whether it crashed."""
 MAIN_LOOP_SECONDS = 10.0
@@ -250,34 +254,61 @@ class Probe(SdCard):
     async def input_status(self) -> InputStatusResponse:
         return await self._connection.request(InputStatusRequest(), InputStatusResponse)
 
-    async def wait_for_input(self, stall_seconds: float = INPUT_STALL_SECONDS) -> None:
+    async def wait_for_input(
+        self,
+        stall_seconds: float = INPUT_STALL_SECONDS,
+        frame_seconds: float = FRAME_STALL_SECONDS,
+    ) -> None:
         """Returns once every step has played and the game has started the frame after the
         last, where it copies the values it watches, so a read of its state shows the input.
 
-        Raises InputStalledError when the game reads no input for stall_seconds,
-        which is what a game stuck in a loading screen or hung looks like.
+        Raises InputStalledError when the game crashes before that, reads no input for
+        stall_seconds of frames that go by, or stays in one for frame_seconds.
         """
         status = await self.input_status()
         scans, progressed = status.scans, time.monotonic()
         while status.remaining_frames:
-            if time.monotonic() - progressed > stall_seconds:
-                raise InputStalledError(
-                    f"the game read no input for {stall_seconds:g} s, "
-                    f"with {status.remaining_frames} frames of input left"
-                )
-            await asyncio.sleep(input_pause(status.remaining_frames))
+            if time.monotonic() - progressed > CRASH_LOOK_SECONDS:
+                stalled = await self._reads_no_input(scans, stall_seconds, frame_seconds)
+                if stalled is not None:
+                    left = status.remaining_frames
+                    frames = "1 frame" if left == 1 else f"{left} frames"
+                    raise InputStalledError(f"{stalled}, with {frames} of input left")
+            else:
+                await asyncio.sleep(input_pause(status.remaining_frames))
             status = await self.input_status()
             if status.scans != scans:
                 scans, progressed = status.scans, time.monotonic()
-        await self._frame_after((await self.frame_control()).frame, stall_seconds)
+        await self._frame_after((await self.frame_control()).frame, frame_seconds)
 
-    async def plays_out_input(self) -> bool:
+    async def _reads_no_input(
+        self, scans: int, stall_seconds: float, frame_seconds: float
+    ) -> str | None:
+        """Why the game reads no input, or None once it has read some again."""
+        first = frame = (await self.frame_control()).frame
+        began = entered = time.monotonic()
+        while (await self.input_status()).scans == scans:
+            if await self.crash_report() is not None:
+                return "the game crashed"
+            now, status = time.monotonic(), await self.frame_control()
+            if status.held:
+                return "the game is held"
+            if status.frame != frame:
+                frame, entered = status.frame, now
+            if frame - first >= FRAMES_WITHOUT_INPUT and now - began > stall_seconds:
+                return f"the game read no input for {stall_seconds:g} s"
+            if now - entered > frame_seconds:
+                return f"the game has been in frame {frame} for {frame_seconds:g} s"
+            await asyncio.sleep(CRASH_LOOK_SECONDS)
+        return None
+
+    async def plays_out_input(self, frame_seconds: float = FRAME_STALL_SECONDS) -> bool:
         """Waits for the input as wait_for_input does. False when the game is held, maybe by
         another program and in the middle of it: what is left plays on the frames it steps."""
         if not await self.runs_freely():
             return False
         try:
-            await self.wait_for_input()
+            await self.wait_for_input(frame_seconds=frame_seconds)
         except (InputStalledError, FrameStalledError):
             if await self.runs_freely():
                 raise
