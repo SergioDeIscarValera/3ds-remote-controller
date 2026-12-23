@@ -17,9 +17,9 @@ CFLAGS   := -std=c17 -g -O1 $(WARNINGS) $(SANITIZE) -DRC3DS_PROBE -I$(CORE)/incl
 VENDOR_CFLAGS := -std=c17 -g -O1 -Wall -Wextra -Wpedantic -Werror $(SANITIZE)
 VENDORED := $(BUILD)/monocypher.o
 
-SHARED   := src/arguments.c src/test_screens.c $(wildcard $(CORE)/src/*.c) $(wildcard $(NET)/src/*.c) \
+SHARED   := src/arguments.c src/test_screens.c src/stdio_file_system.c $(wildcard $(CORE)/src/*.c) $(wildcard $(NET)/src/*.c) \
             $(wildcard $(SCREENS)/src/*.c) $(wildcard $(FILES)/src/*.c) $(LZ4)/lz4.c
-AGENT_SOURCES := src/main.c src/posix_platform.c src/agent_screens.c src/stdio_file_system.c \
+AGENT_SOURCES := src/main.c src/posix_platform.c src/agent_screens.c \
                  $(wildcard $(AGENT)/src/*.c)
 PROBE_SOURCES := src/probe_main.c src/game_memory.c src/game_recording.c src/game_trace.c src/game_stops.c $(wildcard $(PROBE)/src/*.c)
 HEADERS  := $(wildcard src/*.h) $(wildcard $(CORE)/include/rc3ds/*.h) \

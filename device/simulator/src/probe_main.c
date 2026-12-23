@@ -10,6 +10,7 @@
 #include "rc3ds/keys.h"
 #include "rc3ds/probe.h"
 #include "rc3ds_game.h"
+#include "stdio_file_system.h"
 #include "test_screens.h"
 
 #include <netinet/in.h>
@@ -307,12 +308,16 @@ int main(int argc, char **argv)
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     static rc3ds_keys keys;
-    char sd[SD_PATH_CAPACITY];
+    static char sd[SD_PATH_CAPACITY];
+    static rc3ds_stdio_files card = {.root = sd};
+    static rc3ds_file_system files;
     uint16_t port;
     const char *directory;
     if (!simulator_arguments(argc, argv, &port, &directory))
         return 2;
 
+    snprintf(sd, sizeof sd, "%s/sd", directory);
+    files = rc3ds_stdio_file_system(&card);
     rc3ds_log_init(&sim.log);
     rc3ds_input_init(&sim.input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&sim.crashes);
@@ -333,10 +338,10 @@ int main(int argc, char **argv)
         .recording = open_recording(&live, &sim.values, &sim.input, &sim.pacer, &sim.crashes),
         .profile = game_trace_open(&live),
         .stops = game_stops_open(),
+        .files = &files,
     };
     start_over(&sim.pacer, false, &sim.values);
     rc3ds_probe_init(&probe, &probe_config);
-    snprintf(sd, sizeof sd, "%s/sd", directory);
     rc3ds_keys_init(&keys, sd, random_bytes);
     rc3ds_endpoint_config config = {
         .bind_address = INADDR_LOOPBACK,
