@@ -154,18 +154,18 @@ class Probe:
 
     @in_turn
     async def step(
-        self, frames: int = 1, stall_seconds: float = FRAME_STALL_SECONDS
+        self, frames: int = 1, stall_seconds: float = FRAME_STALL_SECONDS, *, hurry: bool = False
     ) -> FrameControlResponse:
-        """Runs frames frames from where the game is, then returns once it holds again.
+        """Runs frames frames from where the game is, then returns once it holds again. In a
+        hurry, those that it recorded do not wait for the display.
 
         Input played meanwhile is read once a frame, so the same input and steps
         from the same frame give the same frames.
         """
         if not 1 <= frames <= MOST_FRAMES_A_STEP:
             raise ValueError(f"a step runs 1 to {MOST_FRAMES_A_STEP} frames, not {frames}")
-        return await self._until_held(
-            await self.frame_control(FrameAction.STEP, frames), stall_seconds
-        )
+        action = FrameAction.HURRY if hurry else FrameAction.STEP
+        return await self._until_held(await self.frame_control(action, frames), stall_seconds)
 
     async def step_and_look(self, frames: int, mirror: Mirror) -> Screenshot:
         """Runs frames frames from where the game is held, and gives what both screens show

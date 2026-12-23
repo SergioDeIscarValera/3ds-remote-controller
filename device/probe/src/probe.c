@@ -186,12 +186,16 @@ static void handle_frame_control(void *context, const rc3ds_request *request)
         rc3ds_pacer_pause(pacer);
         break;
     case RC3DS_FRAME_ACTION_STEP:
+    case RC3DS_FRAME_ACTION_HURRY:
         if (order.frames == 0 || order.frames == RC3DS_PACER_FREE) {
             rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT,
                                "a step runs 1 to 4294967294 frames");
             return;
         }
-        rc3ds_pacer_step(pacer, order.frames);
+        if (order.action == RC3DS_FRAME_ACTION_HURRY)
+            rc3ds_pacer_hurry(pacer, order.frames);
+        else
+            rc3ds_pacer_step(pacer, order.frames);
         break;
     default:
         rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT, "unknown frame action");

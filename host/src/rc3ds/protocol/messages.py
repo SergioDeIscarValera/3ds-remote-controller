@@ -66,6 +66,7 @@ class FrameAction(IntEnum):
     RUN = 1
     PAUSE = 2
     STEP = 3
+    HURRY = 4
 
 
 class RecorderMode(IntEnum):

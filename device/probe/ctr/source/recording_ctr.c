@@ -87,7 +87,7 @@ static struct {
     const rc3ds_moment *destination;
     uint32_t to_run;
     uint32_t hurry_until;
-    bool hurries;
+    bool replays;
     s32 priority;
     atomic_bool go;
     rc3ds_memory_range added[ADDED_MOST];
@@ -131,9 +131,15 @@ void __wrap_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param)
     __real_aptHook(cookie, callback, param);
 }
 
+static bool hurries(void)
+{
+    return recording.replays &&
+           (recording.frame < recording.hurry_until || rc3ds_pacer_hurries(recording.pacer));
+}
+
 bool ctr_recording_hurries(void)
 {
-    return recording.hurries && ctr_on_the_main_thread();
+    return hurries() && ctr_on_the_main_thread();
 }
 
 bool __wrap_C3D_FrameBegin(u8 flags)
@@ -323,19 +329,12 @@ static bool records(void)
     return mode() != RC3DS_RECORDER_OFF;
 }
 
-/* What a replay takes is no measure of the game. */
-static void hurry_or_not(void)
-{
-    recording.hurries = mode() == RC3DS_RECORDER_REPLAYS && recording.frame < recording.hurry_until;
-    if (recording.hurries)
-        ctr_metrics_held();
-}
-
 void ctr_recording_frame(uint32_t frame)
 {
     recording.frame = frame;
     recording.ended = recording.recorder == NULL ? RC3DS_RECORDER_NOWHERE
                                                  : rc3ds_recorder_records(recording.recorder);
+    recording.replays = false;
     if (!records())
         return;
     if (ctr_threads_changed())
@@ -344,7 +343,9 @@ void ctr_recording_frame(uint32_t frame)
     LightLock_Lock(&recording.guard);
     rc3ds_recorder_order order = rc3ds_recorder_frame(recording.recorder, frame);
     LightLock_Unlock(&recording.guard);
-    hurry_or_not();
+    recording.replays = mode() == RC3DS_RECORDER_REPLAYS;
+    if (hurries()) /* its time is no measure of the game */
+        ctr_metrics_held();
     switch (order) {
     case RC3DS_RECORDER_GO_ON:
         return;
