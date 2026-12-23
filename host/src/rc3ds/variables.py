@@ -28,7 +28,6 @@ from rc3ds.dwarf import (
     Unit,
     Variable,
 )
-from rc3ds.image import Image
 from rc3ds.probe import MOST_BYTES_A_READ, Probe
 from rc3ds.relink import Relink, Running
 from rc3ds.reload import load_run
@@ -90,8 +89,8 @@ class Variables:
         if known is not None:
             builds.keep(known)
         run = load_run(builds, (await probe.live_info()).run)
-        started = await builds.running(probe) if run is None else _read(builds.find(run.started))
-        loaded = started if run is None else _read(builds.find(run.loaded))
+        started = await builds.running(probe) if run is None else builds.read(run.started)
+        loaded = started if run is None else builds.read(run.loaded)
         if started is None or loaded is None:
             raise VariableError(
                 "the running game is none of the builds this host knows; install it with "
@@ -365,10 +364,6 @@ class Variables:
 def _is_character(kind: Type | None) -> bool:
     """Whether it is a char: uint8_t and int8_t are numbers, though compiled the same."""
     return isinstance(kind, Base) and kind.name == "char"
-
-
-def _read(path: Path | None) -> Image | None:
-    return None if path is None else Image.read(path)
 
 
 def _whole_number(

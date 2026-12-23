@@ -12,6 +12,7 @@ import os
 import tempfile
 import time
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 from rc3ds.connection import RemoteError
@@ -23,6 +24,8 @@ CODE_ADDRESS = 0x00100000
 """Where the system puts every game's code."""
 MOST_BUILDS = 12
 """How many builds of a title are kept; the ones used longest ago go first."""
+_MOST_READ = 6
+"""How many are at hand once read: a game that is changed goes from one to the next."""
 
 
 def default_directory() -> Path:
@@ -38,7 +41,8 @@ class Builds:
 
     def keep(self, elf: Path) -> Image:
         """Copies a build here unless it is here already, and reads it. The copy tells when it
-        was built, and when it was used last."""
+        was built, and when it was used last. The image is of the copy, as the project's own
+        ELF is soon that of another build."""
         image = Image.read(elf)
         code = image.code.data
         kept = self.directory / f"{image.digest:08x}-{zlib.crc32(code):08x}-{len(code):x}.elf"
@@ -52,11 +56,16 @@ class Builds:
             built = kept.stat().st_mtime_ns
         os.utime(kept, ns=(time.time_ns(), built))
         self._drop_oldest()
-        return image
+        return _read(kept, image)
 
     def find(self, digest: int) -> Path | None:
         """The ELF of the build with this digest."""
         return next(self.directory.glob(f"{digest:08x}-*.elf"), None)
+
+    def read(self, digest: int) -> Image | None:
+        """The build with this digest."""
+        path = self.find(digest)
+        return None if path is None else _read(path)
 
     async def running(self, probe: Probe) -> Image | None:
         """The build that the console runs, when it is one of these."""
@@ -65,7 +74,7 @@ class Builds:
             _, code, length = (int(part, 16) for part in path.stem.split("-"))
             if length not in digests:
                 digests[length] = await _digest(probe, CODE_ADDRESS, length)
-            if digests[length] == code and await _has_constants(probe, image := Image.read(path)):
+            if digests[length] == code and await _has_constants(probe, image := _read(path)):
                 return image
         return None
 
@@ -75,6 +84,22 @@ class Builds:
     def _drop_oldest(self) -> None:
         for path in self._by_age()[:-MOST_BUILDS]:
             path.unlink(missing_ok=True)
+
+
+_images: dict[Path, Image] = {}
+"""The builds read last, the latest at the end."""
+
+
+def _read(kept: Path, image: Image | None = None) -> Image:
+    """The image of a build that is kept. Its name tells what it holds, so it is read once at
+    most, and not even that when it has just been read from somewhere else."""
+    known = _images.pop(kept, None)
+    if known is None:
+        known = Image.read(kept) if image is None else replace(image, path=kept)
+    _images[kept] = known
+    while len(_images) > _MOST_READ:
+        del _images[next(iter(_images))]
+    return known
 
 
 def keep_build(cia: Path, title_id: int) -> None:

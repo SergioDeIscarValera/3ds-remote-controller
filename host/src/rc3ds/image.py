@@ -139,7 +139,7 @@ class _Symbol:
     section: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Image:
     path: Path
     entry: int

@@ -146,11 +146,11 @@ class Reloader:
         info = await probe.live_info()
         run = load_run(builds, info.run)
         if run is not None:
-            path = builds.find(run.started)
-            loaded = builds.find(run.loaded)
-            if path is not None and loaded is not None:
-                reloader = cls(probe, builds, run, Image.read(path))
-                reloader._loaded = Image.read(loaded)
+            image = builds.read(run.started)
+            loaded = builds.read(run.loaded)
+            if image is not None and loaded is not None:
+                reloader = cls(probe, builds, run, image)
+                reloader._loaded = loaded
                 return reloader
         for candidate in (known, build):
             if candidate is not None and candidate.exists():
