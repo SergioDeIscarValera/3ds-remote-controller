@@ -582,7 +582,7 @@ The install varies more with the Wi-Fi than with sealing, which adds about 45 ms
 
 ## Changing a running game
 
-On 2026-12-23, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads; the same runs gave the first three rows. The day before, the first version of each had taken what the last column tells:
+On 2026-12-23, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads ([`v0.4.0.json`](bench/v0.4.0.json)); the same runs gave the first three rows. The day before, the first version of each had taken what the last column tells:
 
 | Measure | Median | Fastest | Slowest | The first version |
 |---|---|---|---|---|

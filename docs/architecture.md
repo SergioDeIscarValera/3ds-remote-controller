@@ -478,8 +478,8 @@ Each phase is a series of small pull requests into `develop`.
 | 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
 | 8 Optimization | Done 2026-12-08: the bench, a faster agent loop and file reads, 384 KiB less of the game's heap, faster input waits, clearer errors and tighter skills, v0.2.0 | yes |
 | 9 Branding | Done 2026-12-11: the agent's icon, banner and banner sound, its top screen and bottom log, screenshots of the agent, the last replies before a title exits, v0.3.0 | yes |
-| 10 Changing a running game | In progress: reload, starting over, any variable by name, recording and going back, v0.4.0. Proven in Azahar and on the console | yes |
-| Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
+| 10 Changing a running game | Done 2026-12-23: reload, starting over, any variable by name, recording and going back, the profiler, who changed a variable, GDB forwards and backwards, films, the studio, one connection for many programs, v0.4.0 | yes |
+| Later | Azahar backend, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes
 
