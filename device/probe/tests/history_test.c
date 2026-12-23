@@ -121,7 +121,7 @@ static void finds_the_moment_at_or_before_a_frame(void)
 
 static void a_moment_takes_the_place_of_one_of_the_same_frame(void)
 {
-    start(3 * MEMORY_PAGES);
+    start(ROOM_PAGES);
     fill(0, 1);
     rc3ds_history_keep(&history, 10, all_of_it(), NOTHING);
     rc3ds_history_keep(&history, 20, all_of_it(), NOTHING);
