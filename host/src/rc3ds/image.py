@@ -18,6 +18,8 @@ from enum import Enum
 from functools import cached_property
 from pathlib import Path
 
+from rc3ds.cpp_names import readable
+
 _ELF_HEADER_SIZE = 52
 _ARM = 40
 _SECTION_SIZE = 40
@@ -87,7 +89,7 @@ class Key:
     turn: int = 0
 
     def __str__(self) -> str:
-        return self.name
+        return readable(self.name)
 
 
 @dataclass(frozen=True, slots=True)

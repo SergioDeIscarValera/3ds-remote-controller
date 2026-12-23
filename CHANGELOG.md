@@ -26,6 +26,7 @@ A change no longer costs an install. A new build goes into the game while it run
 - `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.
 - `rc3ds gdb` serves GDB's remote protocol, so the `gdb` of devkitARM debugs the running game: breakpoints, steps, `watch`, and all of them backwards in a recorded game, also from a crash.
 - Reads the lines of the source out of the ELF by itself: a crash no longer needs `arm-none-eabi-addr2line`, nor `$RC3DS_ADDR2LINE`.
+- Shows the functions and variables of C++ by their names in the source: `game::Ball::step`, not `_ZN4game4Ball4stepEv`.
 - `rc3ds test --in-place` starts scenarios in the game that runs instead of launching it again.
 - `python -m rc3ds.bench --edited GAME.elf` measures all of it.
 
