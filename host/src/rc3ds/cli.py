@@ -69,6 +69,7 @@ from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
+from rc3ds.turns import turn
 from rc3ds.variables import VariableError, Variables
 
 HOST_VARIABLE = target.HOST_VARIABLE
@@ -408,10 +409,12 @@ async def _peek(connection: Connection, arguments: argparse.Namespace) -> None:
 
 async def _poke(connection: Connection, arguments: argparse.Namespace) -> None:
     hello = await _require_probe(connection)
-    variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
-    before = await variables.show(arguments.expression)
-    await variables.set(arguments.expression, arguments.value)
-    print(f"{arguments.expression} = {await variables.show(arguments.expression)}, was {before}")
+    async with turn(connection):
+        variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
+        before = await variables.show(arguments.expression)
+        await variables.set(arguments.expression, arguments.value)
+        after = await variables.show(arguments.expression)
+    print(f"{arguments.expression} = {after}, was {before}")
 
 
 async def _record(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -490,9 +493,6 @@ async def _blame(connection: Connection, arguments: argparse.Namespace) -> None:
 
 async def _gdb(connection: Connection, arguments: argparse.Namespace) -> None:
     hello = await _require_probe(connection)
-    attached = await debugger.Debugger.attach(
-        Probe(connection), hello.title_id, known=arguments.elf
-    )
 
     def ready(port: int) -> None:
         elf = attached[0].program.path
@@ -502,7 +502,11 @@ async def _gdb(connection: Connection, arguments: argparse.Namespace) -> None:
             flush=True,
         )
 
-    await gdb_server.serve(*attached, arguments.port, ready)
+    async with turn(connection):
+        attached = await debugger.Debugger.attach(
+            Probe(connection), hello.title_id, known=arguments.elf
+        )
+        await gdb_server.serve(*attached, arguments.port, ready)
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:

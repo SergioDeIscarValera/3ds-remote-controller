@@ -20,11 +20,13 @@ from typing import Any, TypeVar
 from rc3ds import ownership
 from rc3ds.arena import Arena, Staged, stage_patch, stage_start
 from rc3ds.builds import Builds
+from rc3ds.connection import Connection
 from rc3ds.dwarf import Dwarf
 from rc3ds.image import Image, ImageError, Item, Key, Kind
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import CrashReportResponse, GameRestartRequest, LiveInfoResponse
 from rc3ds.relink import NewValue, Placed, Plan, Relink, Running
+from rc3ds.turns import in_turn
 
 AnswerT = TypeVar("AnswerT")
 DoneT = TypeVar("DoneT")
@@ -168,6 +170,10 @@ class Reloader:
         return cls(probe, builds, Run(info.run, started.digest, started.digest), started)
 
     @property
+    def connection(self) -> Connection:
+        return self._probe.connection
+
+    @property
     def run(self) -> Run:
         return self._run
 
@@ -181,6 +187,7 @@ class Reloader:
         """The build whose functions run now."""
         return self._loaded
 
+    @in_turn
     async def load(self, elf: Path, *, reset: Collection[str] = ()) -> Reloaded:
         """Makes the game run a build from its next frame on, and go on if it had crashed.
 
@@ -189,6 +196,7 @@ class Reloader:
         """
         began = time.perf_counter()
         asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        self._catch_up()
         (info, crash), relink = await _meanwhile(asked, partial(self._compare, elf))
         new = relink.new
         if info.run != self._run.run:
@@ -214,11 +222,13 @@ class Reloader:
             seconds=time.perf_counter() - began,
         )
 
+    @in_turn
     async def start_over(self, elf: Path | None = None, *, paused: bool = False) -> StartedOver:
         """Runs a build from its beginning, in the process of the game that runs: the one
         that runs already, unless it is given another."""
         began = time.perf_counter()
         asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
+        self._catch_up()
         (info, crash), relink = await _meanwhile(
             asked, partial(self._compare, elf, starts_over=True)
         )
@@ -246,6 +256,13 @@ class Reloader:
             size=len(staged.data),
             seconds=time.perf_counter() - began,
         )
+
+    def _catch_up(self) -> None:
+        """Another program may have reloaded the game since."""
+        run = load_run(self._builds, self._run.run)
+        loaded = None if run is None else self._builds.read(run.loaded)
+        if run is not None and loaded is not None:
+            self._run, self._loaded = run, loaded
 
     def _compare(self, elf: Path | None, *, starts_over: bool = False) -> Relink:
         new = self._loaded if elf is None else self._builds.keep(elf)

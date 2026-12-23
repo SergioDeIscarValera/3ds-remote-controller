@@ -19,11 +19,13 @@ from rc3ds.dwarf import Dwarf
 from rc3ds.probe import FRAME_POLL_SECONDS, REFRESH_SECONDS, Probe
 from rc3ds.protocol.messages import (
     FrameAction,
+    FrameControlResponse,
     RecorderMode,
     RecordingStartRequest,
     RecordingStatusResponse,
 )
 from rc3ds.reload import Reloader
+from rc3ds.turns import in_turn, turn
 
 DEFAULT_INTERVAL = 30
 """How many frames lie between two of the moments kept, and so at most to replay."""
@@ -83,6 +85,7 @@ class Watched(Protocol):
     async def show(self, expression: str) -> str: ...
 
 
+@in_turn
 async def start(
     probe: Probe,
     title_id: int,
@@ -103,6 +106,7 @@ async def start(
     return Started(status.first, taken, time.perf_counter() - began)
 
 
+@in_turn
 async def rewind(probe: Probe, *, frames: int = 0, to: int | None = None) -> Held:
     """Holds the game at the start of a recorded frame, or of the nearest when that one is
     not: the one so many frames before the frame it is in, or the one named."""
@@ -120,6 +124,12 @@ async def excursion(probe: Probe) -> AsyncIterator[int]:
 
     That frame is kept as it is. Played again from an earlier one it could come out another:
     code reloaded in between now holds for the frames before it too."""
+    async with turn(probe.connection), _excursion(probe) as now:
+        yield now
+
+
+@contextlib.asynccontextmanager
+async def _excursion(probe: Probe) -> AsyncIterator[int]:
     await recorded(probe)
     crashed = await probe.crash_report() is not None
     free = not crashed and await probe.runs_freely()
@@ -135,6 +145,7 @@ async def excursion(probe: Probe) -> AsyncIterator[int]:
         await probe.resume()
 
 
+@in_turn
 async def find_change(probe: Probe, variables: Watched, expression: str) -> Change:
     """Goes back to the last frame that changed a variable, before the frame the game is in."""
     began = time.perf_counter()
@@ -165,12 +176,18 @@ async def find_change(probe: Probe, variables: Watched, expression: str) -> Chan
     return Change(expression, await variables.show(expression), after, held)
 
 
+@in_turn
+async def let_play(probe: Probe) -> FrameControlResponse:
+    """Has the game run the rest of the recording, and then hold."""
+    status = await recorded(probe)
+    left = status.last + 1 - (await probe.frame_control()).frame
+    return await probe.frame_control(FrameAction.STEP, left)
+
+
 async def replay(probe: Probe) -> Replayed:
     """Plays the rest of the recording again, at the speed of the game, up to and with the
     frame that was the last, where the game may crash again."""
-    status = await recorded(probe)
-    left = status.last + 1 - (await probe.frame_control()).frame
-    progress = await probe.frame_control(FrameAction.STEP, left)
+    progress = await let_play(probe)
     crashed = False
     while not crashed and not (progress.held and progress.to_run == 0):
         await asyncio.sleep(FRAME_POLL_SECONDS)
@@ -181,6 +198,7 @@ async def replay(probe: Probe) -> Replayed:
     return Replayed(frame, crashed, None if strayed == NOWHERE else strayed)
 
 
+@in_turn
 async def loop(probe: Probe, frames: int) -> Held:
     """Has the game replay the frames that lead to the one it is in, again and again."""
     began = time.perf_counter()

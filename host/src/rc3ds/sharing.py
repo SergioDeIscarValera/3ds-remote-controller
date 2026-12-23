@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,16 +48,18 @@ _ENDS = {
     InstallAbortRequest.TYPE: InstallBeginRequest.TYPE,
 }
 _Reply = tuple[int, bytes]
+_SOCKET = "sock"
 
 
-def _place(address: str, port: int) -> Path:
+def place(address: str, port: int, kind: str) -> Path:
+    """A file of this user about a console, which its programs find by its address."""
     base = os.environ.get("XDG_RUNTIME_DIR")
     if base is None:
         base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "rc3ds" / f"{address}-{port}.sock"
+    return Path(base) / "rc3ds" / f"{address}-{port}.{kind}"
 
 
-def _make_private(directory: Path) -> None:
+def make_private(directory: Path) -> None:
     """Has a directory of this user exist, which nobody else can look into."""
     directory.mkdir(parents=True, exist_ok=True)
     directory.chmod(0o700)
@@ -64,7 +67,7 @@ def _make_private(directory: Path) -> None:
 
 async def join(host: str, port: int) -> Connection | None:
     """A connection to the console through the program that shares it, if one does."""
-    if not hasattr(asyncio, "open_unix_connection"):
+    if sys.platform == "win32":
         return None
     try:
         addresses = await _addresses(host, port)
@@ -72,7 +75,7 @@ async def join(host: str, port: int) -> Connection | None:
         return None
     for address in addresses:
         with contextlib.suppress(OSError):
-            ends = await asyncio.open_unix_connection(_place(address, port))
+            ends = await asyncio.open_unix_connection(place(address, port, _SOCKET))
             return Connection(*ends, peer=(address, port))
     return None
 
@@ -112,13 +115,13 @@ class Sharing:
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
-        self._place = _place(connection.peer_address, connection.peer_port)
+        self._place = place(connection.peer_address, connection.peer_port, _SOCKET)
         self._server: asyncio.Server | None = None
         self._guests: set[_Guest] = set()
 
     async def __aenter__(self) -> Self:
-        if hasattr(asyncio, "start_unix_server"):
-            _make_private(self._place.parent)
+        if sys.platform != "win32":
+            make_private(self._place.parent)
             self._place.unlink(missing_ok=True)
             self._server = await asyncio.start_unix_server(self._serve, self._place)
             self._place.chmod(0o600)

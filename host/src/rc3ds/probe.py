@@ -69,6 +69,7 @@ from rc3ds.protocol.messages import (
     StopsStatusResponse,
 )
 from rc3ds.screenshot import Mirror, Screenshot
+from rc3ds.turns import in_turn
 
 REFRESH_SECONDS = 1 / 60
 INPUT_POLL_SECONDS = (0.005, 0.25)
@@ -104,6 +105,10 @@ class Probe:
     def __init__(self, connection: Connection, *, client_name: str = "rc3ds") -> None:
         self._connection = connection
         self._client_name = client_name
+
+    @property
+    def connection(self) -> Connection:
+        return self._connection
 
     async def hello(self) -> HelloResponse:
         return await self._connection.hello(self._client_name)
@@ -142,10 +147,12 @@ class Probe:
             FrameControlRequest(action, frames), FrameControlResponse
         )
 
+    @in_turn
     async def pause(self, stall_seconds: float = FRAME_STALL_SECONDS) -> FrameControlResponse:
         """Holds the game at the start of its next frame; returns once it holds there."""
         return await self._until_held(await self.frame_control(FrameAction.PAUSE), stall_seconds)
 
+    @in_turn
     async def step(
         self, frames: int = 1, stall_seconds: float = FRAME_STALL_SECONDS
     ) -> FrameControlResponse:
@@ -185,6 +192,7 @@ class Probe:
         """False while the game is paused or finishing a step, when input waits for steps."""
         return (await self.frame_control()).to_run == RUNS_FREELY
 
+    @in_turn
     async def resume(self) -> FrameControlResponse:
         return await self.frame_control(FrameAction.RUN)
 
@@ -310,6 +318,7 @@ class Probe:
         """Records the game from now on. Returns how many bytes the recording may take."""
         return (await self._connection.request(request, RecordingStartResponse)).room
 
+    @in_turn
     async def stop_recording(self) -> None:
         await self._connection.request(RecordingStopRequest(), RecordingStopResponse)
 

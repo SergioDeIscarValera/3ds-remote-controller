@@ -31,6 +31,7 @@ from rc3ds.probe import FrameStalledError, Probe
 from rc3ds.protocol.messages import LiveInfoResponse, ProfileStartResponse, RecorderMode
 from rc3ds.relink import ISLAND_SIZE
 from rc3ds.reload import Reloader
+from rc3ds.turns import in_turn
 
 DEFAULT_FRAMES = 30
 DEFAULT_RECORDED_FRAMES = 1
@@ -85,6 +86,7 @@ class Profile:
         return _WAITING if function == calls.WAIT else self.names[function]
 
 
+@in_turn
 async def profile(
     probe: Probe,
     title_id: int,
