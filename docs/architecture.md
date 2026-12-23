@@ -97,6 +97,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - A title that exits, the agent for a launch or the probe on its way back, ends the stream and waits up to 500 ms for the host to close its side before it resets the connection. Its last replies reach the host even over a slow link, and the title never waits longer on the socket service.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
+- While it is connected, the host sends an empty datagram every 150 ms to the discard port of the console, where nobody listens. Without traffic the console's radio goes to sleep after some 300 ms, and what is sent then waits 120 ms at the median and over 400 at times. The MCP server goes on for a minute after each call.
 - Pairing and sealed sessions: the console serves only a host it was paired with, and every frame after `hello` is sealed. See [Sessions](#sessions).
 
 ## Launch and return
@@ -227,11 +228,11 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 
 | Concern | How |
 |---|---|
-| Moments | Every 30 frames the probe keeps the game's memory: its variables, the heap in use, the linear memory in use and the stack of the main thread. Only the pages of 4 KiB that differ from the moment before take room, 16 MiB by default. When it runs out, old moments go |
+| Moments | Every 30 frames the probe keeps the game's memory: its variables, the heap in use, the linear memory in use and the stack of the main thread. Only the pages of 4 KiB that differ from the moment before take room, 16 MiB by default. When it runs out, old moments go. A digest of 64 bits tells whether a page differs, so the page kept is not read again: keeping a moment reads the game's memory once, as fast as the console can |
 | Journal | For every frame, the ticks that `svcGetSystemTick` gave the game and the state of its buttons, touch and circle pad |
 | Going back | The moment before the frame is put back, then the frames up to it run again without waiting for the display. They get the ticks and the buttons of the journal, so each comes out the same, bit for bit. If the game asks for them in another way than it did, the replay has strayed, and the status says at which frame |
 | Finding a change | The replay takes a CRC-32 of the variable at the start of each frame. The host walks back one moment at a time until a frame changed it |
-| Cost | Keeping a moment takes time in one frame. The next one is put off until keeping them takes at most a fiftieth of the game's time, and that frame is left out of the metrics |
+| Cost | Keeping a moment takes time in one frame. The next one is put off until keeping them takes at most a fiftieth of the game's time, and that frame is left out of the metrics. When the game goes on after it went back, a moment is kept at once if the one before is far, so going back again there replays little |
 | Reload and poke | What the host writes goes into every moment too, so a fix holds in the past. A loop over the frames before a crash shows each edit in the very situation that broke |
 | Sound | ndsp's channels go back with the game. The probe queues again the buffers that were playing |
 | What stays | The variables of libctru's services and of the probe, and the stacks of other threads: they describe what the process has open now |
