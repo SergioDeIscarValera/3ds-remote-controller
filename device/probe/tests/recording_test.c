@@ -167,9 +167,9 @@ static void starts_with_the_exceptions_left_in_memory(void)
 
     const rc3ds_recording_order *order = &test.recorder.order;
     CHECK(room == 2048 && order->interval == 30 && order->room == 4096 && order->except_count == 2);
-    CHECK(rc3ds_recording_range_at(order->except, 0).address == 0x10);
-    CHECK(rc3ds_recording_range_at(order->except, 0).size == 0x20);
-    CHECK(rc3ds_recording_range_at(order->except, 1).address == 0x30);
+    CHECK(rc3ds_live_range_at(order->except, 0).address == 0x10);
+    CHECK(rc3ds_live_range_at(order->except, 0).size == 0x20);
+    CHECK(rc3ds_live_range_at(order->except, 1).address == 0x30);
 }
 
 static void refuses_a_start_that_makes_no_sense(void)

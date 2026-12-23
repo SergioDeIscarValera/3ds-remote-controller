@@ -170,6 +170,15 @@ bool rc3ds_live_find_list(const rc3ds_live *live, uint32_t address, uint32_t cou
     return *list != NULL;
 }
 
+rc3ds_address_range rc3ds_live_range_at(const uint8_t *ranges, uint32_t index)
+{
+    rc3ds_address_range range = {0};
+    rc3ds_message_decode(&RC3DS_ADDRESS_RANGE_LAYOUT,
+                         ranges + (size_t)index * RC3DS_ADDRESS_RANGE_SIZE,
+                         RC3DS_ADDRESS_RANGE_SIZE, &range);
+    return range;
+}
+
 static void handle_restart(void *context, const rc3ds_request *request)
 {
     const rc3ds_live *live = context;

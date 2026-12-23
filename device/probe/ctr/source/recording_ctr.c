@@ -462,7 +462,7 @@ static void settle_in(const rc3ds_recording_order *order)
     recording.except = (rc3ds_memory_range *)(void *)(recording.room + recorder_size);
     recording.fixed_exceptions = order->except_count;
     for (uint32_t index = 0; index < order->except_count; index++) {
-        rc3ds_address_range range = rc3ds_recording_range_at(order->except, index);
+        rc3ds_address_range range = rc3ds_live_range_at(order->except, index);
         recording.except[index] = (rc3ds_memory_range){(uint8_t *)range.address, range.size};
     }
     uint8_t *rest = (uint8_t *)(recording.except + order->except_count + CTR_THREADS_MOST);

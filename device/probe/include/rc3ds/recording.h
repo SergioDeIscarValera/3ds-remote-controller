@@ -9,7 +9,6 @@
 #include <stdint.h>
 
 #define RC3DS_RECORDING_ROUTE_COUNT 5
-#define RC3DS_ADDRESS_RANGE_SIZE 8u
 
 typedef enum {
     RC3DS_RECORDING_DONE,
@@ -54,8 +53,5 @@ void rc3ds_recording_init(rc3ds_recording *recording, const rc3ds_recording_port
 
 /* Fills RC3DS_RECORDING_ROUTE_COUNT routes. */
 void rc3ds_recording_routes(rc3ds_recording *recording, rc3ds_route *routes);
-
-/* The range at index of a list of address_range records. */
-rc3ds_address_range rc3ds_recording_range_at(const uint8_t *ranges, uint32_t index);
 
 #endif
