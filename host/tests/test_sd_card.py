@@ -83,3 +83,15 @@ async def test_a_game_with_a_probe_of_before_says_what_to_do() -> None:
     for work in (card.read_file("/f"), card.write_file("/f", b"x"), card.list_directory("/")):
         with pytest.raises(RemoteError, match="build the game again"):
             await work
+
+
+@pytest.mark.parametrize(
+    ("result", "said"),
+    [
+        (0, "operation_failed: no"),
+        (0xC8804478, "operation_failed: no (nothing is there with that name, 0xC8804478)"),
+        (0xC8804400, "operation_failed: no (0xC8804400)"),
+    ],
+)
+def test_an_error_tells_what_the_result_of_the_console_means(result: int, said: str) -> None:
+    assert str(RemoteError(ErrorCode.OPERATION_FAILED, "no", result)) == said
