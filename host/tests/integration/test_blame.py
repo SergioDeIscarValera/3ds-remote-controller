@@ -7,18 +7,25 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import blame, cli, profiler, recording, session
+from rc3ds import blame, cli, profiler, recording, session, symbols
 from rc3ds.blame import BlameError
+from rc3ds.image import Image, Key
 from rc3ds.probe import Probe
 from rc3ds.recording import RecordingError
 from rc3ds.variables import Variables
 from tests.integration.test_mcp_server import call, text
 from tests.machine import HEAP, RELOAD_GAMES
+from tests.test_symbols import fake_addr2line
 
 GAME = 0x000400000F3D5B00
 ELF = RELOAD_GAMES / "first.elf"
 COUNT = "*title"
 """A pointer of the game that the tests have point to what the simulator counts in."""
+
+
+@pytest.fixture(autouse=True)
+def devkitarm_is_not_needed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
 
 
 @pytest.fixture
@@ -53,7 +60,8 @@ async def test_the_line_that_changed_a_variable_is_named(probe: Probe) -> None:
     assert found.changes == (change,)
     assert int(change.became) == int(change.was) + 1
     assert [Path(place.file or "").name for place in write.lines] == ["game.c"]
-    assert write.lines[0].function == write.function.function == "frame"
+    frame = Image.read(ELF).by_key[Key("frame")]
+    assert write.function.function == f"function_{frame.address:x}"
     assert len(write.callers) == 2
     assert write.callers[-1] == "main loop"
     assert (await probe.pause()).frame == was == found.came_from
