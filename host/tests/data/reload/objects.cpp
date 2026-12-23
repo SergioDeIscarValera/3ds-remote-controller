@@ -1,11 +1,18 @@
 // A C++ game that starts over in the tests: its globals are constructed before main.
-// CHANGED gives it one more, another first value and a longer table.
+// CHANGED gives it one more, another first value and a longer table. EDITED changes a method
+// that its class defines.
 #ifdef CHANGED
 #define STRENGTH 9
 #define PLACES 6
 #else
 #define STRENGTH 5
 #define PLACES 4
+#endif
+
+#ifdef EDITED
+#define SHARE 3
+#else
+#define SHARE 2
 #endif
 
 int registered;
@@ -37,6 +44,10 @@ public:
         constructions--;
     }
 
+    int blow() const {
+        return strength * SHARE;
+    }
+
     int strength;
 };
 
@@ -53,6 +64,10 @@ extern "C" int strength(void) {
 #else
     return hero.strength;
 #endif
+}
+
+extern "C" int blow(void) {
+    return hero.blow();
 }
 
 extern "C" int place(int index) {
@@ -73,5 +88,5 @@ extern "C" int spawn(int strength) {
 }
 
 extern "C" int main(void) {
-    return strength() + place(0) + take_place(1) + last_place() + spawn(2) + score;
+    return strength() + blow() + place(0) + take_place(1) + last_place() + spawn(2) + score;
 }

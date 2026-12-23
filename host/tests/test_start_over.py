@@ -172,6 +172,18 @@ def test_a_reload_still_refuses_a_new_global_with_a_constructor() -> None:
         playing.reload("objects_changed")
 
 
+def test_a_method_edited_in_its_class_changes_the_functions_it_is_part_of() -> None:
+    playing = Game("objects")
+    assert not any(
+        "Hero" in item.key.name and "blow" in item.key.name for item in game("objects").items
+    )
+    assert playing.machine.call("blow") == 5 * 2
+
+    playing.reload("objects_edited")
+
+    assert playing.machine.call("blow") == 5 * 3
+
+
 def test_zeros_are_cleared_and_not_sent() -> None:
     playing = Game("first")
     playing.start_over("first")

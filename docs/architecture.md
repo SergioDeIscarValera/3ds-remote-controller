@@ -203,7 +203,7 @@ Pull requests, each validated on the console:
 
 ## Changing a running game
 
-An install, a launch and the return to the agent cost [12.5 s](research.md#bench), and the game loses its state each time. The three parts below replace them while a game runs. They need nothing in the game's source: `probe.mk` compiles the game with flags that keep one function's code out of another's, and links it with its relocations.
+An install, a launch and the return to the agent cost [12.5 s](research.md#bench), and the game loses its state each time. The three parts below replace them while a game runs. They need nothing in the game's source: `probe.mk` compiles the game with flags that keep a function's code out of others, unless it is short and `static`, or short and in C++, and links it with its relocations. What that [costs a game](research.md#the-compilers-flags) is next to nothing.
 
 ### Reload
 
