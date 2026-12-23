@@ -297,6 +297,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | Who may use it | It listens on this host only, unless told otherwise. The link carries a random key after its `#`, which browsers send to no server; the page sends it with every request, and without it the server serves only the page's own files. So another site that is open in the browser can do nothing. The page runs no script but its own. Unlike what goes to the console, HTTP is not sealed: with `--address 0.0.0.0`, whoever listens on the network can take the key |
 | Sharing the console | The console serves one client at a time. The program that stays connected listens on a UNIX socket in a directory of the user, and `rc3ds` programs look there first. Their requests go to the console between its own, in their order. A picture is asked for and read whole before anyone asks for another, as the console keeps the rest of only one. If a program leaves an install, a file or breakpoints behind, the one that shares calls them off, as the console does when a client of its own leaves |
 | Taking turns | Programs that share a console could spoil each other's work: one hooks a function that another replaces, or rewinds a game that another films. What changes the game's code or its variables, holds it, lets it run or takes it to another frame first takes a lock on a file beside the socket, for as long as it works: a reload for a tenth of a second, a debugger for its whole session. Whoever waits longer than 15 s is told so |
+| Several projects | Nothing on the console tells the programs of one project from another's, so each would install its game over the one that another tests. Every program leaves word of the changes it makes, by the console's id, in the user's state directory: `rc3ds discover` tells who, what and when. `rc3ds reserve` keeps the console for a project for some minutes. A connection of another project is refused at its first request that changes what the console runs, and may still look. It is an agreement among the programs of one user on one host: the console knows nothing of it |
 
 ### Limits
 
@@ -406,6 +407,7 @@ Few task-level tools, each returning a short structured result:
 
 | Tool | Does |
 |---|---|
+| `reserve_console`, `release_console` | Keep the console for one project for a while, and give it back |
 | `device_status` | Reachability, model, firmware, battery, Wi-Fi, free space, what is running |
 | `build` | Runs the project build, returns artifacts or compiler diagnostics |
 | `deploy` | Installs a CIA and optionally launches it |
