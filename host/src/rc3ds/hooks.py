@@ -159,8 +159,17 @@ class Stops:
     islands: bytes
     places: tuple[Place, ...]
     """In the order of their numbers, from 1."""
+    stubs: tuple[range, ...]
+    """The addresses of the code that runs at each of them."""
     put_in: tuple[MemoryCopy, ...]
     take_out: tuple[MemoryCopy, ...]
+
+    def stands_for(self, address: int) -> int:
+        """The place whose code lies at an address, or the address itself."""
+        there = (
+            place for place, stub in zip(self.places, self.stubs, strict=True) if address in stub
+        )
+        return next((place.address for place in there), address)
 
 
 def mark_stub(place: Place, number: int, mark: int) -> bytes | None:
@@ -211,10 +220,11 @@ class _Layout:
         self._stubs, self._jumps = bytearray(), bytearray()
         self._entries, self._before = bytearray(), bytearray()
         self._targets: list[int] = []
+        self.stubs: list[range] = []
 
     def add(self, target: int, before: int, own: bytes | None) -> bool:
         """Has the game run its own stub instead of the instruction at target, if it can."""
-        at = self._address + len(self._stubs)
+        start = at = self._address + len(self._stubs)
         far = not arm.reaches(target, at)
         if own is None or (far and len(self._jumps) == self._room):
             return False
@@ -223,6 +233,7 @@ class _Layout:
             self._jumps += struct.pack("<II", arm.JUMP, at)
             at = island
         self._stubs += own
+        self.stubs.append(range(start, start + len(own)))
         self._entries += _WORD.pack(arm.branch(target, at))
         self._before += _WORD.pack(before)
         self._targets.append(target)
@@ -304,6 +315,7 @@ def lay_out_stops(
         data=layout.data,
         islands=layout.islands,
         places=stopped,
+        stubs=tuple(layout.stubs),
         put_in=layout.put_in,
         take_out=layout.take_out,
     )
