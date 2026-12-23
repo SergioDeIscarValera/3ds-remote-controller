@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import random
 from typing import cast
 
@@ -53,6 +54,7 @@ class Console:
         self.top = top
         self.bottom = bottom
         self.sent: list[int] = []
+        self.picture = asyncio.Lock()
         self._shown: list[bytes] = []
         self._picture = 0
         self._block = b""
@@ -152,6 +154,8 @@ async def test_a_block_that_does_not_hold_its_stripes_leaves_no_picture() -> Non
 
 async def test_a_refusal_is_told() -> None:
     class Refuses:
+        picture = asyncio.Lock()
+
         async def request(self, *_: object) -> None:
             raise RemoteError(ErrorCode.OPERATION_FAILED, "could not read the screens")
 

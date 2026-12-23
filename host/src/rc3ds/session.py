@@ -16,7 +16,8 @@ from enum import Enum
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
-from rc3ds.connection import Connection, RemoteError
+from rc3ds import sharing
+from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.pairing import PairingError, PairingStore
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
@@ -102,7 +103,15 @@ class Session:
 async def connect(
     host: str, port: int, client: str, store: PairingStore | None = None
 ) -> Connection:
-    """Opens a connection sealed with this host's pairing, or closes it again."""
+    """Opens a connection sealed with this host's pairing, or goes through a program of this
+    user that has one and shares it."""
+    shared = await sharing.join(host, port)
+    if shared is not None:
+        try:
+            await shared.hello(client)
+            return shared
+        except (ConnectionLostError, TimeoutError):
+            await shared.close()
     connection = await Connection.open(host, port)
     try:
         await begin(connection, client, store)

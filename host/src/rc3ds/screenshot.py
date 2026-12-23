@@ -81,14 +81,11 @@ class Mirror:
     async def look(self, connection: Connection) -> Screenshot:
         """Both screens as they show now."""
         try:
-            changes = await connection.request(
-                ScreenChangesRequest(self._picture), ScreenChangesResponse
-            )
+            changes, block = await read_changes(connection, self._picture)
         except RemoteError as error:
             if error.code is not ErrorCode.UNKNOWN_TYPE:
                 raise
             return await take_whole(connection)
-        block = changes.data + await _read(connection, len(changes.data), changes.size)
         self._picture = _NO_PICTURE
         self._lay_out(changes)
         self._put(_changed(changes.stripes), block)
@@ -141,16 +138,25 @@ def _put_stripes(
         pixels[stripe * size : stripe * size + len(part)] = part
 
 
+async def read_changes(connection: Connection, since: int) -> tuple[ScreenChangesResponse, bytes]:
+    """What changed on both screens since that picture, 0 for none, and the block that holds it."""
+    async with connection.picture:
+        changes = await connection.request(ScreenChangesRequest(since), ScreenChangesResponse)
+        rest = await read_block(connection, len(changes.data), changes.size)
+    return changes, changes.data + rest
+
+
 async def take_whole(
     connection: Connection, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
 ) -> Screenshot:
     """Both screens as they show now, the way that every build of the agent knows."""
-    shown = await connection.request(ScreenshotRequest(encoding), ScreenshotResponse)
+    async with connection.picture:
+        shown = await connection.request(ScreenshotRequest(encoding), ScreenshotResponse)
+        pixels = await read_block(connection, 0, shown.size)
     if shown.encoding is not encoding:
         raise ProtocolError(f"asked for {encoding.name}, received {shown.encoding.name}")
     top = _Layout(shown.top_format, shown.top_width, shown.height)
     bottom = _Layout(shown.bottom_format, shown.bottom_width, shown.height)
-    pixels = await _read(connection, 0, shown.size)
     if encoding is ScreenshotEncoding.LZ4_DELTA:
         differences = lz4.decompress(pixels, top.size + bottom.size)
         pixels = undo_difference(
@@ -165,8 +171,8 @@ async def take_whole(
     )
 
 
-async def _read(connection: Connection, start: int, size: int) -> bytes:
-    """The rest of what the console serves, from start on."""
+async def read_block(connection: Connection, start: int, size: int) -> bytes:
+    """The rest of the picture that the console was asked for last, from start on."""
     parts: list[bytes] = []
     await connection.pipeline(
         _reads(start, size), ScreenshotReadResponse, lambda chunk: parts.append(chunk.data)
