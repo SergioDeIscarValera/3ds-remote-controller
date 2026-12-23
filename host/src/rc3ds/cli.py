@@ -57,6 +57,7 @@ from rc3ds.probe import (
     FRAME_STALL_SECONDS,
     HELD_INPUT,
     MOST_FRAMES_A_STEP,
+    NO_GAME_RUNS,
     FrameStalledError,
     InputStalledError,
     Probe,
@@ -278,7 +279,10 @@ async def _require_probe(connection: Connection) -> HelloResponse:
 
 
 async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
-    hello = await _require_probe(connection)
+    hello = await _greeting(connection)
+    if hello.role is Role.AGENT:
+        print(NO_GAME_RUNS)
+        return
     started = time.monotonic()
     await Probe(connection).stop()
     print(f"stopped {hello.title_id:016X}", flush=True)

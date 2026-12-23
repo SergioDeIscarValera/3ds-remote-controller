@@ -49,7 +49,6 @@ def a_console(role: Role, build: int = 147) -> Console:
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
-        ("stop_game", {}),
         ("read_game_log", {}),
         ("play_input", {"steps": ["a"]}),
         ("crash_report", {}),
@@ -132,6 +131,13 @@ async def test_stop_game_waits_for_the_agent(game: str, monkeypatch: pytest.Monk
     assert not result.is_error, text(result)
     assert text(result).startswith(f"stopped {GAME:016X}; agent build 147 answered after ")
     assert waited == [("127.0.0.1", Role.AGENT, None)]
+
+
+async def test_stop_game_has_nothing_to_do_when_the_agent_runs(agent: str) -> None:
+    result = await call("stop_game", {"host": agent})
+
+    assert not result.is_error, text(result)
+    assert text(result) == "no game runs: the agent answers already"
 
 
 async def test_stop_game_fails_when_the_agent_does_not_come_back(

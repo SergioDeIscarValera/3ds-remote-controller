@@ -98,6 +98,7 @@ MOST_FRAMES_BEFORE_A_PICTURE = 60
 MOST_BYTES_A_READ = 65536
 MOST_BYTES_A_WRITE = MOST_BYTES_A_READ - 4
 HELD_INPUT = "the game is paused, so they play on the frames it steps"
+NO_GAME_RUNS = "no game runs: the agent answers already"
 
 
 class InputStalledError(Exception):
