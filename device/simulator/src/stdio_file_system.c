@@ -51,17 +51,6 @@ static rc3ds_platform_result write_data(void *context, const uint8_t *data, size
     return fwrite(data, 1, size, state->writing) == size ? RC3DS_PLATFORM_OK : last_error();
 }
 
-/* The console's rename does not replace an existing file, so make room and try again. */
-static bool move_into_place(const char *from, const char *to)
-{
-    struct stat existing;
-
-    if (rename(from, to) == 0)
-        return true;
-    return stat(to, &existing) == 0 && S_ISREG(existing.st_mode) && remove(to) == 0 &&
-           rename(from, to) == 0;
-}
-
 static rc3ds_platform_result write_finish(void *context)
 {
     rc3ds_stdio_files *state = context;
@@ -69,7 +58,7 @@ static rc3ds_platform_result write_finish(void *context)
 
     state->writing = NULL;
     errno = 0;
-    if (fclose(written) != 0 || !move_into_place(state->partial, state->target)) {
+    if (fclose(written) != 0 || rename(state->partial, state->target) != 0) {
         rc3ds_platform_result failure = last_error();
         remove(state->partial);
         return failure;
@@ -86,7 +75,6 @@ static void write_abort(void *context)
     remove(state->partial);
 }
 
-/* Unbuffered, a chunk is one read of the card instead of many small ones. */
 static rc3ds_platform_result read_data(void *context, const char *path, uint32_t offset,
                                        uint8_t *out, size_t capacity, size_t *read,
                                        uint32_t *file_size)
@@ -112,7 +100,6 @@ static rc3ds_platform_result read_data(void *context, const char *path, uint32_t
         result = (rc3ds_platform_result)EISDIR;
     else {
         *file_size = clamped_size(&status);
-        setvbuf(file, NULL, _IONBF, 0);
         if (offset < *file_size && fseek(file, (long)offset, SEEK_SET) == 0)
             *read = fread(out, 1, capacity, file);
         if (ferror(file))

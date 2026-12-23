@@ -10,8 +10,7 @@
 #define RC3DS_STDIO_ROOT_MAX_LENGTH 512
 #define RC3DS_STDIO_PATH_CAPACITY (RC3DS_STDIO_ROOT_MAX_LENGTH + RC3DS_PATH_CAPACITY + 16)
 
-/* The SD card through stdio and dirent, under root: "sdmc:" on the console, a
-   directory on a host. Failures are reported as errno values. */
+/* An SD card that is the directory at root. Failures are reported as errno values. */
 typedef struct {
     const char *root;
     FILE *writing;
