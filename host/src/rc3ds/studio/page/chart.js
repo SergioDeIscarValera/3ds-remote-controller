@@ -5,7 +5,7 @@ const TOP = 12;
 const BOTTOM = 10;
 const LABELS = 62;
 const REFRESH_MS = 16.715;
-const [FRAME, CPU, GPU, HELD, LATE] = [0, 1, 2, 3, 4];
+const [FRAME, CPU, GPU, HELD, LATE, DUE] = [0, 1, 2, 3, 4, 5];
 const SERIES = [
   { name: "CPU", of: CPU, colour: "#c98500" },
   { name: "GPU", of: GPU, colour: "#3987e5" },
@@ -17,6 +17,9 @@ const LATE_COLOUR = "#ff6b5e";
 const MOST_FRAMES = 1200;
 
 const inMs = (us) => (us / 1000).toFixed(1);
+
+// How long a frame has, by the refreshes of the screen that the game waits for in it.
+const budgetOf = (frame) => Math.max(1, frame?.[DUE] ?? 1) * REFRESH_MS * 1000;
 
 export class Chart {
   constructor(canvas, tip, usual) {
@@ -38,7 +41,7 @@ export class Chart {
   // The frame after a held one only lasts until the next refresh, so it measures nothing either.
   add(frames) {
     for (const frame of frames) {
-      const cut = this.wasHeld && frame[FRAME] < REFRESH_MS * 1000;
+      const cut = this.wasHeld && frame[FRAME] < budgetOf(frame);
       if (!frame[HELD] && !cut) this.frames.push(frame);
       this.wasHeld = frame[HELD];
     }
@@ -75,17 +78,18 @@ export class Chart {
     pen.scale(sharp, sharp);
     pen.font = "11px system-ui, sans-serif";
     const frames = this.shown();
-    const most = Math.max(REFRESH_MS * 1200, ...frames.map((f) => Math.max(f[CPU], f[GPU])));
+    const budget = budgetOf(frames.at(-1));
+    const most = Math.max(budget * 1.2, ...frames.map((f) => Math.max(f[CPU], f[GPU])));
     const right = this.plotWidth();
     const y = (us) => height - BOTTOM - (us / most) * (height - TOP - BOTTOM);
     const x = (index) => right - (frames.length - 1 - index) * STEP;
 
     pen.fillStyle = GRID;
     pen.fillRect(0, Math.round(y(0)), right, 1);
-    pen.fillRect(0, Math.round(y(REFRESH_MS * 1000)), right, 1);
+    pen.fillRect(0, Math.round(y(budget)), right, 1);
     pen.fillStyle = QUIET;
     pen.textBaseline = "middle";
-    pen.fillText("16.7 ms", right + 8, y(REFRESH_MS * 1000));
+    pen.fillText(`${inMs(budget)} ms`, right + 8, y(budget));
     this.drawLines(pen, frames, x, y);
     pen.fillStyle = LATE_COLOUR;
     frames.forEach((frame, i) => frame[LATE] && pen.fillRect(x(i) - 1, height - 6, 2, 6));
@@ -112,7 +116,7 @@ export class Chart {
     const labels = SERIES.map((series) => ({ ...series, y: y(last[series.of]) }));
     labels.sort((one, other) => other.y - one.y);
     let below = y(0) + 4;
-    const line = y(REFRESH_MS * 1000);
+    const line = y(budgetOf(last));
     for (const { name, of, colour, y: at } of labels) {
       let place = Math.min(at, below);
       if (Math.abs(place - line) < 12) place = line + 13 <= below ? line + 13 : line - 13;

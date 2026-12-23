@@ -10,7 +10,7 @@ from mcp.types import CallToolResult, ImageContent
 from rc3ds import session, symbols
 from rc3ds.discovery import Console
 from rc3ds.probe import Probe
-from rc3ds.protocol.messages import LogReadResponse, MetricsReadResponse, Role
+from rc3ds.protocol.messages import FramesReadResponse, LogReadResponse, Role
 from tests.integration.test_mcp_server import call, text
 from tests.integration.test_probe import (
     GAME,
@@ -377,8 +377,8 @@ async def test_game_metrics_refuses_what_it_cannot_measure(
 async def test_game_metrics_without_frames_has_no_times(
     game: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
-        return MetricsReadResponse(start=0, next=0, frames=())
+    async def nothing_yet(self: Probe, cursor: int = 0) -> FramesReadResponse:
+        return FramesReadResponse(start=0, next=0, frames=())
 
     monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
 

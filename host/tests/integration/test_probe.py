@@ -33,8 +33,9 @@ from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportResponse,
     FrameControlResponse,
+    FramesReadRequest,
+    FramesReadResponse,
     InputStatusResponse,
-    MetricsReadResponse,
     Role,
     ScreenChangesRequest,
     ScreenChangesResponse,
@@ -753,6 +754,23 @@ async def test_the_game_times_its_frames_from_a_cursor(probe_port: int) -> None:
     assert 5_000 <= frame_times[len(frame_times) // 2] <= 50_000
     assert all(frame.cpu_us <= frame.frame_us for frame in first.frames)
     assert {frame.gpu_us for frame in first.frames} == {1000}
+    assert {frame.due for frame in first.frames[1:]} == {1}
+
+
+async def test_an_older_probe_tells_its_frames_without_their_pace(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unknown = 0x7FFF
+    monkeypatch.setattr(FramesReadRequest, "TYPE", unknown)
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await asyncio.sleep(0.1)
+        first = await probe.read_metrics()
+        later = await probe.read_metrics(first.next)
+
+    assert first.frames
+    assert {(frame.due, frame.took) for frame in first.frames} == {(0, 0)}
+    assert later.start == first.next
 
 
 async def test_busy_work_shows_as_cpu_time(probe_port: int) -> None:
@@ -776,7 +794,7 @@ def test_metrics_summarises_the_frames_kept(
     assert run(probe_port, "metrics") == 0
 
     lines = capsys.readouterr().out.splitlines()
-    assert re.fullmatch(r"\d+ frames over \d+\.\d\d s, \d+ late \(.*\)", lines[0])
+    assert re.fullmatch(r"\d+ frames over \d+\.\d\d s, \d+\.\d fps, \d+ late \(.*\)", lines[0])
     assert lines[3].startswith("frame ")
     assert lines[4].startswith("cpu ")
     assert lines[5] == "gpu       1.00     1.00     1.00     1.00"
@@ -811,8 +829,8 @@ def test_metrics_refuses_seconds_out_of_reach(
 def test_metrics_says_when_no_frame_was_timed(
     probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
-        return MetricsReadResponse(start=0, next=0, frames=())
+    async def nothing_yet(self: Probe, cursor: int = 0) -> FramesReadResponse:
+        return FramesReadResponse(start=0, next=0, frames=())
 
     monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
 
@@ -876,8 +894,8 @@ def test_metrics_refuses_a_budget_it_cannot_read(capsys: pytest.CaptureFixture[s
 def test_metrics_fails_budgets_without_frames(
     probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
-        return MetricsReadResponse(start=0, next=0, frames=())
+    async def nothing_yet(self: Probe, cursor: int = 0) -> FramesReadResponse:
+        return FramesReadResponse(start=0, next=0, frames=())
 
     monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
 

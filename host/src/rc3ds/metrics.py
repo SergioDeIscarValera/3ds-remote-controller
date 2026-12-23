@@ -8,12 +8,13 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from rc3ds.protocol.messages import FrameSample, MemoryStatusResponse
+from rc3ds.protocol.messages import MemoryStatusResponse, PacedFrame
 
 REFRESH_US = 16_713
 """One refresh of the 3DS screens, as measured: 59.83 Hz."""
 LATE_US = REFRESH_US * 21 // 20
-"""A frame longer than this missed its refresh; the 5 % spares the timer's jitter."""
+"""A frame that waits for no refresh missed one when it is longer; the 5 % spares the timer's
+jitter."""
 LONGEST = 5
 _US_PER_MS = 1000
 _US_PER_SECOND = 1_000_000
@@ -41,10 +42,14 @@ class Summary:
     cpu: Spread
     gpu: Spread
     late: int
-    longest: tuple[tuple[int, FrameSample], ...]
+    longest: tuple[tuple[int, PacedFrame], ...]
     """The longest frames with their numbers, longest first."""
     held: int = 0
     """Frames the game was held in for stepping, left out of everything above."""
+
+    @property
+    def fps(self) -> float:
+        return self.count / self.seconds if self.seconds else 0.0
 
 
 def spread(values: Sequence[int]) -> Spread:
@@ -61,7 +66,21 @@ def _percentile(ordered: Sequence[int], percent: int) -> int:
     return ordered[rank - 1]
 
 
-def summarize(first: int, frames: Sequence[FrameSample]) -> Summary | None:
+def late_ones(frames: Sequence[PacedFrame]) -> list[bool]:
+    """Which frames the screen was refreshed without, though the game had meant them for it.
+
+    What a game works between its wait for the display and the end of the frame delays the next
+    one's picture, so when that one comes late the longer of both is the one that was.
+    """
+    late = [frame.took > frame.due if frame.due else frame.frame_us > LATE_US for frame in frames]
+    for index in range(1, len(frames)):
+        before, frame = frames[index - 1], frames[index]
+        if late[index] and not late[index - 1] and before.frame_us > frame.frame_us:
+            late[index - 1], late[index] = True, False
+    return late
+
+
+def summarize(first: int, frames: Sequence[PacedFrame]) -> Summary | None:
     """Frames numbered from first, without those held for stepping; None when none is left."""
     numbered = [
         (number, frame) for number, frame in enumerate(frames, start=first) if not frame.held
@@ -77,7 +96,7 @@ def summarize(first: int, frames: Sequence[FrameSample]) -> Summary | None:
         frame=spread([frame.frame_us for frame in timed]),
         cpu=spread([frame.cpu_us for frame in timed]),
         gpu=spread([frame.gpu_us for frame in timed]),
-        late=sum(frame.frame_us > LATE_US for frame in timed),
+        late=sum(late_ones(timed)),
         longest=tuple(longest),
         held=len(frames) - len(timed),
     )
@@ -87,8 +106,8 @@ def describe(summary: Summary) -> str:
     frames = "1 frame" if summary.count == 1 else f"{summary.count} frames"
     held = f"; {summary.held} held for stepping left out" if summary.held else ""
     lines = [
-        f"{frames} over {summary.seconds:.2f} s, {summary.late} late "
-        f"(longer than {_ms(LATE_US)} ms, a missed refresh){held}",
+        f"{frames} over {summary.seconds:.2f} s, {summary.fps:.1f} fps, "
+        f"{summary.late} late (missed the refresh meant for them){held}",
         "",
         f"{'':5} {'p50':>8} {'p95':>8} {'p99':>8} {'max':>8}  ms",
         _row("frame", summary.frame),
