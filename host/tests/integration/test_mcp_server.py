@@ -14,6 +14,8 @@ from tests.test_cia import TITLE_ID, build_cia
 TOOLS = {
     "discover_consoles",
     "console_info",
+    "reserve_console",
+    "release_console",
     "install_title",
     "launch_title",
     "delete_title",
@@ -245,6 +247,7 @@ async def test_discover_consoles_lists_what_the_network_holds(
                 "role": "agent",
                 "build": 95,
                 "title_id": f"{TITLE_ID:016X}",
+                "others": [],
             }
         ]
     }
