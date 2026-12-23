@@ -64,6 +64,12 @@ bool rc3ds_crash_record(rc3ds_crash *crash, uint8_t kind, uint32_t fault_address
     return true;
 }
 
+void rc3ds_crash_forget(rc3ds_crash *crash)
+{
+    atomic_store(&crash->recorded, false);
+    atomic_flag_clear(&crash->claimed);
+}
+
 bool rc3ds_crash_happened(const rc3ds_crash *crash)
 {
     return atomic_load(&crash->recorded);

@@ -26,6 +26,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
+    "unicorn>=2.1",
 ]
 
 [build-system]
@@ -49,6 +50,10 @@ files = ["src", "tests"]
 [[tool.mypy.overrides]]
 module = ["lz4", "lz4.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["unicorn", "unicorn.*"]
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

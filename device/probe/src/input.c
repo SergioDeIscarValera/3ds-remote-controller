@@ -14,9 +14,9 @@ void rc3ds_input_init(rc3ds_input *input, rc3ds_lock guard)
     input->guard = guard;
     input->pending = input->slots[0];
     input->active = input->slots[1];
-    input->delay = DEFAULT_REPEAT_DELAY;
-    input->interval = DEFAULT_REPEAT_INTERVAL;
-    input->countdown = DEFAULT_REPEAT_DELAY;
+    input->keys.delay = DEFAULT_REPEAT_DELAY;
+    input->keys.interval = DEFAULT_REPEAT_INTERVAL;
+    input->keys.countdown = DEFAULT_REPEAT_DELAY;
 }
 
 static void lock(const rc3ds_input *input)
@@ -157,57 +157,63 @@ static rc3ds_pad merge(const rc3ds_pad *real, const rc3ds_input_step *step)
 }
 
 /* The same rules as libctru's hidScanInput, applied to the merged keys. */
-static void update_keys(rc3ds_input *input)
+static void update_keys(rc3ds_input_keys *keys)
 {
-    uint32_t held = input->pad.held;
-    uint32_t before = input->held_before;
+    uint32_t held = keys->pad.held;
+    uint32_t before = keys->held_before;
 
-    input->down = ~before & held;
-    input->up = before & ~held;
-    if (input->delay != 0) {
+    keys->down = ~before & held;
+    keys->up = before & ~held;
+    if (keys->delay != 0) {
         if (held != before) {
-            input->countdown = input->delay;
-            input->repeat = input->down;
+            keys->countdown = keys->delay;
+            keys->repeat = keys->down;
         }
-        if (--input->countdown == 0) {
-            input->countdown = input->interval;
-            input->repeat = held;
+        if (--keys->countdown == 0) {
+            keys->countdown = keys->interval;
+            keys->repeat = held;
         }
     }
-    input->held_before = held;
+    keys->held_before = held;
 }
 
 void rc3ds_input_scan(rc3ds_input *input, const rc3ds_pad *real)
 {
-    input->pad = merge(real, next_step(input));
-    update_keys(input);
+    input->keys.pad = merge(real, next_step(input));
+    update_keys(&input->keys);
+}
+
+void rc3ds_input_scan_again(rc3ds_input *input, const rc3ds_pad *pad)
+{
+    input->keys.pad = *pad;
+    update_keys(&input->keys);
 }
 
 void rc3ds_input_set_repeat(rc3ds_input *input, uint32_t delay, uint32_t interval)
 {
-    input->delay = delay;
-    input->interval = interval;
-    input->countdown = delay;
+    input->keys.delay = delay;
+    input->keys.interval = interval;
+    input->keys.countdown = delay;
 }
 
 const rc3ds_pad *rc3ds_input_pad(const rc3ds_input *input)
 {
-    return &input->pad;
+    return &input->keys.pad;
 }
 
 uint32_t rc3ds_input_down(const rc3ds_input *input)
 {
-    return input->down;
+    return input->keys.down;
 }
 
 uint32_t rc3ds_input_up(const rc3ds_input *input)
 {
-    return input->up;
+    return input->keys.up;
 }
 
 uint32_t rc3ds_input_take_repeat(rc3ds_input *input)
 {
-    uint32_t repeat = input->repeat;
-    input->repeat = 0;
+    uint32_t repeat = input->keys.repeat;
+    input->keys.repeat = 0;
     return repeat;
 }

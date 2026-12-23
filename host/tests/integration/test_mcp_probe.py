@@ -56,6 +56,9 @@ def a_console(role: Role, build: int = 147) -> Console:
         ("game_metrics", {}),
         ("game_state", {}),
         ("step_frames", {}),
+        ("reload_game", {"elf": "game.elf"}),
+        ("read_variables", {}),
+        ("set_variable", {"name": "score", "value": "1"}),
     ],
 )
 async def test_the_game_tools_refuse_the_agent(

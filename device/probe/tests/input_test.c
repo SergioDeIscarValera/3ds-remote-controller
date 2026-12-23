@@ -274,6 +274,23 @@ static void steps_that_cannot_play_are_refused_and_change_nothing(void)
     CHECK(rc3ds_input_pad(&input)->held == 0 && remaining(&input) == 0);
 }
 
+static void a_scan_again_gives_its_pad_whatever_is_played(void)
+{
+    rc3ds_input input;
+    lock_count locks;
+    encoded_steps steps = {.length = 0};
+    const rc3ds_pad recorded = {.held = KEY_B, .circle_x = 9};
+    start(&input, &locks);
+    add(&steps, (rc3ds_input_step){.keys = KEY_A, .frames = 5});
+    play(&input, &steps);
+
+    rc3ds_input_scan_again(&input, &recorded);
+
+    CHECK(rc3ds_input_pad(&input)->held == KEY_B && rc3ds_input_pad(&input)->circle_x == 9);
+    CHECK(rc3ds_input_down(&input) == KEY_B);
+    CHECK(remaining(&input) == 5);
+}
+
 int main(void)
 {
     RUN(a_step_encodes_to_its_fixed_size);
@@ -286,6 +303,7 @@ int main(void)
     RUN(a_circle_position_replaces_the_real_one);
     RUN(held_keys_repeat_after_the_delay_then_at_the_interval);
     RUN(a_zero_delay_turns_repeating_off);
+    RUN(a_scan_again_gives_its_pad_whatever_is_played);
     RUN(steps_that_cannot_play_are_refused_and_change_nothing);
     return check_failures == 0 ? 0 : 1;
 }

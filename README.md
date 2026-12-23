@@ -30,12 +30,15 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 ## What you get
 
 - **Deploys with nobody at the console.** An install overwrites the old build in place: 4.5 to 7.2 s for a small game. FBI and a QR code are needed once, for the agent itself; after that the agent updates itself, and its new build answers 2.9 s after the install.
+- **Changes a game while it runs.** `rc3ds reload` puts what changed in a new build into the running game in 0.19 s, where stopping, installing and launching it takes 11.8 s. The game keeps its state: same level, same score, new code. A game that crashed goes on from the frame that crashed, with the fix in.
+- **Goes back in time.** `rc3ds record` keeps the game's last seconds, `rc3ds rewind` takes it back to any of those frames, 60 of them in 0.2 s, out of a crash too, and stepping from there plays them again bit for bit. `--to-change player.health` stops at the last frame that changed that variable.
 - **Both screens on demand.** The top and bottom screens as one PNG, back on the host in 79 to 309 ms for most scenes. With `--expect`, compared pixel by pixel with a golden image: on the console, one new line of text was flagged as exactly its 140 pixels, in 0.34 s.
 - **A console that says what it is doing.** With no game running, the agent shows its state on the top screen, from a pairing code to an install's progress, and its last lines on the bottom one. `rc3ds screenshot` brings them back to the host in 0.13 to 0.16 s. Idle, the screens cost the agent 5.2 µs a frame, 0.03% of it; a change is redrawn in 2.5 ms.
 - **Input, played for you.** Buttons, touches and circle pad moves, timed in frames. A press of A is back on the host, read by the game, in 46 ms.
 - **Frame stepping.** Launch a game paused, queue input, step it 70 frames: the same state and the same screenshot, byte for byte, on every run.
 - **Performance budgets.** Frame, CPU and GPU times and memory, with percentiles and the longest frames. `--assert 'frame.p95<=16.8ms'` turns them into an exit status for CI.
 - **Crashes with source lines.** Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
+- **Any variable, by its name.** `rc3ds peek 'enemies[2].health'` reads it and `rc3ds poke lives 99` sets it, with nothing added to the game.
 - **The game's own values.** `rc3ds_watch_i32("score", &score)` in the game, `rc3ds state score` on the host. Built without the probe, the calls compile to nothing.
 - **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI; agents run them with the `run_test` tool.
 - **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`: 1 MiB goes up in 2.5 s and comes back in 2.6 s.
@@ -117,6 +120,35 @@ uv run rc3ds stop
 
 `rc3ds screenshot --expect` exits with status 1 unless every pixel matches the golden PNG; `--tolerance`, `--max-different` and `--ignore` loosen the check. A mismatch leaves `title.actual.png` and `title.diff.png`, the differences in red, beside the golden, and `--update` records the screenshot as the golden instead. `rc3ds metrics` shows frame, CPU and GPU times and memory, and exits with status 1 when a budget given with `--assert` does not hold. A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. `--elf` needs `arm-none-eabi-addr2line` from devkitARM. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
 
+### Change it while it runs
+
+An install costs seconds and the game's state. While the game runs, build the ELF and put it in:
+
+```sh
+uv run rc3ds run game.elf --record
+uv run rc3ds reload game.elf
+uv run rc3ds reload game.elf --watch
+uv run rc3ds peek player.position.x 'enemies[2]'
+uv run rc3ds poke lives 99
+```
+
+`rc3ds run` starts a build from its beginning, in the process that runs, and installs it only when it has to. `rc3ds reload` replaces the functions, constants and texts that changed and leaves the variables as they are; `--watch` stays and does it after every build. What cannot change in place, such as the size of a structure, is refused with the reason, and nothing is touched. [`examples/hot-reload`](examples/hot-reload) is a game to try it on.
+
+### Go back in it
+
+```sh
+uv run rc3ds rewind 120
+uv run rc3ds rewind --to-change player.health
+uv run rc3ds step
+uv run rc3ds replay
+uv run rc3ds replay --loop 60
+uv run rc3ds resume
+```
+
+A game recorded with `rc3ds record`, or `rc3ds run --record`, goes back to any frame it still keeps, and is held there. `step` and `replay` run the same frames again with the time and the input they had; `resume` goes on playing from there. After a crash, go back a second, look at the variables, fix the code and reload it: `replay --loop` shows the fix in the frames that broke. Video memory, files and the network do not go back; [the architecture](docs/architecture.md#limits) lists the limits.
+
+### Test it
+
 A game may also name values for tests to read. `probe.mk` puts [`rc3ds_game.h`](device/probe/game/rc3ds_game.h) on the include path; copy it into the game's tree so the game still builds without the probe, where its calls compile to nothing:
 
 ```c
@@ -132,9 +164,12 @@ A scenario is a test written as a TOML file of steps: launch, input, step, wait 
 
 ```sh
 uv run rc3ds test ../examples/probe-demo/scenarios --junit results/rc3ds.xml
+uv run rc3ds test ../examples/probe-demo/scenarios --in-place
 ```
 
-The tests marked `hardware` run the whole loop on a console with the probe demo, its scenarios included. They need the agent app open on the console named by `RC3DS_HOST`; the other tests do not run them.
+`--in-place` has the running game start over for each scenario instead of launching it again.
+
+The tests marked `hardware` run the whole loop on a console with the probe demo, its scenarios included, then change, record and take back the hot reload example. They need the agent app open on the console named by `RC3DS_HOST`; the other tests do not run them.
 
 ```sh
 make -C examples/probe-demo cia
@@ -157,7 +192,7 @@ claude plugin marketplace add SergioDeIscarValera/3ds-remote-controller
 claude plugin install rc3ds@3ds-remote-controller
 ```
 
-Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. Before the game runs, `take_screenshot` shows it the agent's screens, so it sees what the console is doing. When the game crashes, it reads the crash report and goes to the line.
+Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. Before the game runs, `take_screenshot` shows it the agent's screens, so it sees what the console is doing. When the game crashes, it reads the crash report and goes to the line. It then takes the game back a few frames, puts the fix in and plays them again.
 
 ## How it works
 
@@ -169,7 +204,7 @@ A 3DS runs one application at a time, and Luma cannot start a background service
 
 ## Status
 
-Tested on an Old 3DS XL; see the [changelog](CHANGELOG.md) for each release. Hosts pair with the console, every frame is sealed, and the agent updates itself. The agent shows its state on both screens, and screenshots show them when no game runs. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, read its memory, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
+Tested on an Old 3DS XL; see the [changelog](CHANGELOG.md) for each release. Hosts pair with the console, every frame is sealed, and the agent updates itself. The agent shows its state on both screens, and screenshots show them when no game runs. The console agent, the in-game probe, the `rc3ds` command line and the `rc3ds-mcp` server work on a real console. They install, launch and delete titles, report the device state and move files on the SD card. In a game built with the probe, they also read its output, take screenshots, play input, report crashes with source lines, time its frames on the CPU and the GPU, change its code and its variables while it runs, record it and take it back, check performance budgets, read the values it watches, pause it and step it frame by frame, compare its screens with golden images, run scenario tests, and return to the agent.
 
 ## Documentation
 

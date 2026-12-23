@@ -35,6 +35,13 @@ static void handle_log_read(void *context, const rc3ds_request *request)
 
 _Static_assert(RC3DS_INPUT_MAX_STEPS == 512u, "the refusal below names the limit");
 
+/* A host that plays the game itself ends its replay. */
+static void take_over(const rc3ds_probe *probe)
+{
+    const rc3ds_recording_port *port = &probe->config.recording;
+    port->take_over(port->context);
+}
+
 static void handle_input_play(void *context, const rc3ds_request *request)
 {
     rc3ds_probe *probe = context;
@@ -44,6 +51,7 @@ static void handle_input_play(void *context, const rc3ds_request *request)
         return;
     switch (rc3ds_input_play(probe->config.input, play.steps)) {
     case RC3DS_INPUT_OK:
+        take_over(probe);
         rc3ds_request_reply(request, &RC3DS_INPUT_PLAY_RESPONSE_LAYOUT, NULL);
         return;
     case RC3DS_INPUT_MALFORMED:
@@ -159,6 +167,7 @@ static void handle_frame_control(void *context, const rc3ds_request *request)
     case RC3DS_FRAME_ACTION_STATUS:
         break;
     case RC3DS_FRAME_ACTION_RUN:
+        take_over(probe);
         rc3ds_pacer_run(pacer);
         break;
     case RC3DS_FRAME_ACTION_PAUSE:
@@ -200,6 +209,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     atomic_init(&probe->stop_requested, false);
     probe->config = *config;
     rc3ds_screenshot_service_init(&probe->screenshots, config->screens);
+    rc3ds_live_init(&probe->live, &config->live);
+    rc3ds_recording_init(&probe->recording, &config->recording, &probe->live);
     probe->routes[0] = (rc3ds_route){RC3DS_TYPE_PROBE_STOP, handle_stop, probe};
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
     probe->routes[2] =
@@ -213,6 +224,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[8] = (rc3ds_route){RC3DS_TYPE_MEMORY_STATUS, handle_memory_status, probe};
     probe->routes[9] = (rc3ds_route){RC3DS_TYPE_STATE_READ, handle_state_read, probe};
     probe->routes[10] = (rc3ds_route){RC3DS_TYPE_FRAME_CONTROL, handle_frame_control, probe};
+    rc3ds_live_routes(&probe->live, &probe->routes[11]);
+    rc3ds_recording_routes(&probe->recording, &probe->routes[11 + RC3DS_LIVE_ROUTE_COUNT]);
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)

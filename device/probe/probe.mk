@@ -6,6 +6,10 @@
 # The library is built with the game, and the game relinks when it changes.
 # The game's source does not change, unless it tells the probe more through
 # rc3ds_game.h, which this puts on the include path with RC3DS_PROBE defined.
+#
+# The game is compiled so that rc3ds reload can replace its functions one by one while
+# it runs. RC3DS_RELOAD := no before the include leaves the compiler free to merge them.
+RC3DS_RELOAD        ?= yes
 RC3DS_PROBE         := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 RC3DS_PROBE_LIBRARY := $(RC3DS_PROBE)/ctr/lib/librc3ds-probe.a
 
@@ -17,7 +21,22 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=hidKeysDownRepeat,--wrap=hidTouchRead,--wrap=hidCircleRead \
            -Wl,--wrap=hidSetRepeatParameters,--wrap=__assert_func,--wrap=abort \
            -Wl,--wrap=gspWaitForEvent,--wrap=gspWaitForAnyEvent,--wrap=gxCmdQueueWait \
-           -Wl,--wrap=__libctru_exit
+           -Wl,--wrap=__libctru_exit,--wrap=main,--wrap=exit \
+           -Wl,--wrap=svcGetSystemTick,--wrap=threadCreate,--wrap=linearAlloc \
+           -Wl,--wrap=linearMemAlign,--wrap=C3D_Init,--wrap=aptHook,--wrap=poll \
+           -Wl,--wrap=__alloc_handle,--wrap=__get_handle,--wrap=__release_handle \
+           -Wl,--wrap=_close_r,--wrap=C3D_FrameBegin,--wrap=C3D_FrameSync \
+           -Wl,--wrap=ndspInit,--wrap=ndspChnReset,--wrap=ndspChnWaveBufClear \
+           -Wl,--wrap=ndspChnWaveBufAdd,--wrap=gspInit,--wrap=svcCreateEvent
+
+ifeq ($(RC3DS_RELOAD),yes)
+RC3DS_RELOAD_FLAGS := -flive-patching=inline-only-static -fno-inline-functions-called-once \
+                      -fno-section-anchors -ffunction-sections -fdata-sections
+CFLAGS   += $(RC3DS_RELOAD_FLAGS)
+# Tells the game's static objects from those of its libraries, which use atexit.
+CXXFLAGS += $(RC3DS_RELOAD_FLAGS) -fuse-cxa-atexit
+LDFLAGS  += -Wl,--defsym=__rc3ds_reload__=1
+endif
 
 # The library's own Makefile decides whether it is out of date; its recipe here also
 # keeps devkitPro's generic %.a rule away from it.

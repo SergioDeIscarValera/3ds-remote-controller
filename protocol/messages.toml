@@ -111,6 +111,26 @@ run = 1
 pause = 2
 step = 3
 
+# One range of a memory_patch or a game_restart: size bytes at source replace those at
+# target, which are cleared instead when source is 0.
+[records.memory_copy]
+fields = [
+    { name = "target", type = "u32" },
+    { name = "source", type = "u32" },
+    { name = "size", type = "u32" },
+]
+
+[records.address_range]
+fields = [
+    { name = "address", type = "u32" },
+    { name = "size", type = "u32" },
+]
+
+[enums.recorder_mode]
+off = 0
+records = 1
+replays = 2
+
 [operations.error]
 type = 0
 response = [
@@ -452,7 +472,8 @@ response = [
     { name = "frames", type = "rest", record = "frame_sample" },
 ]
 
-# The game's memory now, in bytes. heap_used is what malloc holds of the heap.
+# The game's memory now, in bytes. heap_used is what malloc holds of the heap, and all it
+# ever took once the game has crashed.
 # Linear memory is what the GPU and the DSP read. vram_free is also 0 when the
 # game never allocated VRAM through libctru.
 [operations.memory_status]
@@ -489,4 +510,163 @@ response = [
     { name = "held", type = "u8" },
     { name = "frame", type = "u32" },
     { name = "to_run", type = "u32" },
+]
+
+# The running image, for a host that changes it while it runs. run is drawn when
+# the game starts, so a host can tell one run from the next. Code reaches 32 MiB
+# with a branch and memory_reserve's memory lies further, so the islands, a few
+# KiB beside the game's code, hold the jumps between them. reserved is what
+# memory_reserve has given out. loop is where the game's main loop goes on after
+# aptMainLoop and stack what it had on the stack there, all 0 before its first frame.
+# starts counts how often main has run, one more after each game_restart.
+[operations.live_info]
+type = 139
+request = []
+response = [
+    { name = "run", type = "u64" },
+    { name = "islands", type = "u32" },
+    { name = "islands_size", type = "u32" },
+    { name = "reserved", type = "u32" },
+    { name = "loop", type = "u32" },
+    { name = "stack", type = "u32" },
+    { name = "stack_size", type = "u32" },
+    { name = "starts", type = "u32" },
+]
+
+# Bytes of the game's memory as they are now, at most 65536 of them.
+[operations.memory_read]
+type = 140
+request = [
+    { name = "address", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "data", type = "rest" },
+]
+
+# Writes memory the game itself may write, at once.
+[operations.memory_write]
+type = 141
+request = [
+    { name = "address", type = "u32" },
+    { name = "data", type = "rest" },
+]
+response = []
+
+# The CRC-32 of a range, as zlib computes it.
+[operations.memory_digest]
+type = 142
+request = [
+    { name = "address", type = "u32" },
+    { name = "length", type = "u32" },
+]
+response = [
+    { name = "crc32", type = "u32" },
+]
+
+# Takes size bytes from the game's heap, for code or data, until the game ends.
+[operations.memory_reserve]
+type = 143
+request = [
+    { name = "size", type = "u32" },
+]
+response = [
+    { name = "address", type = "u32" },
+]
+
+# Copies every range between two frames, so the game never runs half a patch.
+# The ranges may lie in its code and constants, which it cannot write itself.
+# A game that has crashed is patched where it stands.
+[operations.memory_patch]
+type = 144
+request = [
+    { name = "copies", type = "rest", record = "memory_copy" },
+]
+response = []
+
+# Makes a crashed game go on from the start of the frame that crashed: its main
+# loop starts another frame, with its memory as the crash left it.
+[operations.crash_resume]
+type = 145
+request = []
+response = []
+
+# Runs the game's main again without leaving its process. The main loop ends as when the
+# game closes, or stays behind if the game had crashed on its main thread. Then the
+# copies are made, a list of memory_copy at an address of the game's memory, the
+# functions in the list of addresses at constructors run, and main starts over, with
+# its first frame held if paused is not 0. The reply comes at once and live_info tells
+# when main has started.
+[operations.game_restart]
+type = 146
+request = [
+    { name = "copies", type = "u32" },
+    { name = "copy_count", type = "u32" },
+    { name = "constructors", type = "u32" },
+    { name = "constructor_count", type = "u32" },
+    { name = "paused", type = "u8" },
+]
+response = []
+
+# Records the game from the frame it is in, so that it can go back: what its memory holds
+# every interval frames, and the time and the input it is given in each. The recording
+# takes at most room bytes, from the end of the heap that the game has not reached, and
+# the response tells how many it got. Its oldest frames go when it is full. except is the
+# address of a list of address_range, in order: variables that stay as they are when the
+# game goes back, since they tell what the process has open.
+[operations.recording_start]
+type = 147
+request = [
+    { name = "except_ranges", type = "u32" },
+    { name = "except_count", type = "u32" },
+    { name = "interval", type = "u32" },
+    { name = "room", type = "u32" },
+]
+response = [
+    { name = "room", type = "u32" },
+]
+
+[operations.recording_stop]
+type = 148
+request = []
+response = []
+
+# The frames recorded are first to last. strayed is the first frame of a replay in which the
+# game did not ask for the time or the input as it had when it was recorded, or 4294967295.
+# changed is the last frame that changed what the last recording_go watched, or 0xFFFFFFFF.
+# loops counts how often recording_go's loop has started again. moments is how many times
+# the memory is kept, in used bytes of the room.
+[operations.recording_status]
+type = 149
+request = []
+response = [
+    { name = "mode", type = "u8", enum = "recorder_mode" },
+    { name = "first", type = "u32" },
+    { name = "last", type = "u32" },
+    { name = "strayed", type = "u32" },
+    { name = "changed", type = "u32" },
+    { name = "loops", type = "u32" },
+    { name = "moments", type = "u32" },
+    { name = "used", type = "u32" },
+    { name = "room", type = "u32" },
+]
+
+# Takes the game back to the start of a recorded frame, also out of a crash, and holds it
+# there. It replays the frames from the moment kept before, whose frame the response tells.
+# Steps go on replaying what was recorded, until its end or until the host lets the game
+# run or plays input: the game then goes on from there, and what lay ahead is forgotten.
+# When until is not 0 the game is not held, but replays from frame up to until, not
+# included, again and again. When watch_size is not 0 the replay starts before frame, and
+# recording_status then tells which of the frames replayed last changed the watch_size bytes
+# at watch_address.
+[operations.recording_go]
+type = 150
+request = [
+    { name = "frame", type = "u32" },
+    { name = "until", type = "u32" },
+    { name = "watch_address", type = "u32" },
+    { name = "watch_size", type = "u32" },
+]
+response = [
+    { name = "moment", type = "u32" },
 ]

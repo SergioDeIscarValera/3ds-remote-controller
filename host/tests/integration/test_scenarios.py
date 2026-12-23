@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import socket
 import subprocess
 import xml.etree.ElementTree as ElementTree
@@ -7,12 +8,22 @@ from pathlib import Path
 import pytest
 
 from rc3ds import cli, discovery, golden
+from rc3ds.builds import Builds
 from rc3ds.discovery import Console
 from rc3ds.protocol.messages import Role
 from rc3ds.runner import Result, Runner
 from rc3ds.scenario import load
 from rc3ds.screens import Image, png
 from tests.integration.test_probe import GAME, expected_top
+from tests.machine import RELOAD_GAMES
+
+
+@pytest.fixture
+def simulator_state(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The simulated console's files, with a build in the game's memory."""
+    state = tmp_path_factory.mktemp("simulator")
+    shutil.copy(RELOAD_GAMES / "first.elf", state / "game.elf")
+    return state
 
 
 def scenario(directory: Path, text: str, name: str = "title") -> Path:
@@ -21,8 +32,16 @@ def scenario(directory: Path, text: str, name: str = "title") -> Path:
     return file
 
 
-async def run_one(port: int, file: Path, *, update_goldens: bool = False) -> Result:
-    runner = Runner("127.0.0.1", port, file.parent / "results", update_goldens=update_goldens)
+async def run_one(
+    port: int, file: Path, *, update_goldens: bool = False, in_place: bool = False
+) -> Result:
+    runner = Runner(
+        "127.0.0.1",
+        port,
+        file.parent / "results",
+        update_goldens=update_goldens,
+        in_place=in_place,
+    )
     return await runner.run(load(file))
 
 
@@ -87,6 +106,53 @@ async def test_a_scenario_whose_checks_hold_passes(probe_port: int, tmp_path: Pa
     assert result.passed
     assert result.scenario.name == "A starts the game"
     assert not (tmp_path / "results").exists()
+
+
+RESTARTS = f"""
+[[steps]]
+launch = "{GAME:016X}"
+paused = true
+
+[[steps]]
+expect = ["a_presses == 0", 'scene == "title"']
+
+[[steps]]
+input = ["a"]
+
+[[steps]]
+step = 2
+
+[[steps]]
+expect = ["a_presses == 1", 'scene == "playing"']
+"""
+
+
+async def test_a_game_that_runs_starts_over_in_place(
+    probe_port: int, simulator_state: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waited = consoles_come_back(monkeypatch, 0, probe_port)
+    Builds(GAME).keep(simulator_state / "game.elf")
+    file = scenario(tmp_path, RESTARTS)
+
+    results = [await run_one(probe_port, file, in_place=True) for _ in range(3)]
+
+    assert [result.failure for result in results] == [None] * 3
+    assert waited == []
+
+
+async def test_a_game_that_cannot_start_over_is_launched(
+    probe_process: subprocess.Popen[str],
+    probe_port: int,
+    simulator_port: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited = consoles_come_back(monkeypatch, simulator_port, probe_port, probe_process)
+
+    result = await run_one(probe_port, scenario(tmp_path, RESTARTS), in_place=True)
+
+    assert waited == [(Role.AGENT, None), (Role.PROBE, GAME)]
+    assert "cannot start over in place" in result.notes[0]
 
 
 async def test_the_first_check_that_fails_ends_the_scenario_and_says_why(

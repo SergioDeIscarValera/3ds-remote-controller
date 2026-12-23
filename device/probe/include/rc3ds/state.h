@@ -60,6 +60,9 @@ rc3ds_state_result rc3ds_state_watch_value(rc3ds_state *state, const char *name,
 /* A frame starts: every watched value is copied, and the copy is published. */
 void rc3ds_state_frame(rc3ds_state *state);
 
+/* Watches nothing again and counts frames from 0, for a game that starts over. */
+void rc3ds_state_forget(rc3ds_state *state);
+
 /* The latest copy, empty at frame 0 before the first; false when the writer
    kept it busy. */
 bool rc3ds_state_read(rc3ds_state *state, rc3ds_state_copy *out);

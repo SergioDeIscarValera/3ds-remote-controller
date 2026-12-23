@@ -12,9 +12,11 @@ from pathlib import Path
 from rc3ds import crash, discovery, golden, metrics, screens, session, state
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.deploy import CANNOT_START_OVER
 from rc3ds.probe import FrameStalledError, InputStalledError, Probe
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import Role
+from rc3ds.reload import Reloader
 from rc3ds.scenario import (
     Action,
     Expect,
@@ -138,11 +140,27 @@ class _Run:
 
 
 class Runner:
-    def __init__(self, address: str, port: int, artifacts: Path, *, update_goldens: bool = False):
+    """Runs scenarios one after another.
+
+    With in_place, a game that runs already starts over in its process where a scenario
+    launches it, which takes a fraction of the time. It is launched all the same when it
+    cannot, as when it was built without probe.mk's flags for that.
+    """
+
+    def __init__(
+        self,
+        address: str,
+        port: int,
+        artifacts: Path,
+        *,
+        update_goldens: bool = False,
+        in_place: bool = False,
+    ) -> None:
         self._address = address
         self._port = port
         self._artifacts = artifacts
         self._update_goldens = update_goldens
+        self._in_place = in_place
 
     async def run(self, scenario: Scenario) -> Result:
         started = time.monotonic()
@@ -163,7 +181,8 @@ class Runner:
     async def _perform(self, action: Action, run: _Run) -> None:
         match action:
             case Launch(title_id, paused):
-                await _launch(run, title_id, paused)
+                if not (self._in_place and await _start_over(run, title_id, paused)):
+                    await _launch(run, title_id, paused)
             case Stop():
                 await (await run.probe()).stop()
                 await run.wait_for(Role.AGENT)
@@ -211,6 +230,28 @@ class Runner:
         except _STEP_ERRORS:
             pass
         return Failure(number, str(action), reason, report, run.log_tail(), shown)
+
+
+async def _start_over(run: _Run, title_id: int, paused: bool) -> bool:
+    """Whether the game runs already and could start over."""
+    try:
+        connection = await run.connect()
+        hello = await connection.hello(CLIENT_NAME)
+        if hello.role is not Role.PROBE or hello.title_id != title_id:
+            return False
+        probe = Probe(connection)
+        reloader = await Reloader.attach(probe, title_id)
+        await run.read_log(probe)
+        run.log.clear()
+        await reloader.start_over(paused=paused)
+    except CANNOT_START_OVER as error:
+        run.notes.append(f"launched, since the game cannot start over in place: {error}")
+        return False
+    except OSError:
+        return False
+    run.looping = False
+    await run.probe()
+    return True
 
 
 async def _launch(run: _Run, title_id: int, paused: bool) -> None:

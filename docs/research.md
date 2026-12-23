@@ -564,6 +564,70 @@ With sessions in place, agent build 304, on the same console and network the sam
 
 The install varies more with the Wi-Fi than with sealing, which adds about 45 ms over 267 KB at 6 MB/s.
 
+## Changing a running game
+
+On 2026-12-22, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads; the same runs gave the first three rows:
+
+| Measure | Median | Fastest | Slowest |
+|---|---|---|---|
+| Return to the agent | 2,964 ms | 2,895 ms | 3,015 ms |
+| Install, 295,872 bytes | 5,943 ms | 5,617 ms | 6,478 ms |
+| Launch | 2,898 ms | 2,845 ms | 2,929 ms |
+| Put an edited build into the running game | 187 ms | 152 ms | 280 ms |
+| Run the game from its beginning in the same process | 213 ms | 199 ms | 219 ms |
+| Start recording | 306 ms | 304 ms | 331 ms |
+| Go 60 frames back | 195 ms | 97 ms | 196 ms |
+
+So a change reaches the game in 0.19 s instead of 11.8 s, 63 times sooner, and the game keeps its state.
+
+In the emulator the medians were 235, 274, 394 and 192 ms for the last four, over 15 rounds: about half of a reload is the host at work, comparing and linking in Python, and the rest waits for the network.
+
+| Check | Where | Result |
+|---|---|---|
+| Six recorded frames, near and far, reached by going back | Azahar | the game's memory and both screens the same as when they were recorded, byte for byte |
+| Three recorded frames, reached by going back | console | the game's world and both screens the same as when they were recorded, byte for byte |
+| Replay from the oldest frame to the last | Azahar | ends with the same memory and the same screens |
+| `abort()` at frame 60, then 10 frames back, 9 ahead, and on | Azahar | alive again, then the same crash in the same frame |
+| A crash, then 20 frames back, and on | console | alive again, then the same crash in the same frame |
+| A crash, 20 frames back, then a reload with the fix, and on | console | the game goes past the frame that crashed |
+| A crash, then a reload with the fix | console | the game goes on from the frame that crashed |
+| A recorded game | console | CPU median 0.85 ms a frame without recording, 0.89 ms with it; one frame of about a hundred takes 50 ms, in which a moment is kept, 33 ms of work. No other frame is late |
+| Loop over the frames that lead to that crash, then a reload with the fix | Azahar | the loop crashes and starts again each time; with the fix the game goes past frame 60 and plays on |
+| `rc3ds rewind --to-change the_world.bounces` | Azahar | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
+| A game that streams sound through ndsp, taken back and looped | Azahar | the buffers go on in turn |
+| A screenshot of the running game | console | the game's heap holds as much after it as before |
+
+### Writing the game's code
+
+The first way was to make a page of the game's code writable with `svcControlProcessMemory`, write to it, and take the permission back. It works in the emulator, which does not implement that call, and hung the console:
+
+| Step | Result |
+|---|---|
+| Make a page of the game's heap and one of its variables executable | done |
+| Change them, then write back the data cache and empty the instruction cache, with Luma3DS's `svc 0x92` and `0x94` | done, the game running on |
+| Make the first page of the game's code writable, write 4 bytes to it as they were, and take the permission back | no answer. The port closed 30 s later, as after a crash, and the agent never came back |
+
+Later the same evening an older build with that code, put into the game by a reload, was caught by Luma3DS's exception screen: a prefetch abort, `Permission - Page`, with `pc` in the function of the probe that was writing. The call had taken the permission to execute from the page that the probe itself was running in.
+
+The way it works now: the probe writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game; the code's permissions never change. And a reload never replaces the probe's own code, whatever the new build brings.
+
+### A console full of events
+
+A soak that reloaded, rewound and started the game over hung the console at its 475th change, in its 19th start over. The console still answered a ping and took connections until its queue was full, but nothing in the game answered them, not even discovery. The emulator had gone through 49 start overs without it.
+
+libctru takes an event from the kernel each time it opens GSP, and `gspExit` does not close it. The kernel gives a program 32. The process had opened GSP as it started, and had started over once in a first test, 12 times in a second and 19 in this one: 33 events. The last call failed, nothing looks at its result, and libctru's thread for the GPU, of priority `0x1A`, then waits for a handle that is not there. The wait returns at once, for ever, and no other thread of the game runs again: neither the main one nor the probe's.
+
+The probe now closes the event of the time before as GSP opens again. The same soak then ran for ten minutes, until it was told to stop, over Wi-Fi:
+
+| Step | Times | Median | Slowest |
+|---|---|---|---|
+| Reload one of two builds in turn | 1,234 | 178 ms | 698 ms |
+| Go up to 300 frames back | 411 | 139 ms | 821 ms |
+| Screenshot | 176 | 153 ms | 702 ms |
+| Start over | 49 | 175 ms | 729 ms |
+
+The game answered after each of them, and its heap held 54,488 bytes at the end.
+
 ## Azahar
 
 Read at [azahar-emu/azahar](https://github.com/azahar-emu/azahar) master, release 2127.1.

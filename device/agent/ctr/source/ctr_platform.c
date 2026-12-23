@@ -3,6 +3,7 @@
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/launch.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define LUMA_VERSION_INFO_TYPE 0x10000
@@ -131,6 +132,7 @@ static uint32_t capture_screens(void *context, rc3ds_screenshot *out)
 
 rc3ds_platform ctr_platform(ctr_platform_state *state)
 {
+    state->screens.allocate = malloc;
     return (rc3ds_platform){
         .context = state,
         .now_ms = now_ms,

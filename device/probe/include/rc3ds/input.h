@@ -39,6 +39,18 @@ typedef enum {
     RC3DS_INPUT_EMPTY_STEP,
 } rc3ds_input_status;
 
+/* What the getters tell the game, and what the next scan starts from. */
+typedef struct {
+    uint32_t delay;
+    uint32_t interval;
+    uint32_t countdown;
+    uint32_t held_before;
+    uint32_t down;
+    uint32_t up;
+    uint32_t repeat;
+    rc3ds_pad pad;
+} rc3ds_input_keys;
+
 /* Input played on top of the real one. The host's thread plays a sequence and
    reads its progress; the game's thread scans and reads the result, keeping
    libctru's rules for keys pressed, released and repeated. */
@@ -55,14 +67,7 @@ typedef struct {
     uint32_t frames_into_step;
     uint32_t remaining_frames;
     uint32_t scans;
-    uint32_t delay;
-    uint32_t interval;
-    uint32_t countdown;
-    uint32_t held_before;
-    uint32_t down;
-    uint32_t up;
-    uint32_t repeat;
-    rc3ds_pad pad;
+    rc3ds_input_keys keys;
 } rc3ds_input;
 
 void rc3ds_input_init(rc3ds_input *input, rc3ds_lock guard);
@@ -73,6 +78,8 @@ void rc3ds_input_progress(rc3ds_input *input, uint32_t *remaining_frames, uint32
 
 /* The game's side, from hidScanInput and the getters. */
 void rc3ds_input_scan(rc3ds_input *input, const rc3ds_pad *real);
+/* A scan that gives pad itself, whatever the host plays. */
+void rc3ds_input_scan_again(rc3ds_input *input, const rc3ds_pad *pad);
 void rc3ds_input_set_repeat(rc3ds_input *input, uint32_t delay, uint32_t interval);
 const rc3ds_pad *rc3ds_input_pad(const rc3ds_input *input);
 uint32_t rc3ds_input_down(const rc3ds_input *input);

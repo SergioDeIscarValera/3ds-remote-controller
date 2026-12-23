@@ -38,6 +38,13 @@ void rc3ds_pacer_pause(rc3ds_pacer *pacer);
    RC3DS_PACER_FREE - 1. */
 void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames);
 
+/* The number of the next frame to start. */
+uint32_t rc3ds_pacer_started(rc3ds_pacer *pacer);
+
+/* Puts the game before the frame that started counts, for one that goes back to it, to
+   hold after to_run more or never if that is RC3DS_PACER_FREE. */
+void rc3ds_pacer_place(rc3ds_pacer *pacer, uint32_t started, uint32_t to_run);
+
 /* frame counts the frames that ended before the current one started. */
 rc3ds_pacer_status rc3ds_pacer_status_now(rc3ds_pacer *pacer);
 

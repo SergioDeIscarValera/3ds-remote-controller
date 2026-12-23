@@ -4,6 +4,7 @@
 #include "rc3ds/probe.h"
 #include "rc3ds/screen_encoder.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10, SAMPLE_SIZE = 13 };
@@ -27,6 +28,7 @@ typedef struct {
     rc3ds_metrics metrics;
     rc3ds_state state;
     rc3ds_pacer pacer;
+    int taken_over;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -85,6 +87,11 @@ static void read_fake_memory(void *context, rc3ds_memory_status_response *out)
     };
 }
 
+static void count_take_over(void *context)
+{
+    ++*(int *)context;
+}
+
 static void start(fixture *test)
 {
     memset(test, 0, sizeof *test);
@@ -95,13 +102,14 @@ static void start(fixture *test)
     rc3ds_pacer_init(&test->pacer);
     rc3ds_probe_config probe = {
         .log = &test->log,
-        .screens = {capture_fake_screens, &test->screens},
+        .screens = {capture_fake_screens, &test->screens, malloc},
         .input = &test->input,
         .crash = &test->crash,
         .metrics = &test->metrics,
         .memory = {read_fake_memory, NULL},
         .state = &test->state,
         .pacer = &test->pacer,
+        .recording = {.context = &test->taken_over, .take_over = count_take_over},
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -531,6 +539,23 @@ static void frame_orders_reach_the_pacer_and_answer_with_its_status(void)
     CHECK(response.to_run == RC3DS_PACER_FREE);
 }
 
+static void a_host_that_plays_ends_a_replay_and_one_that_steps_does_not(void)
+{
+    fixture test;
+    rc3ds_frame_control_response response = {0};
+    start(&test);
+
+    order_frames(&test, RC3DS_FRAME_ACTION_PAUSE, 0, &response);
+    order_frames(&test, RC3DS_FRAME_ACTION_STEP, 5, &response);
+    CHECK(test.taken_over == 0);
+    order_frames(&test, RC3DS_FRAME_ACTION_RUN, 0, &response);
+    CHECK(test.taken_over == 1);
+    play_one_step(&test, 0, 1);
+    CHECK(test.taken_over == 1);
+    play_one_step(&test, 3, 0);
+    CHECK(test.taken_over == 2);
+}
+
 static void a_step_of_no_frames_or_an_unknown_order_is_refused(void)
 {
     static fixture test;
@@ -567,6 +592,7 @@ int main(void)
     RUN(the_state_has_no_values_before_the_first_frame);
     RUN(the_state_serves_each_value_by_name_from_the_last_frame);
     RUN(frame_orders_reach_the_pacer_and_answer_with_its_status);
+    RUN(a_host_that_plays_ends_a_replay_and_one_that_steps_does_not);
     RUN(a_step_of_no_frames_or_an_unknown_order_is_refused);
     return check_failures == 0 ? 0 : 1;
 }

@@ -19,8 +19,8 @@ typedef struct {
     uint32_t cpsr;
 } rc3ds_registers;
 
-/* The first crash of the game. The crashing thread records it once; the
-   host's thread reads it from then on. */
+/* The first crash of the game, or the first since the last was forgotten. The
+   crashing thread records it once; the host's thread reads it from then on. */
 typedef struct {
     atomic_flag claimed;
     atomic_bool recorded;
@@ -37,6 +37,9 @@ void rc3ds_crash_init(rc3ds_crash *crash);
 bool rc3ds_crash_record(rc3ds_crash *crash, uint8_t kind, uint32_t fault_address, uint32_t status,
                         const rc3ds_registers *registers, const char *message, const uint8_t *stack,
                         size_t stack_size);
+
+/* Makes room for the next crash, once the game goes on after this one. */
+void rc3ds_crash_forget(rc3ds_crash *crash);
 
 bool rc3ds_crash_happened(const rc3ds_crash *crash);
 

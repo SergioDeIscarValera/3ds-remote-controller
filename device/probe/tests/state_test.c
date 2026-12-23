@@ -205,6 +205,26 @@ static int write_frames(void *argument)
     return 0;
 }
 
+static void a_state_forgotten_starts_over_empty(void)
+{
+    int32_t score = 7;
+    int32_t lives = 3;
+    reset();
+    rc3ds_state_watch_value(&state, "score", RC3DS_STATE_KIND_I32, &score, 0);
+    rc3ds_state_frame(&state);
+    rc3ds_state_frame(&state);
+
+    rc3ds_state_forget(&state);
+    CHECK(rc3ds_state_read(&state, &copy));
+    CHECK(copy.frame == 0 && copy.count == 0);
+
+    rc3ds_state_watch_value(&state, "lives", RC3DS_STATE_KIND_I32, &lives, 0);
+    rc3ds_state_frame(&state);
+    CHECK(rc3ds_state_read(&state, &copy));
+    CHECK(copy.frame == 0 && copy.count == 1 && copy.numbers[0] == 3);
+    CHECK(strcmp(rc3ds_state_name(&state, 0), "lives") == 0);
+}
+
 static void a_read_during_frames_never_mixes_two_of_them(void)
 {
     thrd_t writer;
@@ -238,6 +258,7 @@ int main(void)
     RUN(text_ends_at_its_nul_its_capacity_or_the_limit);
     RUN(text_is_kept_as_valid_utf8);
     RUN(the_writer_leaves_the_copy_being_read);
+    RUN(a_state_forgotten_starts_over_empty);
     RUN(a_read_during_frames_never_mixes_two_of_them);
     return check_failures == 0 ? 0 : 1;
 }

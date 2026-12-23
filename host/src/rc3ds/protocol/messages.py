@@ -69,6 +69,12 @@ class FrameAction(IntEnum):
     STEP = 3
 
 
+class RecorderMode(IntEnum):
+    OFF = 0
+    RECORDS = 1
+    REPLAYS = 2
+
+
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -129,6 +135,30 @@ class StateValue(Record):
     kind: StateKind
     number: int
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryCopy(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("target", FieldType.U32),
+        Field("source", FieldType.U32),
+        Field("size", FieldType.U32),
+    )
+
+    target: int
+    source: int
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class AddressRange(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("size", FieldType.U32),
+    )
+
+    address: int
+    size: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -815,3 +845,249 @@ class FrameControlResponse(Message):
     held: int
     frame: int
     to_run: int
+
+
+@dataclass(frozen=True, slots=True)
+class LiveInfoRequest(Message):
+    TYPE: ClassVar[int] = 139
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LiveInfoResponse(Message):
+    TYPE: ClassVar[int] = 139
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("run", FieldType.U64),
+        Field("islands", FieldType.U32),
+        Field("islands_size", FieldType.U32),
+        Field("reserved", FieldType.U32),
+        Field("loop", FieldType.U32),
+        Field("stack", FieldType.U32),
+        Field("stack_size", FieldType.U32),
+        Field("starts", FieldType.U32),
+    )
+
+    run: int
+    islands: int
+    islands_size: int
+    reserved: int
+    loop: int
+    stack: int
+    stack_size: int
+    starts: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReadRequest(Message):
+    TYPE: ClassVar[int] = 140
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("length", FieldType.U32),
+    )
+
+    address: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReadResponse(Message):
+    TYPE: ClassVar[int] = 140
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("data", FieldType.REST),)
+
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryWriteRequest(Message):
+    TYPE: ClassVar[int] = 141
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("data", FieldType.REST),
+    )
+
+    address: int
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryWriteResponse(Message):
+    TYPE: ClassVar[int] = 141
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryDigestRequest(Message):
+    TYPE: ClassVar[int] = 142
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("address", FieldType.U32),
+        Field("length", FieldType.U32),
+    )
+
+    address: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryDigestResponse(Message):
+    TYPE: ClassVar[int] = 142
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("crc32", FieldType.U32),)
+
+    crc32: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReserveRequest(Message):
+    TYPE: ClassVar[int] = 143
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("size", FieldType.U32),)
+
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReserveResponse(Message):
+    TYPE: ClassVar[int] = 143
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("address", FieldType.U32),)
+
+    address: int
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryPatchRequest(Message):
+    TYPE: ClassVar[int] = 144
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("copies", FieldType.REST, record=MemoryCopy),)
+
+    copies: tuple[MemoryCopy, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryPatchResponse(Message):
+    TYPE: ClassVar[int] = 144
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CrashResumeRequest(Message):
+    TYPE: ClassVar[int] = 145
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CrashResumeResponse(Message):
+    TYPE: ClassVar[int] = 145
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GameRestartRequest(Message):
+    TYPE: ClassVar[int] = 146
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("copies", FieldType.U32),
+        Field("copy_count", FieldType.U32),
+        Field("constructors", FieldType.U32),
+        Field("constructor_count", FieldType.U32),
+        Field("paused", FieldType.U8),
+    )
+
+    copies: int
+    copy_count: int
+    constructors: int
+    constructor_count: int
+    paused: int
+
+
+@dataclass(frozen=True, slots=True)
+class GameRestartResponse(Message):
+    TYPE: ClassVar[int] = 146
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingStartRequest(Message):
+    TYPE: ClassVar[int] = 147
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("except_ranges", FieldType.U32),
+        Field("except_count", FieldType.U32),
+        Field("interval", FieldType.U32),
+        Field("room", FieldType.U32),
+    )
+
+    except_ranges: int
+    except_count: int
+    interval: int
+    room: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingStartResponse(Message):
+    TYPE: ClassVar[int] = 147
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("room", FieldType.U32),)
+
+    room: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingStopRequest(Message):
+    TYPE: ClassVar[int] = 148
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingStopResponse(Message):
+    TYPE: ClassVar[int] = 148
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingStatusRequest(Message):
+    TYPE: ClassVar[int] = 149
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingStatusResponse(Message):
+    TYPE: ClassVar[int] = 149
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("mode", FieldType.U8, RecorderMode),
+        Field("first", FieldType.U32),
+        Field("last", FieldType.U32),
+        Field("strayed", FieldType.U32),
+        Field("changed", FieldType.U32),
+        Field("loops", FieldType.U32),
+        Field("moments", FieldType.U32),
+        Field("used", FieldType.U32),
+        Field("room", FieldType.U32),
+    )
+
+    mode: RecorderMode
+    first: int
+    last: int
+    strayed: int
+    changed: int
+    loops: int
+    moments: int
+    used: int
+    room: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingGoRequest(Message):
+    TYPE: ClassVar[int] = 150
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("frame", FieldType.U32),
+        Field("until", FieldType.U32),
+        Field("watch_address", FieldType.U32),
+        Field("watch_size", FieldType.U32),
+    )
+
+    frame: int
+    until: int
+    watch_address: int
+    watch_size: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingGoResponse(Message):
+    TYPE: ClassVar[int] = 150
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("moment", FieldType.U32),)
+
+    moment: int

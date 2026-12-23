@@ -3,8 +3,10 @@
 
    aptMainLoop  the first call starts the probe; it returns false once the host asks
                 the game to stop, so the game leaves its loop and runs its own cleanup.
+                frame_start_ctr.c wraps it and calls ctr_main_loop here.
    socInit      the probe and the game share one soc:u session, which libctru cannot
-   socExit      open twice and closes without counting its users.
+   socExit      open twice and closes without counting its users. Its buffer is the
+                probe's, since a game that runs again has freed its own.
    __libctru_exit  a title the system launched ends with its memory still mapped.
                 libctru unmaps the heap first, for a homebrew loader to reuse; a
                 thread still running then writes to a stack that is gone, and the
@@ -15,23 +17,38 @@
    to the real one. A game that reads the C-stick or HID shared memory directly
    sees only the real input there.
 
+   main and exit, in restart_ctr.c, let the host run the game's main again. gspInit and
+   svcCreateEvent, there too, keep each run from taking a kernel object for good.
+
    __assert_func and abort, in crash_ctr.c, record the failure for the host before
    the game leaves, as CPU exceptions are.
 
    gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
    the main thread's waits, so each frame's CPU time leaves them out.
 
+   svcGetSystemTick, in clock_ctr.c, threadCreate, in threads_ctr.c, linearAlloc,
+   linearMemAlign, C3D_Init and aptHook, in recording_ctr.c, and ndspInit and the calls
+   that queue its buffers, in sound_ctr.c, tell the recorder what it needs to take the
+   game back in time. The calls that give out file descriptors, poll and _close_r, in
+   sockets_ctr.c, keep the probe's sockets out of the game's memory for it.
+   C3D_FrameBegin and C3D_FrameSync wait for the display, but in the frames that a
+   replay hurries through.
+
    Each call to aptMainLoop also copies the values the game watches through
-   rc3ds_game.h, and hands over the frame on screen when a screenshot is waiting
-   for it, since no frame is being drawn there. When the host pauses or steps
-   the game, aptMainLoop holds there: it still hands over screenshots and runs
+   rc3ds_game.h, and runs what waits for a moment when no frame is being drawn:
+   handing over the frame on screen, or changing the game's code. When the host
+   pauses or steps the game, aptMainLoop holds there: it still runs that work and
    libctru's own aptMainLoop, so the HOME Menu and closing the game still work.
 
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
+#include "clock_ctr.h"
 #include "crash_ctr.h"
+#include "frame_job_ctr.h"
+#include "frame_start_ctr.h"
 #include "input_ctr.h"
+#include "live_ctr.h"
 #include "metrics_ctr.h"
 #include "rc3ds/ctr_console.h"
 #include "rc3ds/endpoint.h"
@@ -39,11 +56,14 @@
 #include "rc3ds/keys.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/probe.h"
+#include "recording_ctr.h"
+#include "restart_ctr.h"
+#include "room_ctr.h"
 #include "screens_ctr.h"
+#include "sockets_ctr.h"
 
 #include <3ds.h>
 
-#include <malloc.h>
 #include <netinet/in.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -55,7 +75,6 @@
 #endif
 
 #define SOC_BUFFER_SIZE 0x20000
-#define SOC_BUFFER_ALIGNMENT 0x1000
 #define THREAD_STACK_SIZE 0x8000
 #define STEP_TIMEOUT_MS 50
 #define DELIVER_ARGUMENT_SIZE 0x300
@@ -169,19 +188,16 @@ static void follow_the_launch(void)
         rc3ds_pacer_pause(&probe.pacer);
 }
 
-static bool start_sockets(void)
+static Result start_sockets(u32 buffer_size)
 {
     if (probe.sockets_up)
-        return true;
-    u32 *buffer = memalign(SOC_BUFFER_ALIGNMENT, SOC_BUFFER_SIZE);
+        return 0;
+    u32 *buffer = ctr_room_take(buffer_size);
     if (buffer == NULL)
-        return false;
-    if (R_FAILED(__real_socInit(buffer, SOC_BUFFER_SIZE))) {
-        free(buffer);
-        return false;
-    }
-    probe.sockets_up = true;
-    return true;
+        return MAKERESULT(RL_PERMANENT, RS_OUTOFRESOURCE, RM_SOC, RD_OUT_OF_MEMORY);
+    Result result = __real_socInit(buffer, buffer_size);
+    probe.sockets_up = R_SUCCEEDED(result);
+    return result;
 }
 
 /* Session nonces must not repeat, so the probe serves nothing without the console's
@@ -240,12 +256,16 @@ static bool open_endpoint(void)
         .name = {probe.name, (uint32_t)read_console_name()},
         .now_ms = now_ms,
     };
-    return rc3ds_endpoint_open(&probe.endpoint, &config);
+    ctr_sockets_are_the_probes(true);
+    bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);
+    ctr_sockets_are_the_probes(false);
+    return opened;
 }
 
 static void serve(void *argument)
 {
     (void)argument;
+    ctr_sockets_are_the_probes(true);
     while (!atomic_load(&probe.quitting))
         rc3ds_endpoint_step(&probe.endpoint, STEP_TIMEOUT_MS);
 }
@@ -266,12 +286,13 @@ static void stop_sockets(void)
     probe.sockets_up = false;
 }
 
-/* Runs before libctru's own exit, so the port is free again when the agent starts. */
+/* Runs before libctru's own exit, so the port is free again when the agent starts. The
+   thread keeps its stack unless it has ended: it may have crashed, or run this itself. */
 static void shut_down(void)
 {
     atomic_store(&probe.quitting, true);
-    threadJoin(probe.thread, JOIN_TIMEOUT_NS);
-    threadFree(probe.thread);
+    if (threadGetCurrent() != probe.thread && threadJoin(probe.thread, JOIN_TIMEOUT_NS) == 0)
+        threadFree(probe.thread);
     rc3ds_endpoint_close_after_replies(&probe.endpoint, RC3DS_ENDPOINT_CLOSE_WAIT_MS);
     probe.running = false;
     stop_sockets();
@@ -284,29 +305,54 @@ static bool leave_after_crash(void)
     return !probe.running || rc3ds_probe_stop_requested(&probe.probe);
 }
 
+static void between_runs(const rc3ds_live_restart *restart)
+{
+    ctr_recording_start_again();
+    ctr_live_apply(restart->copies);
+    rc3ds_state_forget(rc3ds_game_state());
+    rc3ds_input_play(ctr_input(), (rc3ds_span){0});
+    rc3ds_pacer_init(&probe.pacer);
+    if (restart->paused)
+        rc3ds_pacer_pause(&probe.pacer);
+    ctr_metrics_held();
+}
+
+static uint64_t draw_run(void)
+{
+    uint64_t run = 0;
+    if (probe.randomness_up)
+        random_bytes(NULL, (uint8_t *)&run, sizeof run);
+    return run;
+}
+
 static void start(void)
 {
     probe.started = true;
+    ctr_room_open();
     ctr_crash_watch(leave_after_crash);
+    ctr_restart_watch(&(ctr_restart_hooks){.between_runs = between_runs, .shut_down = shut_down});
+    bool randomness = start_randomness();
     rc3ds_probe_config config = {
         .log = &output.log,
-        .screens = {ctr_screens_capture, NULL},
+        .screens = {ctr_screens_capture, NULL, ctr_screens_allocate},
         .input = ctr_input(),
         .crash = ctr_crash(),
         .metrics = ctr_metrics(),
         .memory = {ctr_memory_status, NULL},
         .state = rc3ds_game_state(),
         .pacer = &probe.pacer,
+        .live = ctr_live_port(draw_run()),
+        .recording = ctr_recording_port(&probe.pacer),
     };
-    ctr_screens_init();
+    ctr_frame_jobs_init();
     rc3ds_pacer_init(&probe.pacer);
     follow_the_launch();
     rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
-    if (!start_randomness())
+    if (!randomness)
         return;
     rc3ds_keys_init(&probe.keys, "sdmc:", random_bytes);
-    if (!start_sockets()) {
+    if (R_FAILED(start_sockets(SOC_BUFFER_SIZE))) {
         stop_randomness();
         return;
     }
@@ -327,51 +373,56 @@ static void start(void)
     atexit(shut_down);
 }
 
-static bool stop_requested(void)
+static bool end_requested(void)
 {
-    return probe.running && rc3ds_probe_stop_requested(&probe.probe);
+    return ctr_restart_wanted() || (probe.running && rc3ds_probe_stop_requested(&probe.probe));
 }
 
 /* Holds the frame that starts until the host lets it run, the game is asked to
    stop, or libctru says the game must close. */
 static bool hold(void)
 {
+    u64 held_since = ctr_clock_now();
+    bool keep_running = true;
     ctr_metrics_held();
-    while (rc3ds_pacer_holding(&probe.pacer)) {
-        if (stop_requested())
-            return true;
-        ctr_screens_between_frames();
-        if (!__real_aptMainLoop())
-            return false;
+    while (keep_running && rc3ds_pacer_holding(&probe.pacer) && !end_requested()) {
+        ctr_frame_jobs_between_frames();
+        ctr_recording_go_if_asked();
+        keep_running = __real_aptMainLoop();
         svcSleepThread(HOLD_POLL_NS);
     }
-    return true;
+    ctr_clock_skip(ctr_clock_now() - held_since);
+    return keep_running;
 }
 
-bool __wrap_aptMainLoop(void)
+bool ctr_main_loop(void)
 {
+    ctr_clock_enter_probe();
+    ctr_recording_frame(rc3ds_pacer_started(&probe.pacer));
+    ctr_frame_start_keep_stack();
     ctr_metrics_frame();
     rc3ds_state_frame(rc3ds_game_state());
     capture_output();
     if (!probe.started)
         start();
-    ctr_screens_between_frames();
+    ctr_frame_jobs_between_frames();
+    ctr_recording_go_if_asked();
     ctr_metrics_wait_begin();
     bool keep_running = __real_aptMainLoop();
     if (keep_running && probe.running && rc3ds_pacer_frame(&probe.pacer))
         keep_running = hold();
     ctr_metrics_wait_end();
-    return keep_running && !stop_requested();
+    ctr_clock_leave_probe();
+    bool goes_on = keep_running && !end_requested();
+    if (!goes_on)
+        ctr_frame_start_forget();
+    return goes_on;
 }
 
 Result __wrap_socInit(u32 *context_addr, u32 context_size)
 {
-    if (probe.sockets_up)
-        return 0;
-    Result result = __real_socInit(context_addr, context_size);
-    if (R_SUCCEEDED(result))
-        probe.sockets_up = true;
-    return result;
+    (void)context_addr;
+    return start_sockets(context_size);
 }
 
 Result __wrap_socExit(void)

@@ -168,6 +168,15 @@ void rc3ds_state_frame(rc3ds_state *state)
     atomic_store(&state->published, chosen);
 }
 
+/* The names stay until other ones take their place, for the thread that reads the
+   last copy. */
+void rc3ds_state_forget(rc3ds_state *state)
+{
+    state->count = 0;
+    state->frames = 0;
+    atomic_store(&state->published, NONE);
+}
+
 bool rc3ds_state_read(rc3ds_state *state, rc3ds_state_copy *out)
 {
     for (unsigned attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
