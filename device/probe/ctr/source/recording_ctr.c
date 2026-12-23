@@ -144,13 +144,20 @@ bool ctr_recording_hurries(void)
 
 bool __wrap_C3D_FrameBegin(u8 flags)
 {
-    return __real_C3D_FrameBegin(ctr_recording_hurries() ? flags & ~C3D_FRAME_SYNCDRAW : flags);
+    if (ctr_recording_hurries())
+        return __real_C3D_FrameBegin(flags & ~C3D_FRAME_SYNCDRAW);
+    bool begun = __real_C3D_FrameBegin(flags);
+    if ((flags & C3D_FRAME_SYNCDRAW) != 0)
+        ctr_metrics_citro3d_waited();
+    return begun;
 }
 
 void __wrap_C3D_FrameSync(void)
 {
-    if (!ctr_recording_hurries())
-        __real_C3D_FrameSync();
+    if (ctr_recording_hurries())
+        return;
+    __real_C3D_FrameSync();
+    ctr_metrics_citro3d_waited();
 }
 
 typedef struct {

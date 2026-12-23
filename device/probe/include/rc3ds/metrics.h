@@ -9,6 +9,7 @@
 
 #define RC3DS_METRICS_FRAMES 1024u
 #define RC3DS_METRICS_NAMELESS UINT32_MAX
+#define RC3DS_REFRESH_US 16713u
 
 /* The last RC3DS_METRICS_FRAMES frames of the game, numbered by how many came
    before them. The game's main thread marks each frame and each wait; another
@@ -16,7 +17,7 @@
    ticks of a clock the caller chooses and are kept in microseconds; GPU time
    comes as a running total in microseconds that may wrap around. */
 typedef struct {
-    rc3ds_frame_sample frames[RC3DS_METRICS_FRAMES];
+    rc3ds_paced_frame frames[RC3DS_METRICS_FRAMES];
     uint32_t names[RC3DS_METRICS_FRAMES];
     atomic_uint_least32_t reserved;
     atomic_uint_least32_t recorded;
@@ -27,6 +28,9 @@ typedef struct {
     uint64_t waited;
     uint64_t wait_start;
     uint32_t wait_depth;
+    uint64_t refreshed_at;
+    uint32_t refreshes_due;
+    uint32_t refreshes_taken;
     bool held;
 } rc3ds_metrics;
 
@@ -48,10 +52,13 @@ void rc3ds_metrics_held(rc3ds_metrics *metrics);
 void rc3ds_metrics_wait_begin(rc3ds_metrics *metrics, uint64_t now);
 void rc3ds_metrics_wait_end(rc3ds_metrics *metrics, uint64_t now);
 
+/* The game waited for as many refreshes of the screen, the last of which came at now. */
+void rc3ds_metrics_refreshed(rc3ds_metrics *metrics, uint64_t now, uint32_t refreshes);
+
 /* Copies up to capacity frames from cursor on and returns how many. *start
    follows the log's rules: later than cursor when older frames were
    overwritten, the oldest kept frame when cursor lies beyond the last. */
-uint32_t rc3ds_metrics_read(rc3ds_metrics *metrics, uint32_t cursor, rc3ds_frame_sample *out,
+uint32_t rc3ds_metrics_read(rc3ds_metrics *metrics, uint32_t cursor, rc3ds_paced_frame *out,
                             uint32_t capacity, uint32_t *start);
 
 /* Of the frames of the recording from first to last, the one that kept the CPU busy for

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Probe
+
+- Tells which frames were late by the refreshes of the screen that the game waited for and those that went by. A frame used to be late when it took over 17.55 ms, so every frame of a game at 30 fps was, and so were some of a game at 60 whose work varies.
+- Takes 15 KB less of the game's memory.
+
+### Host
+
+- `rc3ds metrics`, `game_metrics` and the studio tell the frames per second beside the late frames, and the studio's chart draws the time that a frame has at the game's own pace.
+
 ## 0.4.0, 2026-12-23
 
 A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.07 s, where stopping, installing and launching it takes 12.0 s; starting over takes 0.10 s; going 60 frames back, 0.10 s; a picture of both screens, 0.08 s. The figures are in [research](docs/research.md#changing-a-running-game).

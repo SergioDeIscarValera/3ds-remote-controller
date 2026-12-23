@@ -282,6 +282,7 @@ class GameMetrics(BaseModel):
 
     frames: int
     seconds: float
+    fps: float
     late_frames: int
     held_frames: int
     frame: TimeSpread | None
@@ -809,10 +810,11 @@ async def game_metrics(
 ) -> GameMetrics:
     """How long the running game's frames take, on the CPU and the GPU, and its memory.
 
-    A frame is the time between two calls to aptMainLoop; a late frame missed a
-    refresh of the screens. CPU time is the part the main thread did not spend
-    waiting for the GPU, the display or the system. Frames the game was held in
-    for stepping are counted apart and left out of the rest.
+    A frame is the time between two calls to aptMainLoop; a late frame missed the
+    refresh of the screens it was meant for, the second one in a game that asks for
+    30 fps. CPU time is the part the main thread did not spend waiting for the GPU,
+    the display or the system. Frames the game was held in for stepping are counted
+    apart and left out of the rest.
     """
     try:
         parsed = [metrics.parse_budget(budget) for budget in budgets or ()]
@@ -848,6 +850,7 @@ def _game_metrics(
     return GameMetrics(
         frames=0 if summary is None else summary.count,
         seconds=0.0 if summary is None else round(summary.seconds, 3),
+        fps=0.0 if summary is None else round(summary.fps, 1),
         late_frames=0 if summary is None else summary.late,
         held_frames=held,
         frame=None if summary is None else _spread(summary.frame),

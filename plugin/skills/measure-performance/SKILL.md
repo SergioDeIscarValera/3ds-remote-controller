@@ -12,12 +12,12 @@ A game built with the probe times every frame it draws, on the console itself.
 `game_metrics()` answers at once from the last 1024 frames the game kept, about 17 s at 60 fps: use it when the game has already been in the scene that long. `game_metrics(seconds=5)` times the next 5 seconds of frames instead, at most 15. It returns, for frames, CPU and GPU:
 
 - percentiles p50, p95 and p99 and the maximum, in milliseconds, and the longest frames with their numbers;
-- `late_frames`, the frames longer than 1.05 refreshes, which missed a refresh;
+- `fps`, and `late_frames`, those that missed the refresh of the screen they were meant for. A game that asks citro3d for 30 fps, or waits for two refreshes, has two for each frame;
 - memory: heap used, free linear memory and free VRAM.
 
 Read it this way:
 
-- A frame time above 16.7 ms drops below 60 fps.
+- A frame time above 16.7 ms drops below 60 fps, and one above 33.4 ms below 30.
 - The CPU time is the main thread's time between its waits for the GPU and the vertical blank. A CPU time close to the frame time means the game is CPU bound.
 - A high GPU time with a low CPU time means it is GPU bound: fewer draws, smaller textures or simpler shaders.
 - A few long frames among short ones are spikes, usually loading or allocation; the longest frames' numbers tell when they happened.

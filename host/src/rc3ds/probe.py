@@ -4,16 +4,19 @@ import asyncio
 import time
 from collections.abc import Iterator, Sequence
 
-from rc3ds.connection import Connection
+from rc3ds.connection import Connection, RemoteError
 from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportRequest,
     CrashReportResponse,
     CrashResumeRequest,
     CrashResumeResponse,
+    ErrorCode,
     FrameAction,
     FrameControlRequest,
     FrameControlResponse,
+    FramesReadRequest,
+    FramesReadResponse,
     GameRestartRequest,
     GameRestartResponse,
     HelloResponse,
@@ -41,6 +44,7 @@ from rc3ds.protocol.messages import (
     MemoryWriteResponse,
     MetricsReadRequest,
     MetricsReadResponse,
+    PacedFrame,
     ProbeStopRequest,
     ProbeStopResponse,
     ProfileStartRequest,
@@ -105,6 +109,8 @@ class Probe:
     def __init__(self, connection: Connection, *, client_name: str = "rc3ds") -> None:
         self._connection = connection
         self._client_name = client_name
+        self._tells_the_pace = True
+        """Probes before 0.5.0 only tell how long each frame took."""
 
     @property
     def connection(self) -> Connection:
@@ -125,13 +131,25 @@ class Probe:
         """
         return await self._connection.request(LogReadRequest(cursor), LogReadResponse)
 
-    async def read_metrics(self, cursor: int = 0) -> MetricsReadResponse:
+    async def read_metrics(self, cursor: int = 0) -> FramesReadResponse:
         """The frames the game timed from cursor on, up to the last 1024.
 
         start is later than cursor when older frames were overwritten, and
         next is the cursor for the frames that follow.
         """
-        return await self._connection.request(MetricsReadRequest(cursor), MetricsReadResponse)
+        if self._tells_the_pace:
+            try:
+                return await self._connection.request(FramesReadRequest(cursor), FramesReadResponse)
+            except RemoteError as error:
+                if error.code is not ErrorCode.UNKNOWN_TYPE:
+                    raise
+                self._tells_the_pace = False
+        taken = await self._connection.request(MetricsReadRequest(cursor), MetricsReadResponse)
+        frames = (
+            PacedFrame(each.frame_us, each.cpu_us, each.gpu_us, each.held, due=0, took=0)
+            for each in taken.frames
+        )
+        return FramesReadResponse(taken.start, taken.next, tuple(frames))
 
     async def memory_status(self) -> MemoryStatusResponse:
         return await self._connection.request(MemoryStatusRequest(), MemoryStatusResponse)

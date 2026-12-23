@@ -7,7 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 20, SAMPLE_SIZE = 13 };
+enum {
+    SINK_CAPACITY = 0x4000,
+    REQUEST_CAPACITY = 64,
+    SCREEN_BYTES = 20,
+    SAMPLE_SIZE = 13,
+    PACED_SIZE = 15
+};
 
 typedef struct {
     uint8_t bytes[SINK_CAPACITY];
@@ -539,6 +545,29 @@ static void serves_the_frames_from_a_cursor(void)
     CHECK(second.frame_us == 1000 && second.cpu_us == 700 && second.gpu_us == 250);
 }
 
+static void serves_the_frames_with_the_refreshes_they_took(void)
+{
+    static fixture test;
+    rc3ds_frames_read_request request = {.cursor = 1};
+    rc3ds_frames_read_response response = {0};
+    rc3ds_paced_frame last = {0};
+    start(&test);
+    for (uint64_t frame = 0; frame < 4; frame++) {
+        rc3ds_metrics_frame(&test.metrics, frame * 2 * RC3DS_REFRESH_US, 0);
+        rc3ds_metrics_refreshed(&test.metrics, 5000 + frame * 2 * RC3DS_REFRESH_US, 1);
+    }
+
+    rc3ds_frame_header reply =
+        exchange(&test, RC3DS_TYPE_FRAMES_READ, &RC3DS_FRAMES_READ_REQUEST_LAYOUT, &request);
+
+    CHECK(decode_reply(&test, &reply, &RC3DS_FRAMES_READ_RESPONSE_LAYOUT, &response));
+    CHECK(response.start == 1 && response.next == 3);
+    CHECK(response.frames.length == 2 * PACED_SIZE);
+    CHECK(rc3ds_message_decode(&RC3DS_PACED_FRAME_LAYOUT, response.frames.data + PACED_SIZE,
+                               PACED_SIZE, &last) == RC3DS_MESSAGE_OK);
+    CHECK(last.frame_us == 2 * RC3DS_REFRESH_US && last.due == 1 && last.took == 2);
+}
+
 static void every_kept_frame_fits_in_one_reply(void)
 {
     static fixture test;
@@ -736,6 +765,7 @@ int main(void)
     RUN(input_that_cannot_play_is_refused_with_the_reason);
     RUN(the_crash_report_says_none_then_the_crash);
     RUN(serves_the_frames_from_a_cursor);
+    RUN(serves_the_frames_with_the_refreshes_they_took);
     RUN(every_kept_frame_fits_in_one_reply);
     RUN(tells_the_slowest_frame_of_a_recording);
     RUN(the_memory_comes_from_its_source);

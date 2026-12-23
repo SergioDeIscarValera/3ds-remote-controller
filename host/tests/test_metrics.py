@@ -10,15 +10,22 @@ from rc3ds.metrics import (
     describe,
     describe_budgets,
     describe_memory,
+    late_ones,
     measure,
     parse_budget,
     spread,
     summarize,
 )
-from rc3ds.protocol.messages import FrameSample, MemoryStatusResponse
+from rc3ds.protocol.messages import MemoryStatusResponse, PacedFrame
 
 
-def summary_of(first: int, frames: list[FrameSample]) -> Summary:
+def frame(
+    frame_us: int, cpu_us: int = 0, gpu_us: int = 0, held: int = 0, *, due: int = 0, took: int = 0
+) -> PacedFrame:
+    return PacedFrame(frame_us, cpu_us, gpu_us, held, due, took)
+
+
+def summary_of(first: int, frames: list[PacedFrame]) -> Summary:
     summary = summarize(first, frames)
     assert summary is not None
     return summary
@@ -37,9 +44,9 @@ def test_nothing_has_no_spread() -> None:
 
 def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
     frames = [
-        FrameSample(REFRESH_US, 100, 0, 0),
-        FrameSample(LATE_US, 100, 0, 0),
-        FrameSample(LATE_US + 1, 9, 0, 0),
+        frame(REFRESH_US, 100, 0, 0),
+        frame(LATE_US, 100, 0, 0),
+        frame(LATE_US + 1, 9, 0, 0),
     ]
 
     summary = summary_of(40, frames)
@@ -50,8 +57,32 @@ def test_a_frame_is_late_only_past_the_refresh_and_its_margin() -> None:
     assert summary.seconds == pytest.approx((REFRESH_US + 2 * LATE_US + 1) / 1_000_000)
 
 
+def test_a_frame_has_as_many_refreshes_as_the_game_waits_for() -> None:
+    at_30_fps = [frame(33_426, due=2, took=2)] * 3
+    missed_one = frame(50_139, due=2, took=3)
+
+    assert summary_of(0, at_30_fps).late == 0
+    assert late_ones([*at_30_fps, missed_one]) == [False, False, False, True]
+
+
+def test_work_that_varies_makes_no_frame_late() -> None:
+    frames = [frame(20_800, due=1, took=1), frame(12_600, due=1, took=1)]
+
+    assert late_ones(frames) == [False, False]
+
+
+def test_the_frame_that_delayed_the_next_picture_is_the_late_one() -> None:
+    frames = [
+        frame(16_713, due=1, took=1),
+        frame(36_000, due=1, took=1),
+        frame(14_000, due=1, took=2),
+    ]
+
+    assert late_ones(frames) == [False, True, False]
+
+
 def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
-    frames = [FrameSample(length, 0, 0, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
+    frames = [frame(length, 0, 0, 0) for length in (10, 30, 20, 30, 5, 1, 2)]
 
     summary = summary_of(100, frames)
 
@@ -59,12 +90,12 @@ def test_the_longest_frames_come_first_and_ties_keep_their_order() -> None:
 
 
 def test_the_description_names_counts_percentiles_and_the_longest_frames() -> None:
-    frames = [FrameSample(16_713, 230, 0, 0), FrameSample(23_080, 6_550, 13_580, 0)]
+    frames = [frame(16_713, 230, 0, 0), frame(23_080, 6_550, 13_580, 0)]
 
     lines = describe(summary_of(7, frames)).splitlines()
 
     assert lines == [
-        "2 frames over 0.04 s, 1 late (longer than 17.55 ms, a missed refresh)",
+        "2 frames over 0.04 s, 50.3 fps, 1 late (missed the refresh meant for them)",
         "",
         "           p50      p95      p99      max  ms",
         "frame    16.71    23.08    23.08    23.08",
@@ -78,7 +109,7 @@ def test_the_description_names_counts_percentiles_and_the_longest_frames() -> No
 
 
 def test_one_frame_is_said_in_the_singular() -> None:
-    assert describe(summary_of(0, [FrameSample(1000, 10, 0, 0)])).startswith("1 frame over")
+    assert describe(summary_of(0, [frame(1000, 10, 0, 0)])).startswith("1 frame over")
 
 
 def test_memory_reads_in_kibibytes_and_mebibytes() -> None:
@@ -111,9 +142,9 @@ MEMORY = MemoryStatusResponse(
 SUMMARY = summary_of(
     0,
     [
-        FrameSample(16_713, 300, 7_000, 0),
-        FrameSample(23_000, 6_500, 13_600, 0),
-        FrameSample(16_700, 200, 0, 0),
+        frame(16_713, 300, 7_000, 0),
+        frame(23_000, 6_500, 13_600, 0),
+        frame(16_700, 200, 0, 0),
     ],
 )
 
@@ -187,7 +218,7 @@ def test_each_budget_is_reported_with_what_was_measured() -> None:
 
 
 def test_a_time_just_over_its_budget_does_not_read_as_equal() -> None:
-    summary = summary_of(0, [FrameSample(16_801, 0, 0, 0)])
+    summary = summary_of(0, [frame(16_801, 0, 0, 0)])
 
     report, failed = describe_budgets([parse_budget("frame.max<=16.8ms")], summary, MEMORY)
 
@@ -196,9 +227,9 @@ def test_a_time_just_over_its_budget_does_not_read_as_equal() -> None:
 
 def test_frames_held_for_stepping_are_left_out_and_counted() -> None:
     frames = [
-        FrameSample(16_700, 300, 0, 0),
-        FrameSample(900_000, 200, 0, 1),
-        FrameSample(16_720, 400, 0, 0),
+        frame(16_700, 300, 0, 0),
+        frame(900_000, 200, 0, 1),
+        frame(16_720, 400, 0, 0),
     ]
 
     summary = summary_of(10, frames)
@@ -212,5 +243,5 @@ def test_frames_held_for_stepping_are_left_out_and_counted() -> None:
 
 
 def test_only_held_frames_leave_nothing_to_summarise() -> None:
-    assert summarize(0, [FrameSample(900_000, 0, 0, 1)]) is None
+    assert summarize(0, [frame(900_000, 0, 0, 1)]) is None
     assert summarize(0, []) is None
