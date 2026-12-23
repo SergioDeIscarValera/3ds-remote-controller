@@ -19,18 +19,6 @@ void rc3ds_input_init(rc3ds_input *input, rc3ds_lock guard)
     input->keys.countdown = DEFAULT_REPEAT_DELAY;
 }
 
-static void lock(const rc3ds_input *input)
-{
-    if (input->guard.lock != NULL)
-        input->guard.lock(input->guard.context);
-}
-
-static void unlock(const rc3ds_input *input)
-{
-    if (input->guard.unlock != NULL)
-        input->guard.unlock(input->guard.context);
-}
-
 static bool decode_step(rc3ds_span steps, uint32_t index, rc3ds_input_step *out)
 {
     return rc3ds_message_decode(&RC3DS_INPUT_STEP_LAYOUT,
@@ -63,7 +51,7 @@ rc3ds_input_status rc3ds_input_play(rc3ds_input *input, rc3ds_span steps)
     if (status != RC3DS_INPUT_OK)
         return status;
 
-    lock(input);
+    rc3ds_lock_take(&input->guard);
     input->pending_frames = 0;
     for (uint32_t index = 0; index < count; index++) {
         decode_step(steps, index, &input->pending[index]);
@@ -71,22 +59,22 @@ rc3ds_input_status rc3ds_input_play(rc3ds_input *input, rc3ds_span steps)
     }
     input->pending_count = count;
     input->has_pending = true;
-    unlock(input);
+    rc3ds_lock_give(&input->guard);
     return RC3DS_INPUT_OK;
 }
 
 void rc3ds_input_progress(rc3ds_input *input, uint32_t *remaining_frames, uint32_t *scans)
 {
-    lock(input);
+    rc3ds_lock_take(&input->guard);
     *remaining_frames = input->has_pending ? input->pending_frames : input->remaining_frames;
     *scans = input->scans;
-    unlock(input);
+    rc3ds_lock_give(&input->guard);
 }
 
 /* Takes a sequence the host played since the last scan, and counts this scan. */
 static const rc3ds_input_step *next_step(rc3ds_input *input)
 {
-    lock(input);
+    rc3ds_lock_take(&input->guard);
     if (input->has_pending) {
         rc3ds_input_step *taken = input->pending;
         input->pending = input->active;
@@ -107,7 +95,7 @@ static const rc3ds_input_step *next_step(rc3ds_input *input)
         }
     }
     input->scans++;
-    unlock(input);
+    rc3ds_lock_give(&input->guard);
     return current;
 }
 

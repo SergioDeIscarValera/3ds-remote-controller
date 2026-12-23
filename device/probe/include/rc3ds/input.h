@@ -1,6 +1,7 @@
 #ifndef RC3DS_INPUT_H
 #define RC3DS_INPUT_H
 
+#include "rc3ds/lock.h"
 #include "rc3ds/message.h"
 #include "rc3ds/messages.h"
 
@@ -25,12 +26,6 @@ typedef struct {
     int16_t circle_x;
     int16_t circle_y;
 } rc3ds_pad;
-
-typedef struct {
-    void (*lock)(void *context);
-    void (*unlock)(void *context);
-    void *context;
-} rc3ds_lock;
 
 typedef enum {
     RC3DS_INPUT_OK = 0,
