@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0, 2026-12-23
+
+What the first game developed with rc3ds in earnest asked for: a console that several projects share, files of the SD card while the game runs, and late frames told at any pace. And what the host asks for no longer costs the game a frame. On an Old 3DS XL, a game that works for 14.7 of its 16.7 ms had 8 to 13% of its frames late while the host read its frame times or its memory over and over, and now has none. The figures are in [research](docs/research.md#large-replies). A game has to be built again with this version's probe; the agent has to be updated only for the path that stopped the console.
 
 ### Probe
 
