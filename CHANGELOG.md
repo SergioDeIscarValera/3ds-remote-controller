@@ -2,7 +2,7 @@
 
 ## 0.4.0, not released
 
-A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.19 s, where stopping, installing and launching it takes 11.8 s; starting over takes 0.21 s; going 60 frames back, 0.20 s. The figures are in [research](docs/research.md#changing-a-running-game).
+A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.07 s, where stopping, installing and launching it takes 12.0 s; starting over takes 0.10 s; going 60 frames back, 0.10 s; a picture of both screens, 0.08 s. The figures are in [research](docs/research.md#changing-a-running-game).
 
 ### Probe
 
@@ -12,7 +12,8 @@ A change no longer costs an install. A new build goes into the game while it run
 - Goes on from the start of the frame that crashed, once the host has put a fix in.
 - Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
 - Sends only what changed on the screens since the picture that the host has. It is as fast as the console can compare: eight columns at a time, by a digest.
-- Gives the picture of the last frame that a `step` ran when both are asked for together.
+- Gives the picture of the last frame that a `step` ran when both are asked for together, also on a console, whose display shows it only at its next refresh.
+- Takes no time from a game that is only watched: the studio's pictures are made in the time that the game leaves over. A game that works for 13 of its 16.7 ms lost half of its frames to them at first, and now 1 in 2,900.
 - Reads and writes the game's memory for the host.
 - Notes when the game enters and leaves the functions that the host hooked, when it waits, and when a variable changes in between.
 - `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.

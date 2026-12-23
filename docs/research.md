@@ -582,21 +582,22 @@ The install varies more with the Wi-Fi than with sealing, which adds about 45 ms
 
 ## Changing a running game
 
-On 2026-12-22, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads; the same runs gave the first three rows:
+On 2026-12-23, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads; the same runs gave the first three rows. The day before, the first version of each had taken what the last column tells:
 
-| Measure | Median | Fastest | Slowest |
-|---|---|---|---|
-| Return to the agent | 2,964 ms | 2,895 ms | 3,015 ms |
-| Install, 295,872 bytes | 5,943 ms | 5,617 ms | 6,478 ms |
-| Launch | 2,898 ms | 2,845 ms | 2,929 ms |
-| Put an edited build into the running game | 187 ms | 152 ms | 280 ms |
-| Run the game from its beginning in the same process | 213 ms | 199 ms | 219 ms |
-| Start recording | 306 ms | 304 ms | 331 ms |
-| Go 60 frames back | 195 ms | 97 ms | 196 ms |
+| Measure | Median | Fastest | Slowest | The first version |
+|---|---|---|---|---|
+| Return to the agent | 2,925 ms | 2,820 ms | 2,986 ms | |
+| Install, 299,968 bytes | 6,115 ms | 5,218 ms | 6,560 ms | |
+| Launch | 2,950 ms | 2,884 ms | 3,019 ms | |
+| Put an edited build into the running game | 71 ms | 53 ms | 149 ms | 187 ms |
+| Run the game from its beginning in the same process | 97 ms | 84 ms | 113 ms | 213 ms |
+| Start recording | 151 ms | 116 ms | 161 ms | 306 ms |
+| Go 60 frames back | 104 ms | 93 ms | 119 ms | 195 ms |
+| Both screens, from the request to the image | 76 ms | 64 ms | 81 ms | 155 ms |
 
-So a change reaches the game in 0.19 s instead of 11.8 s, 63 times sooner, and the game keeps its state.
+So a change reaches the game in 0.07 s instead of 12.0 s, 169 times sooner, and the game keeps its state. Over a longer time, 225 reloads in a row had a median of 73 ms.
 
-In the emulator the medians were 235, 274, 394 and 192 ms for the last four, over 15 rounds: about half of a reload is the host at work, comparing and linking in Python, and the rest waits for the network.
+Half of the first version was the host at work, comparing and linking in Python. Now it reads each build once and works while the console answers. The rest was a radio that had gone to sleep, the [end of a reply](#the-end-of-a-reply) that waited, and memory, which is now compared and copied a line of the cache at a time.
 
 | Check | Where | Result |
 |---|---|---|
@@ -612,6 +613,22 @@ In the emulator the medians were 235, 274, 394 and 192 ms for the last four, ove
 | `rc3ds rewind --to-change the_world.bounces` | Azahar | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
 | A game that streams sound through ndsp, taken back and looped | Azahar | the buffers go on in turn |
 | A screenshot of the running game | console | the game's heap holds as much after it as before |
+
+### Watching a game
+
+The example game with a loop added that takes a given time in each frame, 6 s of each, on 2026-12-23. The studio is open with one page, which asks for up to 30 pictures a second. A frame is late when it misses a refresh of the display. At first the game's thread compared the screens between two frames, and the probe's thread, which goes before it, packed and sent the picture. Now a thread that goes after all others [does all of it](architecture.md#probe).
+
+| CPU time of the game | Late, not watched | Late, watched at first | Late, watched now | Pictures a second now |
+|---|---|---|---|---|
+| 0.9 ms | 0 | 0 | 0 of 368 | 15 to 24 |
+| 6.9 ms | 0 | 35% | 0 of 361 | 12 to 22 |
+| 10.9 ms | 0 | 50% | 0 of 361 | 12 to 15 |
+| 13.9 ms | 0 | 56% | 0 of 362 | 9 to 11 |
+| 15.8 ms | 0 | 52% | 14 of 360, 4% | 5 |
+
+Another run had 1 late frame of the 1,441 with up to 13.9 ms, so in both together 1 in 2,900 was late. Two things made frames late before the last version of it: the system runs no thread at all while it writes a whole screen of 288,000 bytes back from the cache, so that goes 16 KB at a time; and a picture that was sealed and sent before the game went on came 1 to 2 ms late.
+
+Five seconds of the example game, 300 frames, took 19.0 s to film, and 12.5 s once the console ran the next frame while the picture of the last was on its way.
 
 ### Writing the game's code
 
