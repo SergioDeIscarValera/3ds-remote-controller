@@ -33,7 +33,8 @@ def received(console: socket.socket) -> int:
 
 def test_a_connection_keeps_the_radio_awake_until_it_ends(console: socket.socket) -> None:
     async def scenario() -> None:
-        server = await asyncio.start_server(lambda reader, writer: None, HERE, 0)
+        ends = []
+        server = await asyncio.start_server(lambda *end: ends.append(end), HERE, 0)
         connection = await Connection.open(HERE, server.sockets[0].getsockname()[1])
         await asyncio.sleep(0.1)
         assert received(console) > 1
