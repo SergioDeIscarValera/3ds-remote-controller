@@ -53,6 +53,13 @@ RUNS_IN_A_HOOK u32 ctr_trace_enter(u32 function, u32 back, u32 stack)
     return (u32)ctr_trace_leave;
 }
 
+/* A place in a function that the host marked. */
+RUNS_IN_A_HOOK void ctr_trace_mark(u32 number)
+{
+    if (rc3ds_trace_is_on(&state.trace) && getThreadLocalStorage() == state.main_thread)
+        rc3ds_trace_note(&state.trace, ticks(), number);
+}
+
 RUNS_IN_A_HOOK u32 ctr_trace_left(u32 stack)
 {
     u32 now = ticks();
@@ -109,10 +116,11 @@ static void measure_the_hooks(void)
 
 static void start_trace(void *context)
 {
-    (void)context;
+    const rc3ds_profile_order *order = context;
     state.main_thread = getThreadLocalStorage();
     measure_the_hooks();
     rc3ds_trace_start(&state.trace, state.events, state.capacity);
+    rc3ds_trace_watch(&state.trace, order->watched, order->watched_size);
 }
 
 static void stop_trace(void *context)
@@ -136,18 +144,13 @@ static bool take_room(uint32_t wanted)
     return state.capacity > 0;
 }
 
-static bool run_between_frames(void (*job)(void *context))
-{
-    return ctr_frame_job_run(job, NULL, FRAME_TIMEOUT_NS);
-}
-
-static rc3ds_profile_result start(void *context, uint32_t room,
+static rc3ds_profile_result start(void *context, const rc3ds_profile_order *order,
                                   rc3ds_profile_start_response *started)
 {
     (void)context;
-    if (!take_room(room))
+    if (!take_room(order->room))
         return RC3DS_PROFILE_NO_ROOM;
-    if (!run_between_frames(start_trace))
+    if (!ctr_frame_job_run(start_trace, (void *)order, FRAME_TIMEOUT_NS))
         return RC3DS_PROFILE_NO_FRAME;
     *started = (rc3ds_profile_start_response){
         .enter = (uint32_t)ctr_trace_enter,
@@ -155,6 +158,7 @@ static rc3ds_profile_result start(void *context, uint32_t room,
         .capacity = state.capacity,
         .hook_inside = state.hook_inside,
         .hook_outside = state.hook_outside,
+        .mark = (uint32_t)ctr_trace_mark,
     };
     return RC3DS_PROFILE_DONE;
 }
@@ -165,7 +169,7 @@ static rc3ds_profile_result stop(void *context, rc3ds_profile_stop_response *sto
     (void)context;
     if (rc3ds_crash_happened(ctr_crash()))
         stop_trace(NULL);
-    else if (!run_between_frames(stop_trace))
+    else if (!ctr_frame_job_run(stop_trace, NULL, FRAME_TIMEOUT_NS))
         return RC3DS_PROFILE_NO_FRAME;
     *stopped = (rc3ds_profile_stop_response){
         .count = state.trace.count,

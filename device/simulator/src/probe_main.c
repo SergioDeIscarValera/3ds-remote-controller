@@ -307,8 +307,7 @@ int main(int argc, char **argv)
                 holding = rc3ds_pacer_holding(&pacer);
             if (!holding) {
                 values.frames++;
-                game_memory_frame(values.frames);
-                game_trace_frame();
+                game_trace_frame(values.frames);
                 scan_input(&input, &log);
                 crash_on_request(&input, &crashes);
                 spend_cpu(&input, &values.busy);

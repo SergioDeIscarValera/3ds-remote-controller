@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-#define RC3DS_RECORDING_ROUTE_COUNT 4
+#define RC3DS_RECORDING_ROUTE_COUNT 5
 #define RC3DS_ADDRESS_RANGE_SIZE 8u
 
 typedef enum {
@@ -34,6 +34,8 @@ typedef struct {
     rc3ds_recording_result (*start)(void *context, const rc3ds_recording_order *order,
                                     uint32_t *room);
     rc3ds_recording_result (*stop)(void *context);
+    /* Keeps the moment in which the game's frame starts. */
+    rc3ds_recording_result (*keep)(void *context);
     rc3ds_recording_result (*go)(void *context, const rc3ds_replay *wanted, uint32_t *moment);
     rc3ds_recording_status_response (*status)(void *context);
     /* What the host does next is no replay. */

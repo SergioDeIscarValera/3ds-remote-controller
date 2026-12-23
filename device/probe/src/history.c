@@ -278,8 +278,8 @@ rc3ds_moment *rc3ds_history_find(const rc3ds_history *history, uint32_t frame)
     return NULL;
 }
 
-/* Puts a moment among the others by its frame. Those forgotten to make room for it lie
-   before it among the free ones. */
+/* Puts a moment among the others by its frame, in place of one of the same frame. Those
+   forgotten to make room for it lie before it among the free ones. */
 static void put_in_order(rc3ds_history *history, rc3ds_moment *moment)
 {
     uint32_t place = history->count;
@@ -290,6 +290,8 @@ static void put_in_order(rc3ds_history *history, rc3ds_moment *moment)
     for (; place > 0 && history->moments[place - 1]->frame > moment->frame; place--)
         history->moments[place] = history->moments[place - 1];
     history->moments[place] = moment;
+    if (place > 0 && history->moments[place - 1]->frame == moment->frame)
+        forget(history, place - 1);
 }
 
 rc3ds_moment *rc3ds_history_keep(rc3ds_history *history, uint32_t frame, rc3ds_memory_map memory,

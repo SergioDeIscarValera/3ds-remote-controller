@@ -247,7 +247,21 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | Trace | An event of 8 bytes, the tick and the function, as each is entered and left on the main thread. The host reads the list when the frames are over and rebuilds the calls |
 | Waits | The probe notes the game's waits for the GPU, the display and the system, so the profile tells work from waiting |
 | What the hooks cost | The probe hooks a function that does nothing and times it. The host takes that much out of every call |
-| An earlier frame | The game goes back to it, runs it with the hooks in, and goes back to where it was. The probe keeps the CPU time of its last 1024 frames by their numbers, and so knows the slowest |
+| An earlier frame | The game goes back to it, runs it with the hooks in, and goes back to where it was. The probe keeps the frame it leaves, so the game finds everything as it was, also after a reload. The probe keeps the CPU time of its last 1024 frames by their numbers, and so knows the slowest |
+
+### Blaming
+
+`rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last. It is made of the parts above, and the game needs no other build and no breakpoint.
+
+| Concern | How |
+|---|---|
+| The frame | The search of `rewind --to-change` finds the last frame that changed the variable |
+| The function | That frame runs with its functions hooked, and at each event the probe compares the variable, of up to 256 bytes, with what it was. A change goes into the trace with the new content, so the code that ran since the event before made it |
+| The instruction | The frame runs again, now with every store and every call of those functions marked: each becomes a branch to a stub that notes the mark and then does what the instruction did. The last mark before the change is the instruction that made it |
+| The line | `addr2line` gives the line of that instruction and the functions that it was built into |
+| Where the value is from | The compiler may put off a write until long after the line that it is of. The host follows the register that was stored back through the function, to the instructions that worked its content out, and tells their lines when they are others |
+| After a reload | The frames before it run with the new code, as in any replay. The lines told are those of the new code |
+| What cannot be marked | Nothing may come between `ldrex` and `strex`. A function that has them is told by its name and by the calls around the change |
 
 ### Limits
 
@@ -259,6 +273,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 - The end of a sound buffer comes from the DSP at its own time. A game that decides by it may stray in a replay.
 - A game that crashed on another thread than its main one can only be stopped.
 - A profile sees the main thread only. A function that the compiler built into its caller counts as part of it.
+- Blame sees the main thread only too. It says so when nothing there made the change: another thread did, or the system. A write by a library function that the game calls is told as the line of the call.
 
 ### Status
 
@@ -360,6 +375,7 @@ Few task-level tools, each returning a short structured result:
 | `read_variables`, `set_variable` | Any variable, by its name in the source |
 | `record_game`, `rewind_game`, `replay_game` | Record the game, take it back to a frame, a time ago or a variable's last change, and play it again |
 | `profile_game` | Which functions took the time of the next frames, or of the slowest one recorded, and who called them |
+| `blame_variable` | Which lines last changed a variable of the recorded game, from which value to which, and who called them |
 | `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
 | `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
 | `logs` | Buffered output since a cursor |

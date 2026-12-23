@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import get_args
 
 from rc3ds import (
+    blame,
     bootstrap,
     cia,
     crash,
@@ -460,6 +461,14 @@ async def _profile(connection: Connection, arguments: argparse.Namespace) -> Non
     if arguments.out is not None:
         profile_report.save_trace(done, arguments.out)
         print(f"\nsaved {arguments.out}; ui.perfetto.dev shows it on a time line")
+
+
+async def _blame(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    found = await blame.blame(
+        Probe(connection), hello.title_id, arguments.variable, known=arguments.elf
+    )
+    print(blame.describe(found))
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -1137,6 +1146,20 @@ def _parser() -> argparse.ArgumentParser:
     profiled.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
     profiled.set_defaults(run=_profile)
 
+    blaming = commands.add_parser(
+        "blame",
+        help="show which line changed a variable of the recorded game last",
+        description=(
+            "Goes back to the last frame that changed the variable, before the one the game is "
+            "in, runs it twice more with the game's functions hooked, and tells which lines of "
+            "the source changed it and who had called them, also in an optimized build. The "
+            "game is then back where it was. It works after a crash too."
+        ),
+    )
+    blaming.add_argument("variable", metavar="VARIABLE", help=names_help)
+    blaming.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    blaming.set_defaults(run=_blame)
+
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
@@ -1244,6 +1267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ReloadError,
         RecordingError,
         profiler.ProfileError,
+        blame.BlameError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

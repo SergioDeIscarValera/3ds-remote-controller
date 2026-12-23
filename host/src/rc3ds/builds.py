@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+import time
 import zlib
 from pathlib import Path
 
@@ -36,17 +37,20 @@ class Builds:
         self.directory = (directory or default_directory()) / f"{title_id:016X}"
 
     def keep(self, elf: Path) -> Image:
-        """Copies a build here unless it is here already, and reads it."""
+        """Copies a build here unless it is here already, and reads it. The copy tells when it
+        was built, and when it was used last."""
         image = Image.read(elf)
         code = image.code.data
         kept = self.directory / f"{image.digest:08x}-{zlib.crc32(code):08x}-{len(code):x}.elf"
-        if kept.exists():
-            kept.touch()
-            return image
-        self.directory.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.directory, delete=False) as copy:
-            copy.write(elf.read_bytes())
-        Path(copy.name).replace(kept)
+        if not kept.exists():
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.directory, delete=False) as copy:
+                copy.write(elf.read_bytes())
+            built = elf.stat().st_mtime_ns
+            Path(copy.name).replace(kept)
+        else:
+            built = kept.stat().st_mtime_ns
+        os.utime(kept, ns=(time.time_ns(), built))
         self._drop_oldest()
         return image
 
@@ -66,7 +70,7 @@ class Builds:
         return None
 
     def _by_age(self) -> list[Path]:
-        return sorted(self.directory.glob("*.elf"), key=lambda path: path.stat().st_mtime)
+        return sorted(self.directory.glob("*.elf"), key=lambda path: path.stat().st_atime_ns)
 
     def _drop_oldest(self) -> None:
         for path in self._by_age()[:-MOST_BUILDS]:

@@ -119,6 +119,26 @@ static void finds_the_moment_at_or_before_a_frame(void)
     CHECK(rc3ds_history_find(&history, 1000)->frame == 20);
 }
 
+static void a_moment_takes_the_place_of_one_of_the_same_frame(void)
+{
+    start(ROOM_PAGES);
+    fill(0, 1);
+    rc3ds_history_keep(&history, 10, all_of_it(), NOTHING);
+    rc3ds_history_keep(&history, 20, all_of_it(), NOTHING);
+    uint32_t used = rc3ds_history_used(&history);
+    fill(0, 2);
+
+    const rc3ds_moment *moment = rc3ds_history_keep(&history, 10, all_of_it(), NOTHING);
+
+    CHECK(history.count == 2 && rc3ds_history_find(&history, 10) == moment);
+    CHECK(rc3ds_history_used(&history) == used + PAGE);
+    fill(0, 3);
+    rc3ds_history_restore(&history, moment, NOTHING);
+    CHECK(memory[0] == 2);
+    rc3ds_history_restore(&history, rc3ds_history_find(&history, 20), NOTHING);
+    CHECK(memory[0] == 1);
+}
+
 static void old_moments_make_room_and_the_first_goes_last(void)
 {
     start(20);
@@ -313,6 +333,7 @@ int main(void)
     RUN(leaves_the_exceptions_as_they_are);
     RUN(takes_ranges_that_start_and_end_within_a_page);
     RUN(finds_the_moment_at_or_before_a_frame);
+    RUN(a_moment_takes_the_place_of_one_of_the_same_frame);
     RUN(old_moments_make_room_and_the_first_goes_last);
     RUN(a_long_gap_costs_the_first_moment_instead);
     RUN(a_pinned_moment_stays);

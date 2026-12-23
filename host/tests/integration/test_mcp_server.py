@@ -38,6 +38,7 @@ TOOLS = {
     "record_game",
     "rewind_game",
     "profile_game",
+    "blame_variable",
     "replay_game",
 }
 

@@ -40,7 +40,8 @@ build/%.o: %.c
 clean:
 	rm -rf build lib
 
-# It runs as a function is entered, with arguments in the floating point registers.
-build/trace.o: CFLAGS += -mgeneral-regs-only
+# It runs as a function is entered, with arguments in the floating point registers, and calls
+# no memcpy, which may be hooked itself.
+build/trace.o: CFLAGS += -mgeneral-regs-only -fno-tree-loop-distribute-patterns
 
 -include $(OBJECTS:.o=.d)

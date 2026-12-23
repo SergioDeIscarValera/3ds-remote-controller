@@ -48,6 +48,7 @@ typedef struct {
     rc3ds_screenshot_service screenshots;
     rc3ds_live live;
     rc3ds_recording recording;
+    rc3ds_profile profile;
     uint8_t text[RC3DS_LOG_CAPACITY];
     rc3ds_frame_sample frames[RC3DS_METRICS_FRAMES];
     rc3ds_state_copy state;

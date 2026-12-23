@@ -38,7 +38,8 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 - **Frame stepping.** Launch a game paused, queue input, step it 70 frames: the same state and the same screenshot, byte for byte, on every run.
 - **Performance budgets.** Frame, CPU and GPU times and memory, with percentiles and the longest frames. `--assert 'frame.p95<=16.8ms'` turns them into an exit status for CI.
 - **A profiler for the frame that already happened.** `rc3ds profile` shows which functions of the running game take its time, without another build. With `--slowest`, a recorded game goes back to its worst frame, runs it again under the profiler, and returns to where it was.
-- **Crashes with source lines.** Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
+- **Git blame for a variable.** `rc3ds blame player.health` names the line of the source that changed it last, with the value before and after and who called it. It works on the optimized build that runs, without a breakpoint set beforehand, and after a crash.
+- **Crashes with source lines. Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
 - **Any variable, by its name.** `rc3ds peek 'enemies[2].health'` reads it and `rc3ds poke lives 99` sets it, with nothing added to the game.
 - **The game's own values.** `rc3ds_watch_i32("score", &score)` in the game, `rc3ds state score` on the host. Built without the probe, the calls compile to nothing.
 - **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI; agents run them with the `run_test` tool.
@@ -157,6 +158,24 @@ uv run rc3ds profile --at 1520 --out frame.json
 ```
 
 `rc3ds profile` hooks the game's functions while it runs, times 30 frames and takes the hooks out: a table of the functions with their own time, their total time and their calls, the calls of the busiest frame as a tree, and the waits apart from the work. A game that is being recorded can be asked about its past: `--slowest` goes back to the recorded frame that kept the CPU busy for longest, `--at` to any other, and the game then returns to where it was. `--out` saves every call for [ui.perfetto.dev](https://ui.perfetto.dev) to draw on a time line.
+
+### Find who changed it
+
+```sh
+uv run rc3ds blame player.health
+```
+
+```
+frame 354 changes the_world.bounces from 27 to 28
+  in paddle_step, world.c:59
+      u32 held = hidKeysHeld();
+    with the value from bounce, world.c:42
+      the_world.bounces++;
+    called by world_step, world.c:71 < main loop
+the game is back at frame 364
+```
+
+`rc3ds blame` goes back in a recorded game to the last frame that changed a variable, or a member of one, runs that frame again while it watches the variable, and returns the game to where it was. It tells every write of that frame in its order. The compiler moves the writes of an optimized build away from their lines, as it did here: the line that worked out the value is then shown too.
 
 ### Test it
 

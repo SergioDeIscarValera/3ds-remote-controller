@@ -2,6 +2,19 @@
 
 #include <stddef.h>
 
+#define EVENT_SIZE ((uint32_t)sizeof(rc3ds_trace_event))
+
+static bool see(rc3ds_trace *trace)
+{
+    bool changed = false;
+    for (uint32_t index = 0; index < trace->watched_size; index++) {
+        uint8_t now = trace->watched[index];
+        changed = changed || now != trace->seen[index];
+        trace->seen[index] = now;
+    }
+    return changed;
+}
+
 void rc3ds_trace_start(rc3ds_trace *trace, rc3ds_trace_event *events, uint32_t capacity)
 {
     *trace = (rc3ds_trace){.events = events, .capacity = capacity, .wanted = true};
@@ -12,8 +25,31 @@ void rc3ds_trace_stop(rc3ds_trace *trace)
     trace->wanted = false;
 }
 
+void rc3ds_trace_watch(rc3ds_trace *trace, const uint8_t *watched, uint32_t size)
+{
+    trace->watched = watched;
+    trace->watched_size = size;
+    see(trace);
+}
+
+static void note_change(rc3ds_trace *trace, uint32_t tick)
+{
+    uint32_t content = (trace->watched_size + EVENT_SIZE - 1u) / EVENT_SIZE;
+    if (trace->capacity - trace->count < 1u + content) {
+        trace->lost += 1u + content;
+        return;
+    }
+    trace->events[trace->count++] = (rc3ds_trace_event){tick, RC3DS_TRACE_CHANGE};
+    uint8_t *to = (uint8_t *)&trace->events[trace->count];
+    for (uint32_t index = 0; index < content * EVENT_SIZE; index++)
+        to[index] = index < trace->watched_size ? trace->seen[index] : 0;
+    trace->count += content;
+}
+
 void rc3ds_trace_note(rc3ds_trace *trace, uint32_t tick, uint32_t what)
 {
+    if (trace->watched_size > 0 && see(trace))
+        note_change(trace, tick);
     if (trace->count == trace->capacity) {
         trace->lost++;
         return;
@@ -26,6 +62,7 @@ void rc3ds_trace_note(rc3ds_trace *trace, uint32_t tick, uint32_t what)
 void rc3ds_trace_frame_starts(rc3ds_trace *trace, uint32_t tick)
 {
     trace->in_a_frame = true;
+    see(trace);
     if (trace->wanted)
         rc3ds_trace_note(trace, tick, RC3DS_TRACE_MAIN_LOOP | RC3DS_TRACE_LEFT);
 }

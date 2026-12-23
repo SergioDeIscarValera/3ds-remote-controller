@@ -518,8 +518,10 @@ const rc3ds_layout RC3DS_RECORDING_GO_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_GO
 
 static const rc3ds_field PROFILE_START_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, room)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, watch_address)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_request, watch_size)},
 };
-const rc3ds_layout RC3DS_PROFILE_START_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_START, 1, PROFILE_START_REQUEST_FIELDS};
+const rc3ds_layout RC3DS_PROFILE_START_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_START, 3, PROFILE_START_REQUEST_FIELDS};
 
 static const rc3ds_field PROFILE_START_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, enter)},
@@ -527,8 +529,9 @@ static const rc3ds_field PROFILE_START_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, capacity)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, hook_inside)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, hook_outside)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_profile_start_response, mark)},
 };
-const rc3ds_layout RC3DS_PROFILE_START_RESPONSE_LAYOUT = {RC3DS_TYPE_PROFILE_START, 5, PROFILE_START_RESPONSE_FIELDS};
+const rc3ds_layout RC3DS_PROFILE_START_RESPONSE_LAYOUT = {RC3DS_TYPE_PROFILE_START, 6, PROFILE_START_RESPONSE_FIELDS};
 
 const rc3ds_layout RC3DS_PROFILE_STOP_REQUEST_LAYOUT = {RC3DS_TYPE_PROFILE_STOP, 0, NULL};
 
@@ -550,6 +553,10 @@ static const rc3ds_field SLOWEST_FRAME_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_slowest_frame_response, timed)},
 };
 const rc3ds_layout RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT = {RC3DS_TYPE_SLOWEST_FRAME, 3, SLOWEST_FRAME_RESPONSE_FIELDS};
+
+const rc3ds_layout RC3DS_RECORDING_KEEP_REQUEST_LAYOUT = {RC3DS_TYPE_RECORDING_KEEP, 0, NULL};
+
+const rc3ds_layout RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_KEEP, 0, NULL};
 
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
@@ -656,4 +663,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_PROFILE_STOP_RESPONSE_LAYOUT,
     &RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT,
     &RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT,
+    &RC3DS_RECORDING_KEEP_REQUEST_LAYOUT,
+    &RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT,
 };

@@ -18,6 +18,7 @@ from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from rc3ds import (
+    blame,
     cia,
     crash,
     deploy,
@@ -38,6 +39,7 @@ from rc3ds import (
     target,
 )
 from rc3ds.agent import Agent
+from rc3ds.blame import BlameError
 from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.deploy import CANNOT_START_OVER
@@ -93,7 +95,10 @@ happen again: rewind_game takes the game back, also out of a crash, to a frame o
 to the one that last changed a variable, and replay_game or step_frames run the
 same frames again with the same input. A reload_game in between shows whether a
 fix holds. profile_game times the functions of the frames to come, or of a recorded
-one: at="slowest" shows what made the worst frame slow."""
+one: at="slowest" shows what made the worst frame slow. blame_variable names the
+line of the source that last changed a variable, which finds who broke it."""
+
+_REFUSED = (*CANNOT_START_OVER, VariableError, RecordingError, ProfileError, BlameError)
 
 Host = Annotated[
     str | None,
@@ -370,7 +375,7 @@ async def _game(host: str | None) -> AsyncIterator[tuple[Probe, HelloResponse]]:
     async with _probe(host) as (_, probe, hello):
         try:
             yield probe, hello
-        except (*CANNOT_START_OVER, VariableError, RecordingError, ProfileError) as error:
+        except _REFUSED as error:
             raise ToolError(str(error)) from error
 
 
@@ -1114,6 +1119,25 @@ async def profile_game(
     file = Path(trace).expanduser()
     profile_report.save_trace(done, file)
     return f"{text}\n\nsaved {file}"
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def blame_variable(
+    variable: Annotated[
+        str,
+        Field(description="as read_variables takes it, at most 256 bytes: player.position.x"),
+    ],
+    host: Host = None,
+) -> str:
+    """Tell which lines of the source last changed a variable of the recorded game, each from
+    which value to which, and who had called them. Works after a crash too, and with a build
+    made with -O2.
+
+    Goes back to the frame that changed it, runs that frame twice more with its functions
+    hooked, and takes the game back to the frame it was in. Needs record_game before.
+    """
+    async with _game(host) as (probe, hello):
+        return blame.describe(await blame.blame(probe, hello.title_id, variable))
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))

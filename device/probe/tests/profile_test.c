@@ -3,12 +3,15 @@
 
 #include <string.h>
 
-enum { SINK_CAPACITY = 256, REQUEST_CAPACITY = 32, ROOM = 4096 };
+enum { SINK_CAPACITY = 256, REQUEST_CAPACITY = 32, ROOM = 4096, MEMORY = 0x1000 };
+
+static const uint8_t memory[512];
 
 static struct {
     rc3ds_profile_result outcome;
-    uint32_t room;
-    rc3ds_profile_port port;
+    rc3ds_profile_order order;
+    rc3ds_live live;
+    rc3ds_profile profile;
     rc3ds_route routes[RC3DS_PROFILE_ROUTE_COUNT];
     rc3ds_server server;
     uint8_t written[SINK_CAPACITY];
@@ -27,11 +30,19 @@ static bool write_to_sink(void *context, const uint8_t *data, size_t size)
     return true;
 }
 
-static rc3ds_profile_result start_trace(void *context, uint32_t room,
+static const void *reach(void *context, uint32_t address, uint32_t size)
+{
+    (void)context;
+    return address >= MEMORY && address - MEMORY + size <= sizeof memory
+               ? memory + (address - MEMORY)
+               : NULL;
+}
+
+static rc3ds_profile_result start_trace(void *context, const rc3ds_profile_order *order,
                                         rc3ds_profile_start_response *started)
 {
     (void)context;
-    test.room = room;
+    test.order = *order;
     *started = (rc3ds_profile_start_response){.enter = 0x100, .events = 0x200, .capacity = 512};
     return test.outcome;
 }
@@ -47,8 +58,11 @@ static void start(rc3ds_profile_result outcome)
 {
     memset(&test, 0, sizeof test);
     test.outcome = outcome;
-    test.port = (rc3ds_profile_port){.start = start_trace, .stop = stop_trace};
-    rc3ds_profile_routes(&test.port, test.routes);
+    const rc3ds_live_port live = {.reach = reach};
+    const rc3ds_profile_port port = {.start = start_trace, .stop = stop_trace};
+    rc3ds_live_init(&test.live, &live);
+    rc3ds_profile_init(&test.profile, &port, &test.live);
+    rc3ds_profile_routes(&test.profile, test.routes);
     const rc3ds_server_config server = {
         .identity = {.role = RC3DS_ROLE_PROBE},
         .routes = test.routes,
@@ -88,11 +102,17 @@ static uint16_t exchange(uint16_t type, const rc3ds_layout *layout, const void *
     return 0;
 }
 
+static uint16_t ask_to_watch(uint32_t address, uint32_t size, rc3ds_profile_start_response *started)
+{
+    const rc3ds_profile_start_request request = {
+        .room = ROOM, .watch_address = address, .watch_size = size};
+    return exchange(RC3DS_TYPE_PROFILE_START, &RC3DS_PROFILE_START_REQUEST_LAYOUT, &request,
+                    &RC3DS_PROFILE_START_RESPONSE_LAYOUT, started);
+}
+
 static uint16_t ask_to_start(rc3ds_profile_start_response *started)
 {
-    return exchange(RC3DS_TYPE_PROFILE_START, &RC3DS_PROFILE_START_REQUEST_LAYOUT,
-                    &(rc3ds_profile_start_request){.room = ROOM},
-                    &RC3DS_PROFILE_START_RESPONSE_LAYOUT, started);
+    return ask_to_watch(0, 0, started);
 }
 
 static uint16_t ask_to_stop(rc3ds_profile_stop_response *stopped)
@@ -107,9 +127,21 @@ static void tells_where_the_trace_is_and_how_much_it_holds(void)
     rc3ds_profile_stop_response stopped = {0};
     start(RC3DS_PROFILE_DONE);
 
-    CHECK(ask_to_start(&started) == 0 && test.room == ROOM);
+    CHECK(ask_to_start(&started) == 0 && test.order.room == ROOM);
+    CHECK(test.order.watched_size == 0);
     CHECK(started.enter == 0x100 && started.events == 0x200 && started.capacity == 512);
     CHECK(ask_to_stop(&stopped) == 0 && stopped.count == 40 && stopped.lost == 2);
+}
+
+static void watches_what_lies_in_the_games_memory(void)
+{
+    rc3ds_profile_start_response started = {0};
+    start(RC3DS_PROFILE_DONE);
+
+    CHECK(ask_to_watch(MEMORY + 8, 256, &started) == 0);
+    CHECK(test.order.watched == memory + 8 && test.order.watched_size == 256);
+    CHECK(ask_to_watch(MEMORY, 257, &started) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
+    CHECK(ask_to_watch(0x10, 4, &started) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
 }
 
 static void says_why_it_cannot(void)
@@ -126,6 +158,7 @@ static void says_why_it_cannot(void)
 int main(void)
 {
     RUN(tells_where_the_trace_is_and_how_much_it_holds);
+    RUN(watches_what_lies_in_the_games_memory);
     RUN(says_why_it_cannot);
     return check_failures == 0 ? 0 : 1;
 }

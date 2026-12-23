@@ -1107,9 +1107,15 @@ class RecordingGoResponse(Message):
 @dataclass(frozen=True, slots=True)
 class ProfileStartRequest(Message):
     TYPE: ClassVar[int] = 151
-    FIELDS: ClassVar[tuple[Field, ...]] = (Field("room", FieldType.U32),)
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("room", FieldType.U32),
+        Field("watch_address", FieldType.U32),
+        Field("watch_size", FieldType.U32),
+    )
 
     room: int
+    watch_address: int
+    watch_size: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -1121,6 +1127,7 @@ class ProfileStartResponse(Message):
         Field("capacity", FieldType.U32),
         Field("hook_inside", FieldType.U32),
         Field("hook_outside", FieldType.U32),
+        Field("mark", FieldType.U32),
     )
 
     enter: int
@@ -1128,6 +1135,7 @@ class ProfileStartResponse(Message):
     capacity: int
     hook_inside: int
     hook_outside: int
+    mark: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -1172,3 +1180,15 @@ class SlowestFrameResponse(Message):
     frame: int
     cpu_us: int
     timed: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingKeepRequest(Message):
+    TYPE: ClassVar[int] = 154
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingKeepResponse(Message):
+    TYPE: ClassVar[int] = 154
+    FIELDS: ClassVar[tuple[Field, ...]] = ()

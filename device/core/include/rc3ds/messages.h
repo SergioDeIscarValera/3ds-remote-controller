@@ -57,6 +57,7 @@ enum {
     RC3DS_TYPE_PROFILE_START = 151,
     RC3DS_TYPE_PROFILE_STOP = 152,
     RC3DS_TYPE_SLOWEST_FRAME = 153,
+    RC3DS_TYPE_RECORDING_KEEP = 154,
 };
 
 enum {
@@ -509,6 +510,8 @@ typedef struct {
 
 typedef struct {
     uint32_t room;
+    uint32_t watch_address;
+    uint32_t watch_size;
 } rc3ds_profile_start_request;
 
 typedef struct {
@@ -517,6 +520,7 @@ typedef struct {
     uint32_t capacity;
     uint32_t hook_inside;
     uint32_t hook_outside;
+    uint32_t mark;
 } rc3ds_profile_start_response;
 
 typedef struct {
@@ -639,8 +643,10 @@ extern const rc3ds_layout RC3DS_PROFILE_STOP_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_PROFILE_STOP_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_KEEP_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 104
+#define RC3DS_LAYOUT_COUNT 106
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

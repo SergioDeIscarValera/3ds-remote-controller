@@ -10,6 +10,7 @@ WORD_SIZE = 4
 _BRANCH = 0xEA000000
 _BRANCH_REACH = 0x02000000
 _WORD = struct.Struct("<I")
+_LR = 14
 _PC = 15
 _NEVER = 0xF
 _LINKS = 0x01000000
@@ -47,6 +48,75 @@ def is_a_jump(instruction: int) -> bool:
 def is_a_branch(instruction: int) -> bool:
     """Whether an instruction is b or bl, always or on a condition."""
     return instruction & 0x0E000000 == 0x0A000000 and instruction >> 28 != _NEVER
+
+
+def is_a_call(instruction: int) -> bool:
+    """Whether an instruction is bl or blx, also to an address in a register."""
+    if instruction >> 28 == _NEVER:
+        return instruction & 0x0E000000 == 0x0A000000
+    by_register = instruction & 0x0FFFFFF0 == 0x012FFF30
+    return by_register or (is_a_branch(instruction) and bool(instruction & _LINKS))
+
+
+def is_a_store(instruction: int) -> bool:
+    """Whether an instruction writes to memory."""
+    if instruction >> 28 == _NEVER:
+        return False
+    kind = instruction >> 25 & 7
+    loads = bool(instruction & 0x00100000)
+    if kind == 0:
+        if instruction & 0x90 != 0x90:
+            return False
+        size = instruction >> 5 & 3
+        if size == 0:
+            return bool(instruction & 0x01000000) and not loads
+        return not loads and size != 2
+    if kind == 3 and instruction & 0x10:
+        return False
+    if kind == 6:
+        moves_two_registers = instruction & 0x01E00000 == 0x00400000
+        return not loads and not moves_two_registers
+    return kind in (2, 3, 4) and not loads
+
+
+def is_a_load(instruction: int) -> bool:
+    """Whether an instruction reads a value or a list of them from memory."""
+    kind = instruction >> 25 & 7
+    loads = bool(instruction & 0x00100000) and instruction >> 28 != _NEVER
+    if kind == 0:
+        is_an_extra = instruction & 0x90 == 0x90 and bool(instruction & 0x60)
+        return is_an_extra and (loads or instruction & 0x60 == 0x40)
+    return loads and (kind in (2, 4, 6) or (kind == 3 and not instruction & 0x10))
+
+
+def reserves(instruction: int) -> bool:
+    """Whether an instruction is ldrex, which a strex must follow undisturbed."""
+    return instruction & 0x0F9000F0 == 0x01900090
+
+
+def gives_up_a_reservation(instruction: int) -> bool:
+    """Whether an instruction is strex."""
+    return instruction & 0x0F9000F0 == 0x01800090
+
+
+def moved_call(instruction: int, at: int, back: int, literal: int) -> tuple[int, int, bytes] | None:
+    """Two instructions that do a call from another place, and the address they load.
+
+    The first finds the address that the call returns to back bytes after itself, and the
+    second the one it goes to literal bytes after itself. None for a call to Thumb code or
+    through lr.
+    """
+    condition = instruction >> 28
+    keep_the_way_back = _load(condition, _LR, back - 8)
+    if condition == _NEVER:
+        return None
+    if is_a_branch(instruction):
+        target = _WORD.pack(branch_target(at, instruction))
+        return keep_the_way_back, _load(condition, _PC, literal - 8), target
+    register = _field(instruction, 0)
+    if register in (_LR, _PC):
+        return None
+    return keep_the_way_back, instruction & ~0x20, b""
 
 
 def moved(instruction: int, at: int, code: bytes, literal: int) -> tuple[int, bytes] | None:

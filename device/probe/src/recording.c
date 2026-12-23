@@ -83,6 +83,18 @@ static void handle_stop(void *context, const rc3ds_request *request)
         rc3ds_request_reply(request, &RC3DS_RECORDING_STOP_RESPONSE_LAYOUT, NULL);
 }
 
+static void handle_keep(void *context, const rc3ds_request *request)
+{
+    const rc3ds_recording *recording = context;
+    if (!rc3ds_request_decode(request, &RC3DS_RECORDING_KEEP_REQUEST_LAYOUT, NULL))
+        return;
+    rc3ds_recording_result result = recording->port.keep(recording->port.context);
+    if (result != RC3DS_RECORDING_DONE)
+        refuse(request, result);
+    else
+        rc3ds_request_reply(request, &RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT, NULL);
+}
+
 static void handle_status(void *context, const rc3ds_request *request)
 {
     const rc3ds_recording *recording = context;
@@ -133,4 +145,5 @@ void rc3ds_recording_routes(rc3ds_recording *recording, rc3ds_route *routes)
     routes[1] = (rc3ds_route){RC3DS_TYPE_RECORDING_STOP, handle_stop, recording};
     routes[2] = (rc3ds_route){RC3DS_TYPE_RECORDING_STATUS, handle_status, recording};
     routes[3] = (rc3ds_route){RC3DS_TYPE_RECORDING_GO, handle_go, recording};
+    routes[4] = (rc3ds_route){RC3DS_TYPE_RECORDING_KEEP, handle_keep, recording};
 }

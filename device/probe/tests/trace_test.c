@@ -66,6 +66,38 @@ static void it_notes_the_waits_of_a_frame(void)
     CHECK(noted(1, 5, RC3DS_TRACE_WAIT) && noted(2, 9, RC3DS_TRACE_WAIT | RC3DS_TRACE_LEFT));
 }
 
+static void it_notes_what_the_watched_memory_becomes_and_when(void)
+{
+    uint8_t watched[12] = "before";
+    start(8);
+    rc3ds_trace_watch(&trace, watched, sizeof watched);
+    memcpy(watched, "since", 5);
+    rc3ds_trace_frame_starts(&trace, 1);
+    rc3ds_trace_note(&trace, 2, UPDATE);
+    memcpy(watched, "after a call", sizeof watched);
+    rc3ds_trace_note(&trace, 4, UPDATE | RC3DS_TRACE_LEFT);
+    rc3ds_trace_note(&trace, 5, DRAW);
+
+    CHECK(trace.count == 7);
+    CHECK(noted(1, 2, UPDATE) && noted(2, 4, RC3DS_TRACE_CHANGE));
+    CHECK(memcmp(&events[3], "after a call\0\0\0", 16) == 0);
+    CHECK(noted(5, 4, UPDATE | RC3DS_TRACE_LEFT) && noted(6, 5, DRAW));
+}
+
+static void a_change_that_finds_no_room_is_lost_whole(void)
+{
+    uint8_t watched[12] = "before";
+    start(3);
+    rc3ds_trace_watch(&trace, watched, sizeof watched);
+    rc3ds_trace_frame_starts(&trace, 1);
+    watched[0] = 'B';
+    rc3ds_trace_note(&trace, 2, UPDATE);
+    rc3ds_trace_note(&trace, 3, UPDATE | RC3DS_TRACE_LEFT);
+
+    CHECK(trace.count == 3 && trace.lost == 3);
+    CHECK(noted(1, 2, UPDATE) && noted(2, 3, UPDATE | RC3DS_TRACE_LEFT));
+}
+
 static void a_stopped_trace_keeps_its_events_and_notes_no_more(void)
 {
     start(8);
@@ -155,6 +187,8 @@ int main(void)
 {
     RUN(it_notes_what_happens_in_frames_only);
     RUN(it_notes_the_waits_of_a_frame);
+    RUN(it_notes_what_the_watched_memory_becomes_and_when);
+    RUN(a_change_that_finds_no_room_is_lost_whole);
     RUN(a_stopped_trace_keeps_its_events_and_notes_no_more);
     RUN(it_counts_the_events_that_find_no_place);
     RUN(every_call_returns_to_where_it_came_from);

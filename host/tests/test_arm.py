@@ -135,3 +135,64 @@ def test_a_branch_goes_as_far_as_24_bits_of_words_do() -> None:
     assert arm.reaches(0x100000, 0x100000 + 8 + 0x01FFFFFC)
     assert not arm.reaches(0x100000, 0x100000 + 8 + 0x02000000)
     assert not arm.reaches(0x08000000, 0x00100000)
+
+
+@pytest.mark.parametrize(
+    ("instruction", "what"),
+    [
+        pytest.param(0xE5801004, "store", id="str r1, [r0, #4]"),
+        pytest.param(0x15801004, "store", id="strne r1, [r0, #4]"),
+        pytest.param(0xE7801002, "store", id="str r1, [r0, r2]"),
+        pytest.param(0xE5C01000, "store", id="strb r1, [r0]"),
+        pytest.param(0xE1C010B0, "store", id="strh r1, [r0]"),
+        pytest.param(0xE1C020F0, "store", id="strd r2, [r0]"),
+        pytest.param(0xE8A0000E, "store", id="stm r0!, {r1, r2, r3}"),
+        pytest.param(0xED800A00, "store", id="vstr s0, [r0]"),
+        pytest.param(0xECA00B04, "store", id="vstm r0!, {d0, d1}"),
+        pytest.param(0xE1802F91, "store", id="strex r2, r1, [r0]"),
+        pytest.param(0xE1012090, "store", id="swp r2, r0, [r1]"),
+        pytest.param(0xE5901004, "load", id="ldr r1, [r0, #4]"),
+        pytest.param(0xE1D010B0, "load", id="ldrh r1, [r0]"),
+        pytest.param(0xE1C020D0, "load", id="ldrd r2, [r0]"),
+        pytest.param(0xE890000E, "load", id="ldm r0, {r1, r2, r3}"),
+        pytest.param(0xED900A00, "load", id="vldr s0, [r0]"),
+        pytest.param(0xEB000010, "call", id="bl"),
+        pytest.param(0x0B000010, "call", id="bleq"),
+        pytest.param(0xFA000010, "call", id="blx to Thumb"),
+        pytest.param(0xE12FFF33, "call", id="blx r3"),
+        pytest.param(0xEA000010, None, id="b"),
+        pytest.param(0xE12FFF13, None, id="bx r3"),
+        pytest.param(0xE0030291, None, id="mul r3, r1, r2"),
+        pytest.param(0xE0832491, None, id="umull r2, r3, r1, r4"),
+        pytest.param(0xE6EF3071, None, id="uxtb r3, r1"),
+        pytest.param(0xE0811002, None, id="add r1, r1, r2"),
+        pytest.param(0xEC432B17, None, id="vmov d7, r2, r3"),
+        pytest.param(0xEE377A87, None, id="vadd.f32 s14, s15, s14"),
+        pytest.param(0xF5D1F000, None, id="pld [r1]"),
+    ],
+)
+def test_what_an_instruction_does_with_memory_is_told(instruction: int, what: str | None) -> None:
+    found = {
+        "store": arm.is_a_store(instruction),
+        "load": arm.is_a_load(instruction),
+        "call": arm.is_a_call(instruction),
+    }
+
+    assert [name for name, does in found.items() if does] == ([what] if what else [])
+
+
+@pytest.mark.parametrize("instruction", [0xEB000100, 0xE12FFF33], ids=["bl", "blx r3"])
+def test_a_call_from_another_place_goes_and_returns_where_it_did(instruction: int) -> None:
+    called = arm.branch_target(CODE, 0xEB000100)
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    cpu.mem_map(0, 0x10000, UC_PROT_ALL)
+    moved = arm.moved_call(instruction, CODE, 3 * arm.WORD_SIZE, 5 * arm.WORD_SIZE)
+    assert moved is not None
+    first, second, literal = moved
+    words = (first, second, arm.JUMP, CODE + 4, 0, 0)
+    cpu.mem_write(ELSEWHERE, struct.pack("<6I", *words) + literal)
+    cpu.reg_write(UC_ARM_REG_R0 + 3, called)
+
+    cpu.emu_start(ELSEWHERE, called, count=5)
+
+    assert cpu.reg_read(UC_ARM_REG_LR) == CODE + 4

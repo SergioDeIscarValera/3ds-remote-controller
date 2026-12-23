@@ -50,6 +50,8 @@ from rc3ds.protocol.messages import (
     ProfileStopResponse,
     RecordingGoRequest,
     RecordingGoResponse,
+    RecordingKeepRequest,
+    RecordingKeepResponse,
     RecordingStartRequest,
     RecordingStartResponse,
     RecordingStatusRequest,
@@ -296,6 +298,10 @@ class Probe:
     async def recording_status(self) -> RecordingStatusResponse:
         return await self._connection.request(RecordingStatusRequest(), RecordingStatusResponse)
 
+    async def keep_moment(self) -> None:
+        """Keeps the frame that the recorded game is held at, to come back to it as it is."""
+        await self._connection.request(RecordingKeepRequest(), RecordingKeepResponse)
+
     async def go_to_frame(
         self,
         frame: int,
@@ -326,9 +332,14 @@ class Probe:
             SlowestFrameRequest(first, last), SlowestFrameResponse
         )
 
-    async def start_profile(self, room: int) -> ProfileStartResponse:
-        """Has the probe note what the hooks tell it, from the next frame on."""
-        return await self._connection.request(ProfileStartRequest(room), ProfileStartResponse)
+    async def start_profile(
+        self, room: int, watch: tuple[int, int] = (0, 0)
+    ) -> ProfileStartResponse:
+        """Has the probe note what the hooks tell it, from the next frame on, and the changes
+        of the memory whose address and size watch gives."""
+        return await self._connection.request(
+            ProfileStartRequest(room, *watch), ProfileStartResponse
+        )
 
     async def stop_profile(self) -> ProfileStopResponse:
         return await self._connection.request(ProfileStopRequest(), ProfileStopResponse)
