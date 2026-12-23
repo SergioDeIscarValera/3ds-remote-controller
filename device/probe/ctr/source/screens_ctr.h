@@ -3,9 +3,10 @@
 
 #include "rc3ds/screens.h"
 
-/* The probe's screen source. Has the game's thread read the frame both screens show and
-   waits for it; when the game does not reach its main loop in time, reads them itself. */
-uint32_t ctr_screens_show(void *context, rc3ds_screens_reader read, void *reader);
+/* The probe's screen source; its context is the game's pacer. Has the game's thread read the
+   frame both screens show, once the game ran the frames that it was told to, and waits for
+   it. When the game does not reach its main loop in time, reads them itself. */
+uint32_t ctr_screens_show(void *pacer, rc3ds_screens_reader read, void *reader);
 
 /* Memory for its pixels, which the game's allocator never hears of. */
 void *ctr_screens_allocate(size_t size);
