@@ -33,17 +33,17 @@ static void draw(uint8_t *pixels)
     }
 }
 
-uint32_t test_screens_show(void *context, rc3ds_screens_reader read, void *reader)
+void test_screens_show(const uint32_t *mark, rc3ds_screens_reader read, void *reader)
 {
     static uint8_t pixels[TOP_BYTES + BOTTOM_BYTES];
 
-    (void)context;
     draw(pixels);
+    for (unsigned byte = 0; mark != NULL && byte < 3u; byte++)
+        pixels[byte] = (uint8_t)(*mark >> 8u * byte);
     read(reader, &(rc3ds_screens){
                      .top = {pixels, HEIGHT * 3, TOP_WIDTH, HEIGHT, RC3DS_PIXEL_FORMAT_BGR8},
                      .bottom = {pixels + TOP_BYTES, HEIGHT * 2, BOTTOM_WIDTH, HEIGHT,
                                 RC3DS_PIXEL_FORMAT_RGB565},
                      .between_frames = true,
                  });
-    return 0;
 }
