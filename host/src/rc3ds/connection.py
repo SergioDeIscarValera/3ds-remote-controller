@@ -147,11 +147,13 @@ class Connection:
         can be in flight at once.
         """
         reply = self._send(message.TYPE, message.encode())
-        return asyncio.create_task(
+        waiting = asyncio.create_task(
             self._await_reply(
                 message, response_type, reply, REPLY_TIMEOUT if timeout is None else timeout
             )
         )
+        waiting.add_done_callback(lambda _: reply.cancel())
+        return waiting
 
     async def forward(self, request_type: int, payload: bytes) -> tuple[int, bytes]:
         """Has the device answer a request that is encoded already, and gives the type of the
@@ -222,8 +224,6 @@ class Connection:
             ) from None
         except OSError as error:
             raise ConnectionLostError("the connection broke while sending") from error
-        finally:
-            reply.cancel()
         return _decode_reply(message, response_type, *reply.result())
 
     async def _wait_for(self, reply: asyncio.Future[_Reply], timeout: float) -> None:
