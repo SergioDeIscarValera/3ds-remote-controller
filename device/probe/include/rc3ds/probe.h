@@ -7,6 +7,7 @@
 #include "rc3ds/log.h"
 #include "rc3ds/metrics.h"
 #include "rc3ds/pacer.h"
+#include "rc3ds/profile.h"
 #include "rc3ds/recording.h"
 #include "rc3ds/screens.h"
 #include "rc3ds/screenshot_service.h"
@@ -16,7 +17,8 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 
-#define RC3DS_PROBE_ROUTE_COUNT (11 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT)
+#define RC3DS_PROBE_ROUTE_COUNT                                                                    \
+    (12 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT)
 
 /* Reads the game's memory now, from the host's thread. */
 typedef struct {
@@ -35,6 +37,7 @@ typedef struct {
     rc3ds_pacer *pacer;
     rc3ds_live_port live;
     rc3ds_recording_port recording;
+    rc3ds_profile_port profile;
 } rc3ds_probe_config;
 
 /* What a game that links the probe serves, apart from hello and ping. Requests

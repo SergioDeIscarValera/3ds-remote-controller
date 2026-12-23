@@ -191,6 +191,19 @@ static void the_time_goes_on_from_where_the_replay_ends(void)
     CHECK(tick > last && tick - last < 10000);
 }
 
+static void tells_which_frame_is_being_recorded(void)
+{
+    record();
+    run(30);
+    CHECK(rc3ds_recorder_records(&recorder) == 29);
+    rewind_to(20);
+    run(1);
+    CHECK(rc3ds_recorder_records(&recorder) == RC3DS_RECORDER_NOWHERE);
+    rc3ds_recorder_take_over(&recorder);
+    run(1);
+    CHECK(rc3ds_recorder_records(&recorder) == game.frame - 1);
+}
+
 static void taking_over_drops_what_lay_ahead(void)
 {
     record();
@@ -350,6 +363,7 @@ int main(void)
     RUN(a_replay_repeats_every_frame);
     RUN(the_end_of_a_replay_records_again);
     RUN(the_time_goes_on_from_where_the_replay_ends);
+    RUN(tells_which_frame_is_being_recorded);
     RUN(taking_over_drops_what_lay_ahead);
     RUN(a_loop_runs_its_frames_again_and_again);
     RUN(tells_the_last_frame_that_changed_what_is_watched);

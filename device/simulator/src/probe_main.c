@@ -3,6 +3,7 @@
 #include "arguments.h"
 #include "game_memory.h"
 #include "game_recording.h"
+#include "game_trace.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
 #include "rc3ds/keys.h"
@@ -248,6 +249,7 @@ int main(int argc, char **argv)
         .pacer = &pacer,
         .live = live,
         .recording = open_recording(&live, &values, &input, &pacer, &crashes),
+        .profile = game_trace_open(&live),
     };
     start_over(&pacer, false, &values);
     rc3ds_probe_init(&probe, &probe_config);
@@ -292,8 +294,10 @@ int main(int argc, char **argv)
         if (now_ms() >= next_scan) {
             next_scan += SCAN_MS;
             if (!holding) {
+                uint32_t ended = game_recording_records();
                 game_recording_frame();
                 rc3ds_metrics_frame(&metrics, now_us(), values.frames * GPU_US_PER_FRAME);
+                rc3ds_metrics_name(&metrics, ended);
                 rc3ds_state_frame(rc3ds_game_state());
                 holding = rc3ds_pacer_frame(&pacer);
                 if (holding)
@@ -304,6 +308,7 @@ int main(int argc, char **argv)
             if (!holding) {
                 values.frames++;
                 game_memory_frame(values.frames);
+                game_trace_frame();
                 scan_input(&input, &log);
                 crash_on_request(&input, &crashes);
                 spend_cpu(&input, &values.busy);

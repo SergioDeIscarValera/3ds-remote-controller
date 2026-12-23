@@ -37,6 +37,7 @@ TOOLS = {
     "set_variable",
     "record_game",
     "rewind_game",
+    "profile_game",
     "replay_game",
 }
 

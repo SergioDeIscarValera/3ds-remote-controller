@@ -13,13 +13,15 @@
 
 #define PAGE_SIZE 0x1000u
 #define PAGE_MASK (PAGE_SIZE - 1u)
+#define ISLANDS_SIZE (4u * PAGE_SIZE)
 #define ANYTHING (MEMPERM_READ | MEMPERM_WRITE | MEMPERM_EXECUTE)
 #define FRAME_TIMEOUT_NS 1000000000LL
 
 extern u32 __ctru_linear_heap;
 
-/* Jumps from the game's code to memory a branch does not reach. */
-static u32 islands[PAGE_SIZE / sizeof(u32)] __attribute__((aligned(PAGE_SIZE)));
+/* Jumps from the game's code to memory a branch does not reach, of two words each: one for
+   each function that a reload replaced or a profile hooks. */
+static u32 islands[ISLANDS_SIZE / sizeof(u32)] __attribute__((aligned(PAGE_SIZE)));
 
 /* Whether every byte of the range is mapped with the permission. */
 static bool allows(u32 address, u32 size, u32 permission)

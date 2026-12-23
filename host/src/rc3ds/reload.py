@@ -63,6 +63,17 @@ class Run:
     running: Running = field(default_factory=Running)
     arena: Arena = field(default_factory=Arena)
     functions: tuple[Function, ...] = ()
+    hooks: Arena = field(default_factory=Arena)
+    """Memory that the profiler puts its hooks in, each time over the last ones."""
+
+    def moved(self) -> dict[int, int]:
+        """Where the functions are that a reload put in the arena for the build loaded last,
+        by where its ELF has them."""
+        return {
+            function.elf_address: function.address
+            for function in self.functions
+            if function.build == self.loaded
+        }
 
     def locate(self, address: int) -> tuple[int, int]:
         """The build that holds the code at address, and where its ELF has it."""
@@ -162,6 +173,11 @@ class Reloader:
         """The build whose image the process has."""
         return self._started
 
+    @property
+    def loaded(self) -> Image:
+        """The build whose functions run now."""
+        return self._loaded
+
     async def load(self, elf: Path, *, reset: Collection[str] = ()) -> Reloaded:
         """Makes the game run a build from its next frame on, and go on if it had crashed.
 
@@ -244,6 +260,13 @@ class Reloader:
             save_run(self._builds, self._run)
         await self._probe.write_memory(arena.next, data)
         return arena.next
+
+    async def room_for_hooks(self, size: int) -> int:
+        """Where the game has size bytes for the profiler, which later calls give again."""
+        if size > self._run.hooks.size:
+            self._run = replace(self._run, hooks=await self._reserve(size))
+            save_run(self._builds, self._run)
+        return self._run.hooks.address
 
     async def _wait_for_start(self, starts: int) -> None:
         deadline = time.monotonic() + _MOST_SECONDS_TO_END
@@ -455,6 +478,7 @@ def _run_to_json(run: Run) -> dict[str, Any]:
         "written": [[*astuple(key), digest] for key, digest in running.written.items()],
         "arena": astuple(run.arena),
         "functions": [astuple(function) for function in run.functions],
+        "hooks": astuple(run.hooks),
     }
 
 
@@ -473,4 +497,5 @@ def _run_from_json(data: Mapping[str, Any]) -> Run:
         ),
         arena=Arena(*data["arena"]),
         functions=tuple(Function(*function) for function in data["functions"]),
+        hooks=Arena(*data["hooks"]),
     )

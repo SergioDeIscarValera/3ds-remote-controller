@@ -54,6 +54,9 @@ enum {
     RC3DS_TYPE_RECORDING_STOP = 148,
     RC3DS_TYPE_RECORDING_STATUS = 149,
     RC3DS_TYPE_RECORDING_GO = 150,
+    RC3DS_TYPE_PROFILE_START = 151,
+    RC3DS_TYPE_PROFILE_STOP = 152,
+    RC3DS_TYPE_SLOWEST_FRAME = 153,
 };
 
 enum {
@@ -161,6 +164,11 @@ typedef struct {
     uint32_t address;
     uint32_t size;
 } rc3ds_address_range;
+
+typedef struct {
+    uint32_t tick;
+    uint32_t what;
+} rc3ds_trace_event;
 
 typedef struct {
     uint16_t code;
@@ -499,12 +507,41 @@ typedef struct {
     uint32_t moment;
 } rc3ds_recording_go_response;
 
+typedef struct {
+    uint32_t room;
+} rc3ds_profile_start_request;
+
+typedef struct {
+    uint32_t enter;
+    uint32_t events;
+    uint32_t capacity;
+    uint32_t hook_inside;
+    uint32_t hook_outside;
+} rc3ds_profile_start_response;
+
+typedef struct {
+    uint32_t count;
+    uint32_t lost;
+} rc3ds_profile_stop_response;
+
+typedef struct {
+    uint32_t first;
+    uint32_t last;
+} rc3ds_slowest_frame_request;
+
+typedef struct {
+    uint32_t frame;
+    uint32_t cpu_us;
+    uint32_t timed;
+} rc3ds_slowest_frame_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT;
 extern const rc3ds_layout RC3DS_STATE_VALUE_LAYOUT;
 extern const rc3ds_layout RC3DS_MEMORY_COPY_LAYOUT;
 extern const rc3ds_layout RC3DS_ADDRESS_RANGE_LAYOUT;
+extern const rc3ds_layout RC3DS_TRACE_EVENT_LAYOUT;
 extern const rc3ds_layout RC3DS_ERROR_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_HELLO_RESPONSE_LAYOUT;
@@ -596,8 +633,14 @@ extern const rc3ds_layout RC3DS_RECORDING_STATUS_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_RECORDING_STATUS_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_RECORDING_GO_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_RECORDING_GO_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_PROFILE_START_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_PROFILE_START_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_PROFILE_STOP_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_PROFILE_STOP_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 97
+#define RC3DS_LAYOUT_COUNT 104
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

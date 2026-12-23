@@ -61,6 +61,7 @@
 #include "room_ctr.h"
 #include "screens_ctr.h"
 #include "sockets_ctr.h"
+#include "trace_ctr.h"
 
 #include <3ds.h>
 
@@ -343,6 +344,7 @@ static void start(void)
         .pacer = &probe.pacer,
         .live = ctr_live_port(draw_run()),
         .recording = ctr_recording_port(&probe.pacer),
+        .profile = ctr_profile_port(),
     };
     ctr_frame_jobs_init();
     rc3ds_pacer_init(&probe.pacer);
@@ -397,10 +399,11 @@ static bool hold(void)
 
 bool ctr_main_loop(void)
 {
+    ctr_trace_frame_ends();
     ctr_clock_enter_probe();
     ctr_recording_frame(rc3ds_pacer_started(&probe.pacer));
     ctr_frame_start_keep_stack();
-    ctr_metrics_frame();
+    ctr_metrics_frame(ctr_recording_ended());
     rc3ds_state_frame(rc3ds_game_state());
     capture_output();
     if (!probe.started)
@@ -416,6 +419,7 @@ bool ctr_main_loop(void)
     bool goes_on = keep_running && !end_requested();
     if (!goes_on)
         ctr_frame_start_forget();
+    ctr_trace_frame_starts();
     return goes_on;
 }
 

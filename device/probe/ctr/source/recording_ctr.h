@@ -14,6 +14,10 @@ rc3ds_recording_port ctr_recording_port(rc3ds_pacer *pacer);
    back to the start of a loop, which does not return. */
 void ctr_recording_frame(uint32_t frame);
 
+/* The number of the frame that ended as this one started, or RC3DS_RECORDER_NOWHERE when it
+   was not being recorded. */
+uint32_t ctr_recording_ended(void);
+
 /* On the game's main thread: goes where the host asked, which does not return. */
 void ctr_recording_go_if_asked(void);
 bool ctr_recording_asked_to_go(void);

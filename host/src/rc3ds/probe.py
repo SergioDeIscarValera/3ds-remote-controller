@@ -44,6 +44,10 @@ from rc3ds.protocol.messages import (
     MetricsReadResponse,
     ProbeStopRequest,
     ProbeStopResponse,
+    ProfileStartRequest,
+    ProfileStartResponse,
+    ProfileStopRequest,
+    ProfileStopResponse,
     RecordingGoRequest,
     RecordingGoResponse,
     RecordingStartRequest,
@@ -53,6 +57,8 @@ from rc3ds.protocol.messages import (
     RecordingStopRequest,
     RecordingStopResponse,
     ScreenshotEncoding,
+    SlowestFrameRequest,
+    SlowestFrameResponse,
     StateReadRequest,
     StateReadResponse,
 )
@@ -312,6 +318,20 @@ class Probe:
         """Has the game replay the frames from first up to until, not included, again and
         again."""
         await self._connection.request(RecordingGoRequest(first, until, 0, 0), RecordingGoResponse)
+
+    async def slowest_frame(self, first: int, last: int) -> SlowestFrameResponse:
+        """Of the frames recorded from first to last, the one that kept the CPU busy for
+        longest."""
+        return await self._connection.request(
+            SlowestFrameRequest(first, last), SlowestFrameResponse
+        )
+
+    async def start_profile(self, room: int) -> ProfileStartResponse:
+        """Has the probe note what the hooks tell it, from the next frame on."""
+        return await self._connection.request(ProfileStartRequest(room), ProfileStartResponse)
+
+    async def stop_profile(self) -> ProfileStopResponse:
+        return await self._connection.request(ProfileStopRequest(), ProfileStopResponse)
 
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA

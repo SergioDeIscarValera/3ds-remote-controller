@@ -82,6 +82,7 @@ static struct {
     rc3ds_memory_range *except;
     uint32_t fixed_exceptions;
     uint32_t frame;
+    uint32_t ended;
     const rc3ds_moment *destination;
     uint32_t to_run;
     uint32_t hurry_until;
@@ -286,6 +287,7 @@ __attribute__((noreturn, used)) static void go(void)
     if (recording.citro3d != NULL)
         recording.citro3d(APTHOOK_ONRESTORE, NULL);
     present_screens();
+    recording.ended = RC3DS_RECORDER_NOWHERE;
     ctr_metrics_held();
     atomic_store(&recording.go, false);
     ctr_frame_start_go();
@@ -331,6 +333,8 @@ static void hurry_or_not(void)
 void ctr_recording_frame(uint32_t frame)
 {
     recording.frame = frame;
+    recording.ended = recording.recorder == NULL ? RC3DS_RECORDER_NOWHERE
+                                                 : rc3ds_recorder_records(recording.recorder);
     if (!records())
         return;
     if (ctr_threads_changed())
@@ -353,6 +357,11 @@ void ctr_recording_frame(uint32_t frame)
             go_on_another_stack();
         return;
     }
+}
+
+uint32_t ctr_recording_ended(void)
+{
+    return recording.ended;
 }
 
 void ctr_recording_start_again(void)

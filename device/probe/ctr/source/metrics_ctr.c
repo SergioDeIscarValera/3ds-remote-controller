@@ -10,6 +10,7 @@
 #include "crash_ctr.h"
 #include "recording_ctr.h"
 #include "threads_ctr.h"
+#include "trace_ctr.h"
 
 #include <3ds.h>
 
@@ -48,10 +49,11 @@ static uint32_t gpu_total_us(void)
     return log.entries[GSPGPU_EVENT_P3D].totalDurationUs;
 }
 
-void ctr_metrics_frame(void)
+void ctr_metrics_frame(uint32_t number)
 {
     uint32_t gpu = gpu_total_us();
     rc3ds_metrics_frame(&metrics, ctr_clock_now(), gpu);
+    rc3ds_metrics_name(&metrics, number);
 }
 
 /* After a crash, all that malloc ever took: a look at its lists may never end, when they
@@ -83,14 +85,18 @@ void ctr_metrics_held(void)
 
 void ctr_metrics_wait_begin(void)
 {
-    if (ctr_on_the_main_thread())
-        rc3ds_metrics_wait_begin(&metrics, ctr_clock_now());
+    if (!ctr_on_the_main_thread())
+        return;
+    rc3ds_metrics_wait_begin(&metrics, ctr_clock_now());
+    ctr_trace_wait_begins();
 }
 
 void ctr_metrics_wait_end(void)
 {
-    if (ctr_on_the_main_thread())
-        rc3ds_metrics_wait_end(&metrics, ctr_clock_now());
+    if (!ctr_on_the_main_thread())
+        return;
+    ctr_trace_wait_ends();
+    rc3ds_metrics_wait_end(&metrics, ctr_clock_now());
 }
 
 static bool is_of_the_display(GSPGPU_Event id)

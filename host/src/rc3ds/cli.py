@@ -22,6 +22,8 @@ from rc3ds import (
     junit,
     metrics,
     pairing,
+    profile_report,
+    profiler,
     recording,
     reload,
     runner,
@@ -445,6 +447,19 @@ async def _replay(connection: Connection, arguments: argparse.Namespace) -> None
         print(recording.describe_replay(await recording.replay(probe)))
     else:
         print(recording.describe_loop(await recording.loop(probe, arguments.loop)))
+
+
+async def _profile(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    at = await profiler.slowest_frame(probe) if arguments.slowest else arguments.at
+    done = await profiler.profile(
+        probe, hello.title_id, frames=arguments.frames, at=at, known=arguments.elf
+    )
+    print(profile_report.describe(done, arguments.rows))
+    if arguments.out is not None:
+        profile_report.save_trace(done, arguments.out)
+        print(f"\nsaved {arguments.out}; ui.perfetto.dev shows it on a time line")
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -1085,6 +1100,43 @@ def _parser() -> argparse.ArgumentParser:
     )
     replaying.set_defaults(run=_replay)
 
+    profiled = commands.add_parser(
+        "profile",
+        help="show which functions of the running game take its time",
+        description=(
+            "Hooks the game's functions while it runs, with no other build, has it run some "
+            "frames, and takes the hooks out. The times leave out what the hooks cost. Of a "
+            "game that rc3ds record records, frames that it already ran can be profiled, "
+            "such as the slowest: the game goes back to them, and then to where it was."
+        ),
+    )
+    profiled.add_argument(
+        "frames",
+        nargs="?",
+        type=_count,
+        help=f"how many frames, by default {profiler.DEFAULT_FRAMES} to come, or "
+        f"{profiler.DEFAULT_RECORDED_FRAMES} of those recorded",
+    )
+    which = profiled.add_mutually_exclusive_group()
+    which.add_argument("--at", type=int, metavar="FRAME", help="from this recorded frame on")
+    which.add_argument(
+        "--slowest",
+        action="store_true",
+        help="from the recorded frame on that kept the CPU busy for longest",
+    )
+    profiled.add_argument(
+        "--rows",
+        type=_count,
+        default=profile_report.DEFAULT_ROWS,
+        metavar="N",
+        help="functions to list, %(default)s by default",
+    )
+    profiled.add_argument(
+        "--out", type=Path, metavar="TRACE.json", help="save every call too, for a trace viewer"
+    )
+    profiled.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    profiled.set_defaults(run=_profile)
+
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
@@ -1191,6 +1243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         VariableError,
         ReloadError,
         RecordingError,
+        profiler.ProfileError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

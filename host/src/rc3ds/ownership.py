@@ -20,7 +20,8 @@ _GUARD = re.compile(r"_ZGV(.+)")
 _REGISTERS_A_DESTRUCTOR = {"__aeabi_atexit", "__cxa_atexit"}
 _CONSTRUCTS = re.compile(r"_GLOBAL__sub_I_|__static_initialization_and_destruction_")
 _PROBE_DIRECTORY = "/probe/ctr"
-_PROBES_SOUND = "sound_ctr.c"
+_FOLLOW_THE_GAME = {"sound_ctr.c", "traced_calls_ctr.c"}
+"""The parts of the probe that keep what the game queued to play and where its calls return."""
 _LIBCTRU = "/libctru/source/"
 _FOLLOWS_THE_GAME = re.compile(
     r"allocator/(?!mappable)|gpu/(?!gxqueue)|util/|applets/|gfx\.c|console\.c|archive_dev\.c|romfs_dev\.c"
@@ -91,7 +92,7 @@ def _is_of_the_probe(unit: Unit) -> bool:
 
 def _is_of_the_process(unit: Unit) -> bool:
     if _is_of_the_probe(unit):
-        return PurePath(unit.file).name != _PROBES_SOUND
+        return PurePath(unit.file).name not in _FOLLOW_THE_GAME
     _, of_libctru, part = unit.file.partition(_LIBCTRU)
     return bool(of_libctru) and _FOLLOWS_THE_GAME.match(part) is None
 

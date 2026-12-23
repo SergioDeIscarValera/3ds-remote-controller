@@ -300,13 +300,6 @@ def _is_text(data: bytes) -> bool:
     return all(byte >= 0x20 or byte in b"\t\n\r\x1b" for byte in data)
 
 
-def branch_target(address: int, instruction: int) -> int:
-    offset = (instruction & 0x00FFFFFF) << 2
-    if offset & 0x02000000:
-        offset -= 0x04000000
-    return (address + 8 + offset) & 0xFFFFFFFF
-
-
 def _read(path: Path, data: bytes) -> Image:
     if len(data) < _ELF_HEADER_SIZE or data[:4] != b"\x7fELF":
         raise ImageError(f"{path} is not an ELF file")

@@ -426,6 +426,23 @@ static void every_kept_frame_fits_in_one_reply(void)
     CHECK(sample_at(response.frames, RC3DS_METRICS_FRAMES - 1).frame_us == 16713);
 }
 
+static void tells_the_slowest_frame_of_a_recording(void)
+{
+    static fixture test;
+    rc3ds_slowest_frame_request wanted = {.first = 10, .last = 20};
+    rc3ds_slowest_frame_response slowest = {0};
+    start(&test);
+    rc3ds_metrics_frame(&test.metrics, 0, 0);
+    rc3ds_metrics_frame(&test.metrics, 5000, 0);
+    rc3ds_metrics_name(&test.metrics, 12);
+
+    rc3ds_frame_header reply =
+        exchange(&test, RC3DS_TYPE_SLOWEST_FRAME, &RC3DS_SLOWEST_FRAME_REQUEST_LAYOUT, &wanted);
+
+    CHECK(decode_reply(&test, &reply, &RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT, &slowest));
+    CHECK(slowest.frame == 12 && slowest.cpu_us == 5000 && slowest.timed == 1);
+}
+
 static void the_memory_comes_from_its_source(void)
 {
     static fixture test;
@@ -588,6 +605,7 @@ int main(void)
     RUN(the_crash_report_says_none_then_the_crash);
     RUN(serves_the_frames_from_a_cursor);
     RUN(every_kept_frame_fits_in_one_reply);
+    RUN(tells_the_slowest_frame_of_a_recording);
     RUN(the_memory_comes_from_its_source);
     RUN(the_state_has_no_values_before_the_first_frame);
     RUN(the_state_serves_each_value_by_name_from_the_last_frame);

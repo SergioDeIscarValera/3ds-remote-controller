@@ -208,7 +208,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 |---|---|
 | What changed | The host reads both ELFs and compares each function and constant without the addresses in it, which move from build to build. A digest of the running code tells which build runs |
 | Link | Each changed function is linked at a new address, against the addresses of the build the game started from. That build keeps its place and its variables for as long as the process lives, and every reload starts again from it |
-| Jump | The old function's first instruction becomes a branch to an island, a page beside the game's code, which jumps to the new one. An ARM branch reaches 32 MiB, and the heap lies further away. The old address stays the function's address, so callbacks and tables that hold it reach the new code |
+| Jump | The old function's first instruction becomes a branch to an island beside the game's code, which jumps to the new one. There is room for 2048. An ARM branch reaches 32 MiB, and the heap lies further away. The old address stays the function's address, so callbacks and tables that hold it reach the new code |
 | Memory | New code goes to an arena in the game's heap, 64 KiB at a time, mapped with execute permission by `svcControlProcessMemory`. The game's own code is written through the uncached mapping of the physical memory that Luma3DS gives every process, so its pages keep their permission and a stray write of the game still faults |
 | Moment | The wrapped `aptMainLoop` applies the patch at the start of a frame, on the game's thread, once every address in it was checked. Then the data cache is flushed and the instruction cache invalidated |
 | Variables | They keep their values. One whose initial value changed gets the new one only if the game never set it, or if `--reset` names it |
@@ -236,6 +236,19 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | Sound | ndsp's channels go back with the game. The probe queues again the buffers that were playing |
 | What stays | The variables of libctru's services and of the probe, and the stacks of other threads: they describe what the process has open now |
 
+### Profiling
+
+`rc3ds profile` tells which functions of the running game take its time, with no other build. Of a recorded game, `--at` and `--slowest` profile a frame that it already ran.
+
+| Concern | How |
+|---|---|
+| Hook | The first instruction of each function becomes a branch to a stub that the host wrote for it: the stub calls the probe, runs the instruction that the branch took the place of, and goes on with the function. The probe puts its own address in place of the function's return address, so it hears when the function returns too |
+| Which functions | Those of the game's own files, and the library functions that they branch to. One whose first instruction only works where it is, or that a loop of its own jumps back to, is left out and named |
+| Trace | An event of 8 bytes, the tick and the function, as each is entered and left on the main thread. The host reads the list when the frames are over and rebuilds the calls |
+| Waits | The probe notes the game's waits for the GPU, the display and the system, so the profile tells work from waiting |
+| What the hooks cost | The probe hooks a function that does nothing and times it. The host takes that much out of every call |
+| An earlier frame | The game goes back to it, runs it with the hooks in, and goes back to where it was. The probe keeps the CPU time of its last 1024 frames by their numbers, and so knows the slowest |
+
 ### Limits
 
 - A reload does not follow C++ exceptions through the code it replaced, and objects on the heap keep the layout they had.
@@ -245,6 +258,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 - An `aptHook` added after a moment is gone from the game that goes back to it.
 - The end of a sound buffer comes from the DSP at its own time. A game that decides by it may stray in a replay.
 - A game that crashed on another thread than its main one can only be stopped.
+- A profile sees the main thread only. A function that the compiler built into its caller counts as part of it.
 
 ### Status
 
@@ -345,6 +359,7 @@ Few task-level tools, each returning a short structured result:
 | `run_game`, `reload_game` | Run a build from its beginning, or put it into the game that runs |
 | `read_variables`, `set_variable` | Any variable, by its name in the source |
 | `record_game`, `rewind_game`, `replay_game` | Record the game, take it back to a frame, a time ago or a variable's last change, and play it again |
+| `profile_game` | Which functions took the time of the next frames, or of the slowest one recorded, and who called them |
 | `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
 | `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
 | `logs` | Buffered output since a cursor |

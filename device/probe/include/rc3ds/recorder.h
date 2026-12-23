@@ -122,6 +122,9 @@ uint64_t rc3ds_recorder_tick(rc3ds_recorder *recorder, uint64_t now);
 bool rc3ds_recorder_replays_pad(rc3ds_recorder *recorder, rc3ds_pad *pad);
 void rc3ds_recorder_pad(rc3ds_recorder *recorder, const rc3ds_pad *pad);
 
+/* The number of the frame that is being recorded, or RC3DS_RECORDER_NOWHERE. */
+uint32_t rc3ds_recorder_records(rc3ds_recorder *recorder);
+
 /* From any thread: what the host does next is no replay. */
 void rc3ds_recorder_take_over(rc3ds_recorder *recorder);
 
