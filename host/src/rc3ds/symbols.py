@@ -6,13 +6,14 @@ into functions and lines, inlined calls included.
 
 from __future__ import annotations
 
-import os
-import shutil
 import struct
 import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from rc3ds import toolchain
+from rc3ds.toolchain import ToolchainError
 
 ADDR2LINE_VARIABLE = "RC3DS_ADDR2LINE"
 ADDR2LINE = "arm-none-eabi-addr2line"
@@ -148,19 +149,10 @@ class Place:
 
 def find_addr2line() -> str:
     """addr2line from $RC3DS_ADDR2LINE, else from $DEVKITARM, else from PATH."""
-    chosen = os.environ.get(ADDR2LINE_VARIABLE)
-    if chosen:
-        return chosen
-    devkitarm = os.environ.get("DEVKITARM")
-    if devkitarm and (Path(devkitarm) / "bin" / ADDR2LINE).is_file():
-        return str(Path(devkitarm) / "bin" / ADDR2LINE)
-    found = shutil.which(ADDR2LINE)
-    if found is None:
-        raise SymbolsError(
-            f"{ADDR2LINE} not found: install devkitARM, set DEVKITARM, "
-            f"or set {ADDR2LINE_VARIABLE} to the program"
-        )
-    return found
+    try:
+        return toolchain.find(ADDR2LINE, ADDR2LINE_VARIABLE)
+    except ToolchainError as error:
+        raise SymbolsError(str(error)) from None
 
 
 def locate(
