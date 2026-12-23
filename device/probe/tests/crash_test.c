@@ -60,6 +60,21 @@ static void only_the_first_crash_is_kept(void)
     CHECK(report.message.length == 5 && memcmp(report.message.data, "first", 5) == 0);
 }
 
+static void a_forgotten_crash_makes_room_for_the_next(void)
+{
+    static rc3ds_crash crash;
+    rc3ds_registers registers = numbered_registers();
+    rc3ds_crash_init(&crash);
+    rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_ASSERTION, 0, 0, &registers, "first", NULL, 0);
+
+    rc3ds_crash_forget(&crash);
+
+    CHECK(!rc3ds_crash_happened(&crash));
+    CHECK(rc3ds_crash_report(&crash).kind == RC3DS_CRASH_KIND_NONE);
+    CHECK(rc3ds_crash_record(&crash, RC3DS_CRASH_KIND_ABORT, 0, 0, &registers, "second", NULL, 0));
+    CHECK(rc3ds_crash_report(&crash).kind == RC3DS_CRASH_KIND_ABORT);
+}
+
 static void the_message_is_kept_printable_and_short(void)
 {
     static rc3ds_crash crash;
@@ -96,6 +111,7 @@ int main(void)
     RUN(nothing_is_reported_before_a_crash);
     RUN(a_crash_keeps_its_registers_and_stack);
     RUN(only_the_first_crash_is_kept);
+    RUN(a_forgotten_crash_makes_room_for_the_next);
     RUN(the_message_is_kept_printable_and_short);
     RUN(the_stack_is_cut_at_its_capacity);
     return check_failures == 0 ? 0 : 1;

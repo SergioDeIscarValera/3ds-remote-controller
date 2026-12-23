@@ -96,15 +96,24 @@ def elf_with_calls_before(tmp_path: Path, *return_addresses: int) -> Elf:
     return Elf.read(write_elf(tmp_path / "game.elf", calls))
 
 
-def at_lookup(addresses: Iterable[int]) -> dict[int, tuple[Place, ...]]:
-    return {address: (Place(f"at_{address:x}", "/src/game.c", 1),) for address in addresses}
+class Located:
+    """An ELF's code, with each address at a place named after it."""
+
+    def __init__(self, elf: Elf) -> None:
+        self._elf = elf
+
+    def follows_call(self, return_address: int) -> bool:
+        return self._elf.follows_call(return_address)
+
+    def places(self, addresses: Iterable[int]) -> dict[int, tuple[Place, ...]]:
+        return {address: (Place(f"at_{address:x}", "/src/game.c", 1),) for address in addresses}
 
 
 def test_symbols_cover_pc_lr_and_the_return_addresses_on_the_stack(tmp_path: Path) -> None:
     elf = elf_with_calls_before(tmp_path, 0x00100AB0, 0x00100300)
     crashed = report(CrashKind.DATA_ABORT, stack=words(0x00100300, 0x00100400, 0x00100300))
 
-    found = symbolicate(crashed, elf, at_lookup)
+    found = symbolicate(crashed, Located(elf))
 
     assert found.calls == ((0x0FFFFF00, 0x00100300), (0x0FFFFF08, 0x00100300))
     assert found.places == {
@@ -118,7 +127,7 @@ def test_a_thumb_return_address_is_looked_up_inside_the_call(tmp_path: Path) -> 
     elf = Elf.read(write_elf(tmp_path / "game.elf", {0x00100100: thumb(*THUMB_BL)}))
     crashed = report(CrashKind.DATA_ABORT, stack=words(0x00100105))
 
-    found = symbolicate(crashed, elf, at_lookup)
+    found = symbolicate(crashed, Located(elf))
 
     assert found.places[0x00100105] == (Place("at_100103", "/src/game.c", 1),)
 
@@ -126,7 +135,7 @@ def test_a_thumb_return_address_is_looked_up_inside_the_call(tmp_path: Path) -> 
 def test_lr_that_no_call_returns_to_is_not_located(tmp_path: Path) -> None:
     elf = elf_with_calls_before(tmp_path)
 
-    found = symbolicate(report(CrashKind.DATA_ABORT), elf, at_lookup)
+    found = symbolicate(report(CrashKind.DATA_ABORT), Located(elf))
 
     assert list(found.places) == [0x00100ABC]
 
@@ -134,7 +143,7 @@ def test_lr_that_no_call_returns_to_is_not_located(tmp_path: Path) -> None:
 def test_an_assertion_locates_only_pc_from_its_registers(tmp_path: Path) -> None:
     elf = elf_with_calls_before(tmp_path, 0x00100AB0)
 
-    found = symbolicate(report(CrashKind.ASSERTION), elf, at_lookup)
+    found = symbolicate(report(CrashKind.ASSERTION), Located(elf))
 
     assert list(found.places) == [0x00100ABC]
 
@@ -148,7 +157,7 @@ def test_the_source_lines_come_before_the_stack(tmp_path: Path) -> None:
             0x00100AB0: (Place("outer", "/src/a.c", 8),),
             0x00100300: (Place(None, None, None),),
         },
-        symbolicate(crashed, elf, at_lookup).calls,
+        symbolicate(crashed, Located(elf)).calls,
     )
 
     lines = describe(crashed, found).splitlines()
@@ -169,7 +178,7 @@ def test_the_source_lines_come_before_the_stack(tmp_path: Path) -> None:
 
 def test_no_calls_on_the_stack_is_said(tmp_path: Path) -> None:
     crashed = report(CrashKind.ABORT)
-    found = symbolicate(crashed, elf_with_calls_before(tmp_path), at_lookup)
+    found = symbolicate(crashed, Located(elf_with_calls_before(tmp_path)))
 
     lines = describe(crashed, found).splitlines()
 

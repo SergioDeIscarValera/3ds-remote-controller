@@ -2,79 +2,68 @@
 
 #include "rc3ds/ctr_memory.h"
 
-#include <3ds.h>
-
-#include <stdlib.h>
-#include <string.h>
-
 #define HEIGHT 240
 #define TOP_WIDTH 400
 #define WIDE_TOP_WIDTH 800
 #define BOTTOM_WIDTH 320
 #define FORMAT_MASK 0x7u
+#define FLUSHED_AT_ONCE 0x4000u
 #define SCREEN_NOT_MAPPED MAKERESULT(RL_PERMANENT, RS_NOTFOUND, RM_APPLICATION, RD_NOT_FOUND)
-#define NO_MEMORY MAKERESULT(RL_PERMANENT, RS_OUTOFRESOURCE, RM_APPLICATION, RD_OUT_OF_MEMORY)
-#define UNKNOWN_FORMAT MAKERESULT(RL_PERMANENT, RS_NOTSUPPORTED, RM_APPLICATION, RD_NOT_IMPLEMENTED)
 
-/* Copies one screen column by column, dropping any padding between columns. */
-static Result copy_screen(const GSPGPU_CaptureInfoEntry *screen, u32 width, uint8_t *out)
+static rc3ds_screen described(const GSPGPU_CaptureInfoEntry *screen, uint16_t width)
 {
-    const uint8_t *source = (const uint8_t *)screen->framebuf0_vaddr;
-    u32 column_size = HEIGHT * rc3ds_pixel_size((uint8_t)(screen->format & FORMAT_MASK));
-    u32 pitch = screen->framebuf_widthbytesize;
-    size_t span = (size_t)pitch * (width - 1u) + column_size;
-
-    if (pitch < column_size || rc3ds_readable_size(source, span) != span)
-        return SCREEN_NOT_MAPPED;
-    GSPGPU_InvalidateDataCache(source, span);
-    if (pitch == column_size) {
-        memcpy(out, source, span);
-        return 0;
-    }
-    for (u32 column = 0; column < width; column++)
-        memcpy(out + (size_t)column * column_size, source + (size_t)column * pitch, column_size);
-    return 0;
+    return (rc3ds_screen){
+        .pixels = (const uint8_t *)screen->framebuf0_vaddr,
+        .pitch = screen->framebuf_widthbytesize,
+        .width = width,
+        .height = HEIGHT,
+        .format = (uint8_t)(screen->format & FORMAT_MASK),
+    };
 }
 
-static bool reserve(rc3ds_screen_copy *copy, size_t size)
+/* No thread runs while the system flushes, however urgent. */
+static void flush_bit_by_bit(const uint8_t *pixels, uint32_t size)
 {
-    if (size <= copy->capacity)
-        return true;
-    uint8_t *grown = realloc(copy->pixels, size);
-    if (grown == NULL)
+    for (uint32_t at = 0; at < size; at += FLUSHED_AT_ONCE)
+        GSPGPU_FlushDataCache(pixels + at,
+                              size - at < FLUSHED_AT_ONCE ? size - at : FLUSHED_AT_ONCE);
+}
+
+/* Has the processor read what the GPU drew, and keeps what it is drawing itself. Returns false
+   when the screen cannot be read. */
+static bool refresh(const rc3ds_screen *screen, bool between_frames)
+{
+    uint32_t column_size = rc3ds_screen_column_size(screen);
+    uint32_t span = screen->pitch * (screen->width - 1u) + column_size;
+    if (screen->pitch < column_size || rc3ds_readable_size(screen->pixels, span) != span)
         return false;
-    copy->pixels = grown;
-    copy->capacity = size;
+    if (between_frames)
+        GSPGPU_InvalidateDataCache(screen->pixels, span);
+    else
+        flush_bit_by_bit(screen->pixels, span);
     return true;
 }
 
-uint32_t rc3ds_copy_screens(rc3ds_screen_copy *copy)
+uint32_t rc3ds_show_framebuffers(const GSPGPU_CaptureInfo *framebuffers, rc3ds_screens_reader read,
+                                 void *reader, bool between_frames)
 {
-    GSPGPU_CaptureInfo shown;
-    Result result = GSPGPU_ImportDisplayCaptureInfo(&shown);
+    uint16_t top_width = gfxIsWide() ? WIDE_TOP_WIDTH : TOP_WIDTH;
+    rc3ds_screens shown = {
+        .top = described(&framebuffers->screencapture[GFX_TOP], top_width),
+        .bottom = described(&framebuffers->screencapture[GFX_BOTTOM], BOTTOM_WIDTH),
+        .between_frames = between_frames,
+    };
+    if (!refresh(&shown.top, between_frames) || !refresh(&shown.bottom, between_frames))
+        return (uint32_t)SCREEN_NOT_MAPPED;
+    read(reader, &shown);
+    return 0;
+}
+
+uint32_t rc3ds_show_screens(rc3ds_screens_reader read, void *reader, bool between_frames)
+{
+    GSPGPU_CaptureInfo displayed;
+    Result result = GSPGPU_ImportDisplayCaptureInfo(&displayed);
     if (R_FAILED(result))
         return (uint32_t)result;
-
-    const GSPGPU_CaptureInfoEntry *top = &shown.screencapture[GFX_TOP];
-    const GSPGPU_CaptureInfoEntry *bottom = &shown.screencapture[GFX_BOTTOM];
-    rc3ds_screenshot_response *layout = &copy->taken.layout;
-    layout->top_format = (uint8_t)(top->format & FORMAT_MASK);
-    layout->top_width = gfxIsWide() ? WIDE_TOP_WIDTH : TOP_WIDTH;
-    layout->bottom_format = (uint8_t)(bottom->format & FORMAT_MASK);
-    layout->bottom_width = BOTTOM_WIDTH;
-    layout->height = HEIGHT;
-    layout->encoding = RC3DS_SCREENSHOT_ENCODING_RAW;
-    if (rc3ds_pixel_size(layout->top_format) == 0 || rc3ds_pixel_size(layout->bottom_format) == 0)
-        return (uint32_t)UNKNOWN_FORMAT;
-    size_t top_size = rc3ds_top_screen_size(layout);
-    size_t bottom_size = (size_t)BOTTOM_WIDTH * HEIGHT * rc3ds_pixel_size(layout->bottom_format);
-    layout->size = (uint32_t)(top_size + bottom_size);
-
-    if (!reserve(copy, layout->size))
-        return (uint32_t)NO_MEMORY;
-    result = copy_screen(top, layout->top_width, copy->pixels);
-    if (R_SUCCEEDED(result))
-        result = copy_screen(bottom, BOTTOM_WIDTH, copy->pixels + top_size);
-    copy->taken.pixels = copy->pixels;
-    return (uint32_t)result;
+    return rc3ds_show_framebuffers(&displayed, read, reader, between_frames);
 }

@@ -31,6 +31,18 @@ TOOLS = {
     "game_state",
     "step_frames",
     "run_test",
+    "reload_game",
+    "run_game",
+    "read_variables",
+    "set_variable",
+    "record_game",
+    "rewind_game",
+    "show_frames",
+    "film_game",
+    "profile_game",
+    "blame_variable",
+    "debug_game",
+    "replay_game",
 }
 
 

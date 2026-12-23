@@ -151,3 +151,5 @@ jobs:
         run: make -C device/agent/ctr
       - name: Link the probe into the demo game
         run: make -C examples/probe-demo
+      - name: Link the probe into a game to change while it runs
+        run: make -C examples/hot-reload

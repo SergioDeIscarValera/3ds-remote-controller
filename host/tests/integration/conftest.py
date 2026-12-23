@@ -42,6 +42,8 @@ def paired_host(
     (console / "pairings").write_bytes(b"RC3P" + bytes([1, 1]) + record)
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("host")))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path_factory.mktemp("run")))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("cache")))
     paired = Pairing(
         console_id=CONSOLE_ID.hex(),
         pairing_id=PAIRING_ID.hex(),

@@ -91,6 +91,22 @@ Console: Old 3DS XL, system 11.17.0-50E, Luma3DS 13.4, on Wi-Fi behind a repeate
 
 One run per cell, so differences above 16 KiB are within noise.
 
+### The end of a reply
+
+Measured on 2026-12-23 with a game that reads its own memory for the host, median of 12 replies of each size, same console and network. A reply that did not fit in one TCP segment took some 50 ms more than one that did: the console's stack holds the last, incomplete segment back until the host acknowledges the ones before it, and the host waits 40 ms before it acknowledges a segment on its own. `TCP_NODELAY` on the console's socket ends it:
+
+| Reply | Before | With `TCP_NODELAY` |
+|---|---|---|
+| 1,000 bytes | 7 ms | 7 ms |
+| 1,400 bytes | 56 ms | 10 ms |
+| 1,500 bytes | 59 ms | 9 ms |
+| 2,000 bytes | 58 ms | 15 ms |
+| 24,000 bytes | 103 ms | 64 ms |
+| 48,000 bytes | 170 ms | 115 ms |
+| 65,000 bytes | 193 ms | 155 ms |
+
+The socket buffers are 8 KiB by default. `SO_SNDBUF` is refused on an accepted socket. A listener asked for 64 KiB each way did not open: the service's memory, 128 KiB in the probe, did not hold it.
+
 ### Installing a CIA
 
 Time on the console from the first byte to `AM_FinishCiaInstall` returning, with a 128 KiB write buffer.
@@ -563,6 +579,87 @@ With sessions in place, agent build 304, on the same console and network the sam
 | `pytest -m hardware`, 3 tests with the demo's scenarios | 40.4 s | 42.6 s |
 
 The install varies more with the Wi-Fi than with sealing, which adds about 45 ms over 267 KB at 6 MB/s.
+
+## Changing a running game
+
+On 2026-12-23, on the Old 3DS XL with Luma3DS 13.4 and agent build 403. The game is [`examples/hot-reload`](../examples/hot-reload), built twice with another gravity, title and colours. `python -m rc3ds.bench` with `--edited`, 5 runs, 10 reloads ([`v0.4.0.json`](bench/v0.4.0.json)); the same runs gave the first three rows. The day before, the first version of each had taken what the last column tells:
+
+| Measure | Median | Fastest | Slowest | The first version |
+|---|---|---|---|---|
+| Return to the agent | 2,925 ms | 2,820 ms | 2,986 ms | |
+| Install, 299,968 bytes | 6,115 ms | 5,218 ms | 6,560 ms | |
+| Launch | 2,950 ms | 2,884 ms | 3,019 ms | |
+| Put an edited build into the running game | 71 ms | 53 ms | 149 ms | 187 ms |
+| Run the game from its beginning in the same process | 97 ms | 84 ms | 113 ms | 213 ms |
+| Start recording | 151 ms | 116 ms | 161 ms | 306 ms |
+| Go 60 frames back | 104 ms | 93 ms | 119 ms | 195 ms |
+| Both screens, from the request to the image | 76 ms | 64 ms | 81 ms | 155 ms |
+
+So a change reaches the game in 0.07 s instead of 12.0 s, 169 times sooner, and the game keeps its state. Over a longer time, 225 reloads in a row had a median of 73 ms.
+
+Half of the first version was the host at work, comparing and linking in Python. Now it reads each build once and works while the console answers. The rest was a radio that had gone to sleep, the [end of a reply](#the-end-of-a-reply) that waited, and memory, which is now compared and copied a line of the cache at a time.
+
+| Check | Where | Result |
+|---|---|---|
+| Six recorded frames, near and far, reached by going back | Azahar | the game's memory and both screens the same as when they were recorded, byte for byte |
+| Three recorded frames, reached by going back | console | the game's world and both screens the same as when they were recorded, byte for byte |
+| Replay from the oldest frame to the last | Azahar | ends with the same memory and the same screens |
+| `abort()` at frame 60, then 10 frames back, 9 ahead, and on | Azahar | alive again, then the same crash in the same frame |
+| A crash, then 20 frames back, and on | console | alive again, then the same crash in the same frame |
+| A crash, 20 frames back, then a reload with the fix, and on | console | the game goes past the frame that crashed |
+| A crash, then a reload with the fix | console | the game goes on from the frame that crashed |
+| A recorded game | console | CPU median 0.85 ms a frame without recording, 0.89 ms with it; one frame of about a hundred takes 50 ms, in which a moment is kept, 33 ms of work. No other frame is late |
+| Loop over the frames that lead to that crash, then a reload with the fix | Azahar | the loop crashes and starts again each time; with the fix the game goes past frame 60 and plays on |
+| `rc3ds rewind --to-change the_world.bounces` | Azahar | the frame that changed it, with the value before and after, in 0.45 to 0.53 s |
+| A game that streams sound through ndsp, taken back and looped | Azahar | the buffers go on in turn |
+| A screenshot of the running game | console | the game's heap holds as much after it as before |
+
+### Watching a game
+
+The example game with a loop added that takes a given time in each frame, 6 s of each, on 2026-12-23. The studio is open with one page, which asks for up to 30 pictures a second. A frame is late when it misses a refresh of the display. At first the game's thread compared the screens between two frames, and the probe's thread, which goes before it, packed and sent the picture. Now a thread that goes after all others [does all of it](architecture.md#probe).
+
+| CPU time of the game | Late, not watched | Late, watched at first | Late, watched now | Pictures a second now |
+|---|---|---|---|---|
+| 0.9 ms | 0 | 0 | 0 of 368 | 15 to 24 |
+| 6.9 ms | 0 | 35% | 0 of 361 | 12 to 22 |
+| 10.9 ms | 0 | 50% | 0 of 361 | 12 to 15 |
+| 13.9 ms | 0 | 56% | 0 of 362 | 9 to 11 |
+| 15.8 ms | 0 | 52% | 14 of 360, 4% | 5 |
+
+Another run had 1 late frame of the 1,441 with up to 13.9 ms, so in both together 1 in 2,900 was late. Two things made frames late before the last version of it: the system runs no thread at all while it writes a whole screen of 288,000 bytes back from the cache, so that goes 16 KB at a time; and a picture that was sealed and sent before the game went on came 1 to 2 ms late.
+
+Five seconds of the example game, 300 frames, took 19.0 s to film, and 12.5 s once the console ran the next frame while the picture of the last was on its way.
+
+### Writing the game's code
+
+The first way was to make a page of the game's code writable with `svcControlProcessMemory`, write to it, and take the permission back. It works in the emulator, which does not implement that call, and hung the console:
+
+| Step | Result |
+|---|---|
+| Make a page of the game's heap and one of its variables executable | done |
+| Change them, then write back the data cache and empty the instruction cache, with Luma3DS's `svc 0x92` and `0x94` | done, the game running on |
+| Make the first page of the game's code writable, write 4 bytes to it as they were, and take the permission back | no answer. The port closed 30 s later, as after a crash, and the agent never came back |
+
+Later the same evening an older build with that code, put into the game by a reload, was caught by Luma3DS's exception screen: a prefetch abort, `Permission - Page`, with `pc` in the function of the probe that was writing. The call had taken the permission to execute from the page that the probe itself was running in.
+
+The way it works now: the probe writes through the mapping that Luma3DS keeps of the physical memory at `0x80000000`, uncached and writable for every process (`k11_extension/source/main.c`), which Luma3DS itself uses to change the code of a game; the code's permissions never change. And a reload never replaces the probe's own code, whatever the new build brings.
+
+### A console full of events
+
+A soak that reloaded, rewound and started the game over hung the console at its 475th change, in its 19th start over. The console still answered a ping and took connections until its queue was full, but nothing in the game answered them, not even discovery. The emulator had gone through 49 start overs without it.
+
+libctru takes an event from the kernel each time it opens GSP, and `gspExit` does not close it. The kernel gives a program 32. The process had opened GSP as it started, and had started over once in a first test, 12 times in a second and 19 in this one: 33 events. The last call failed, nothing looks at its result, and libctru's thread for the GPU, of priority `0x1A`, then waits for a handle that is not there. The wait returns at once, for ever, and no other thread of the game runs again: neither the main one nor the probe's.
+
+The probe now closes the event of the time before as GSP opens again. The same soak then ran for ten minutes, until it was told to stop, over Wi-Fi:
+
+| Step | Times | Median | Slowest |
+|---|---|---|---|
+| Reload one of two builds in turn | 1,234 | 178 ms | 698 ms |
+| Go up to 300 frames back | 411 | 139 ms | 821 ms |
+| Screenshot | 176 | 153 ms | 702 ms |
+| Start over | 49 | 175 ms | 729 ms |
+
+The game answered after each of them, and its heap held 54,488 bytes at the end.
 
 ## Azahar
 

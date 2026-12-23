@@ -1,8 +1,11 @@
 import asyncio
+import contextlib
 import re
+import signal
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 from itertools import pairwise
@@ -10,7 +13,18 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import cli, connection, crash, discovery, golden, metrics, session, state, symbols
+from rc3ds import (
+    cli,
+    connection,
+    crash,
+    discovery,
+    golden,
+    metrics,
+    screenshot,
+    session,
+    state,
+    symbols,
+)
 from rc3ds.agent import Agent
 from rc3ds.discovery import Console
 from rc3ds.input import KEY_TOUCH, parse_steps
@@ -22,11 +36,14 @@ from rc3ds.protocol.messages import (
     InputStatusResponse,
     MetricsReadResponse,
     Role,
+    ScreenChangesRequest,
+    ScreenChangesResponse,
     ScreenshotEncoding,
 )
 from rc3ds.screens import Image, png
+from rc3ds.screenshot import Mirror, Screenshot, read_changes
 from tests.test_cia import build_cia
-from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
+from tests.test_symbols import ARM_BL, arm, fake_places, write_elf
 
 GAME = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
@@ -195,6 +212,26 @@ def test_logs_follow_prints_until_the_game_ends(
     assert "the game ended" in captured.err
 
 
+@pytest.mark.parametrize("told", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_command_that_is_told_to_end_does_so_in_order(
+    probe_port: int, told: signal.Signals
+) -> None:
+    following = subprocess.Popen(
+        [sys.executable, "-m", "rc3ds.cli", "--host", f"127.0.0.1:{probe_port}", "logs", "-f"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+    assert following.stdout is not None
+    assert following.stdout.readline() == "probe simulator ready\n"
+    following.send_signal(told)
+
+    _, complaint = following.communicate(timeout=10)
+    assert following.returncode == cli.INTERRUPTED
+    assert complaint == ""
+
+
 def test_logs_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(simulator_port, "logs") == 1
 
@@ -239,18 +276,32 @@ def png_size(path: Path) -> tuple[int, int]:
     return width, height
 
 
-@pytest.mark.parametrize("encoding", list(ScreenshotEncoding))
-async def test_a_screenshot_shows_both_screens_upright(
-    probe_port: int, encoding: ScreenshotEncoding
-) -> None:
-    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
-        shot = await Probe(connection).screenshot(encoding)
-
+def assert_shows_the_pattern(shot: Screenshot) -> None:
     assert (shot.top.width, shot.top.height) == (400, 240)
     assert (shot.bottom.width, shot.bottom.height) == (320, 240)
     assert shot.top.rgb == expected_top()
     assert shot.bottom.rgb == expected_bottom()
     assert shot.between_frames
+
+
+async def test_a_screenshot_shows_both_screens_upright(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert_shows_the_pattern(await Probe(connection).screenshot())
+
+
+@pytest.mark.parametrize("encoding", list(ScreenshotEncoding))
+async def test_a_screenshot_comes_whole_from_builds_that_tell_no_changes(
+    probe_port: int, encoding: ScreenshotEncoding
+) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert_shows_the_pattern(await screenshot.take_whole(connection, encoding))
+
+
+async def test_a_mirror_keeps_what_did_not_change(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        mirror = Mirror()
+        assert_shows_the_pattern(await mirror.look(connection))
+        assert_shows_the_pattern(await mirror.look(connection))
 
 
 def test_screenshot_saves_both_screens_stacked(
@@ -504,6 +555,53 @@ async def test_a_game_that_reads_no_input_is_reported(
             await Probe(connection).wait_for_input(stall_seconds=0.1)
 
 
+async def test_a_picture_at_leisure_keeps_no_other_request_waiting(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.pause()
+        exact, exact_block = await read_changes(connection, 0)
+        answered: list[str] = []
+
+        async def look() -> tuple[ScreenChangesResponse, bytes]:
+            seen = await read_changes(connection, 0, at_leisure=True)
+            answered.append("picture")
+            return seen
+
+        async def ask() -> None:
+            await probe.frame_control()
+            answered.append("status")
+
+        (changes, block), _ = await asyncio.gather(look(), ask())
+
+        assert answered == ["status", "picture"]
+        assert (changes.picture, block) == (exact.picture, exact_block)
+
+
+async def test_a_host_that_leaves_before_its_picture_is_made_harms_nobody(probe_port: int) -> None:
+    for _ in range(5):
+        async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+            wanted = ScreenChangesRequest(0, 1)
+            connection.post(wanted, ScreenChangesResponse).cancel()
+
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert (await Mirror().look(connection)).between_frames
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_input_that_stops_as_another_holds_the_game_is_no_fault_of_it(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    async def stall(self: Probe) -> None:
+        if held:
+            await self.pause()
+        raise InputStalledError("the game read no input")
+
+    monkeypatch.setattr(Probe, "wait_for_input", stall)
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        with contextlib.nullcontext() if held else pytest.raises(InputStalledError):
+            assert not await Probe(connection).plays_out_input()
+
+
 def test_input_plays_the_steps_and_says_how_many(
     probe_port: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -614,7 +712,7 @@ async def test_crash_with_the_elf_names_the_source_lines(
         tmp_path / "game.elf",
         {address - 4: arm(ARM_BL) for address in (0x001001A4, 0x00100300, 0x00100700)},
     )
-    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
+    monkeypatch.setattr(symbols, "locate", fake_places)
     await crash_the_game(probe_port, "select")
 
     assert await asyncio.to_thread(run, probe_port, "crash", "--elf", str(elf)) == 0
@@ -921,8 +1019,10 @@ async def test_a_game_that_starts_no_frame_stalls_the_step(probe_port: int) -> N
     await crash_the_game(probe_port, "y")
 
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
-        with pytest.raises(FrameStalledError, match=r"started no frame for 0\.3 s"):
-            await Probe(connection).step(2, stall_seconds=0.3)
+        with pytest.raises(FrameStalledError, match=r"started no frame for 0\.05 s"):
+            await Probe(connection).step(2, stall_seconds=0.05)
+        with pytest.raises(FrameStalledError, match="the game crashed in frame"):
+            await Probe(connection).step(2)
 
 
 async def test_a_step_of_no_frames_is_refused_before_sending(probe_port: int) -> None:

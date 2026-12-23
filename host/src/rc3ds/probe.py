@@ -2,36 +2,74 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
-from rc3ds import screenshot
 from rc3ds.connection import Connection
 from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportRequest,
     CrashReportResponse,
+    CrashResumeRequest,
+    CrashResumeResponse,
     FrameAction,
     FrameControlRequest,
     FrameControlResponse,
+    GameRestartRequest,
+    GameRestartResponse,
     HelloResponse,
     InputPlayRequest,
     InputPlayResponse,
     InputStatusRequest,
     InputStatusResponse,
     InputStep,
+    LiveInfoRequest,
+    LiveInfoResponse,
     LogReadRequest,
     LogReadResponse,
+    MemoryCopy,
+    MemoryDigestRequest,
+    MemoryDigestResponse,
+    MemoryPatchRequest,
+    MemoryPatchResponse,
+    MemoryReadRequest,
+    MemoryReadResponse,
+    MemoryReserveRequest,
+    MemoryReserveResponse,
     MemoryStatusRequest,
     MemoryStatusResponse,
+    MemoryWriteRequest,
+    MemoryWriteResponse,
     MetricsReadRequest,
     MetricsReadResponse,
     ProbeStopRequest,
     ProbeStopResponse,
-    ScreenshotEncoding,
+    ProfileStartRequest,
+    ProfileStartResponse,
+    ProfileStopRequest,
+    ProfileStopResponse,
+    RecordingGoRequest,
+    RecordingGoResponse,
+    RecordingKeepRequest,
+    RecordingKeepResponse,
+    RecordingStartRequest,
+    RecordingStartResponse,
+    RecordingStatusRequest,
+    RecordingStatusResponse,
+    RecordingStopRequest,
+    RecordingStopResponse,
+    SlowestFrameRequest,
+    SlowestFrameResponse,
     StateReadRequest,
     StateReadResponse,
+    StopsGoOnRequest,
+    StopsGoOnResponse,
+    StopsSetRequest,
+    StopsSetResponse,
+    StopsStatusRequest,
+    StopsStatusResponse,
 )
-from rc3ds.screenshot import Screenshot
+from rc3ds.screenshot import Mirror, Negative, Screenshot
+from rc3ds.turns import in_turn
 
 REFRESH_SECONDS = 1 / 60
 INPUT_POLL_SECONDS = (0.005, 0.25)
@@ -39,11 +77,17 @@ INPUT_POLL_SECONDS = (0.005, 0.25)
 INPUT_STALL_SECONDS = 2.0
 FRAME_POLL_SECONDS = 0.005
 FRAME_STALL_SECONDS = 2.0
+CRASH_LOOK_SECONDS = 0.1
+"""How long a frame may take before the game is asked whether it crashed."""
 MAIN_LOOP_SECONDS = 10.0
 """How long a game may take to load before it first calls aptMainLoop."""
 RUNS_FREELY = 0xFFFFFFFF
 """to_run while the game runs without a step to finish."""
 MOST_FRAMES_A_STEP = RUNS_FREELY - 1
+MOST_FRAMES_BEFORE_A_PICTURE = 60
+"""The longest step whose end the console waits for before it reads the screens."""
+MOST_BYTES_A_READ = 65536
+MOST_BYTES_A_WRITE = MOST_BYTES_A_READ - 4
 HELD_INPUT = "the game is paused, so they play on the frames it steps"
 
 
@@ -61,6 +105,10 @@ class Probe:
     def __init__(self, connection: Connection, *, client_name: str = "rc3ds") -> None:
         self._connection = connection
         self._client_name = client_name
+
+    @property
+    def connection(self) -> Connection:
+        return self._connection
 
     async def hello(self) -> HelloResponse:
         return await self._connection.hello(self._client_name)
@@ -99,23 +147,43 @@ class Probe:
             FrameControlRequest(action, frames), FrameControlResponse
         )
 
+    @in_turn
     async def pause(self, stall_seconds: float = FRAME_STALL_SECONDS) -> FrameControlResponse:
         """Holds the game at the start of its next frame; returns once it holds there."""
         return await self._until_held(await self.frame_control(FrameAction.PAUSE), stall_seconds)
 
+    @in_turn
     async def step(
-        self, frames: int = 1, stall_seconds: float = FRAME_STALL_SECONDS
+        self, frames: int = 1, stall_seconds: float = FRAME_STALL_SECONDS, *, hurry: bool = False
     ) -> FrameControlResponse:
-        """Runs frames frames from where the game is, then returns once it holds again.
+        """Runs frames frames from where the game is, then returns once it holds again. In a
+        hurry, those that it recorded do not wait for the display.
 
         Input played meanwhile is read once a frame, so the same input and steps
         from the same frame give the same frames.
         """
         if not 1 <= frames <= MOST_FRAMES_A_STEP:
             raise ValueError(f"a step runs 1 to {MOST_FRAMES_A_STEP} frames, not {frames}")
-        return await self._until_held(
-            await self.frame_control(FrameAction.STEP, frames), stall_seconds
-        )
+        action = FrameAction.HURRY if hurry else FrameAction.STEP
+        return await self._until_held(await self.frame_control(action, frames), stall_seconds)
+
+    async def look_and_step(self, frames: int, mirror: Mirror) -> Negative:
+        """Takes a picture of both screens once the game holds, and has it run frames frames
+        more, in a hurry, while the picture comes. Without any, it only takes the picture."""
+        if not frames or frames > MOST_FRAMES_BEFORE_A_PICTURE:
+            negative = await mirror.take(self._connection)
+            if frames:
+                await self.step(frames, hurry=True)
+            return negative
+        steps: list[asyncio.Task[FrameControlResponse]] = []
+
+        def step() -> None:
+            order = FrameControlRequest(FrameAction.HURRY, frames)
+            steps.append(self._connection.post(order, FrameControlResponse))
+
+        negative = await mirror.take(self._connection, then=step)
+        await asyncio.gather(*steps)
+        return negative
 
     async def wait_for_main_loop(self, timeout: float = MAIN_LOOP_SECONDS) -> None:
         """Returns once the game has run its first frame, where it copies the values it
@@ -130,6 +198,7 @@ class Probe:
         """False while the game is paused or finishing a step, when input waits for steps."""
         return (await self.frame_control()).to_run == RUNS_FREELY
 
+    @in_turn
     async def resume(self) -> FrameControlResponse:
         return await self.frame_control(FrameAction.RUN)
 
@@ -137,12 +206,15 @@ class Probe:
         self, status: FrameControlResponse, stall_seconds: float
     ) -> FrameControlResponse:
         """Raises FrameStalledError when the game starts no frame for stall_seconds,
-        as a game in a loading screen or hung does."""
+        as a game in a loading screen or hung does, or crashes."""
         frame, progressed = status.frame, time.monotonic()
         while not (status.held and status.to_run == 0):
             if status.to_run == RUNS_FREELY:
                 raise FrameStalledError("the game was set to run freely before it held")
-            if time.monotonic() - progressed > stall_seconds:
+            waited = time.monotonic() - progressed
+            if waited > CRASH_LOOK_SECONDS and await self.crash_report() is not None:
+                raise FrameStalledError(f"the game crashed in frame {status.frame}")
+            if waited > stall_seconds:
                 raise FrameStalledError(
                     f"the game started no frame for {stall_seconds:g} s, at frame {status.frame}"
                 )
@@ -180,6 +252,19 @@ class Probe:
                 scans, progressed = status.scans, time.monotonic()
         await self._frame_after((await self.frame_control()).frame, stall_seconds)
 
+    async def plays_out_input(self) -> bool:
+        """Waits for the input as wait_for_input does. False when the game is held, maybe by
+        another program and in the middle of it: what is left plays on the frames it steps."""
+        if not await self.runs_freely():
+            return False
+        try:
+            await self.wait_for_input()
+        except (InputStalledError, FrameStalledError):
+            if await self.runs_freely():
+                raise
+            return False
+        return True
+
     async def _frame_after(self, frame: int, stall_seconds: float) -> None:
         """Returns once a frame after frame starts, or at once when the input crashed the game."""
         deadline = time.monotonic() + stall_seconds
@@ -199,11 +284,138 @@ class Probe:
         report = await self._connection.request(CrashReportRequest(), CrashReportResponse)
         return None if report.kind is CrashKind.NONE else report
 
-    async def screenshot(
-        self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
-    ) -> Screenshot:
-        """Both screens as they show now."""
-        return await screenshot.take(self._connection, encoding)
+    async def resume_after_crash(self) -> None:
+        """Makes a crashed game go on from the start of the frame that crashed."""
+        await self._connection.request(CrashResumeRequest(), CrashResumeResponse)
+
+    async def live_info(self) -> LiveInfoResponse:
+        """What a host needs to know to change the game while it runs."""
+        return await self._connection.request(LiveInfoRequest(), LiveInfoResponse)
+
+    async def read_memory(self, address: int, size: int) -> bytes:
+        parts = await asyncio.gather(
+            *(
+                self._connection.post(MemoryReadRequest(at, length), MemoryReadResponse)
+                for at, length in _parts(address, size, MOST_BYTES_A_READ)
+            )
+        )
+        return b"".join(part.data for part in parts)
+
+    async def write_memory(self, address: int, data: bytes) -> None:
+        """Writes memory that the game itself may write, at once, whatever it is doing."""
+        await asyncio.gather(
+            *(
+                self._connection.post(
+                    MemoryWriteRequest(at, data[at - address : at - address + length]),
+                    MemoryWriteResponse,
+                )
+                for at, length in _parts(address, len(data), MOST_BYTES_A_WRITE)
+            )
+        )
+
+    async def digest_memory(self, address: int, size: int) -> int:
+        """The CRC-32 of a range of the game's memory."""
+        response = await self._connection.request(
+            MemoryDigestRequest(address, size), MemoryDigestResponse
+        )
+        return response.crc32
+
+    async def reserve_memory(self, size: int) -> int:
+        """Takes memory that code may run from out of the game's heap, until it ends."""
+        response = await self._connection.request(MemoryReserveRequest(size), MemoryReserveResponse)
+        return response.address
+
+    async def patch_memory(self, copies: Sequence[MemoryCopy]) -> None:
+        """Copies ranges of the game's memory over others, all between two of its frames."""
+        await self._connection.request(MemoryPatchRequest(tuple(copies)), MemoryPatchResponse)
+
+    async def restart_game(self, request: GameRestartRequest) -> None:
+        """Has the game's main end and run again; live_info tells when it has."""
+        await self._connection.request(request, GameRestartResponse)
+
+    async def start_recording(self, request: RecordingStartRequest) -> int:
+        """Records the game from now on. Returns how many bytes the recording may take."""
+        return (await self._connection.request(request, RecordingStartResponse)).room
+
+    @in_turn
+    async def stop_recording(self) -> None:
+        await self._connection.request(RecordingStopRequest(), RecordingStopResponse)
+
+    async def recording_status(self) -> RecordingStatusResponse:
+        return await self._connection.request(RecordingStatusRequest(), RecordingStatusResponse)
+
+    async def keep_moment(self) -> None:
+        """Keeps the frame that the recorded game is held at, to come back to it as it is."""
+        await self._connection.request(RecordingKeepRequest(), RecordingKeepResponse)
+
+    async def go_to_frame(
+        self,
+        frame: int,
+        *,
+        watch: tuple[int, int] = (0, 0),
+        stall_seconds: float = FRAME_STALL_SECONDS,
+    ) -> int:
+        """Takes the game to the start of a recorded frame and returns once it holds there.
+
+        It replays the frames from the one this returns. With watch, an address and a size,
+        that is an earlier one, and the recording's status then tells which of the frames
+        replayed changed what lies there.
+        """
+        moment = await self.send_to_frame(frame, watch)
+        await self._until_held(await self.frame_control(), stall_seconds)
+        return moment
+
+    async def send_to_frame(self, frame: int, watch: tuple[int, int] = (0, 0)) -> int:
+        """What go_to_frame does, without waiting: the game is there already when this returns
+        that very frame."""
+        request = RecordingGoRequest(frame, 0, *watch)
+        return (await self._connection.request(request, RecordingGoResponse)).moment
+
+    async def loop_frames(self, first: int, until: int) -> None:
+        """Has the game replay the frames from first up to until, not included, again and
+        again."""
+        await self._connection.request(RecordingGoRequest(first, until, 0, 0), RecordingGoResponse)
+
+    async def slowest_frame(self, first: int, last: int) -> SlowestFrameResponse:
+        """Of the frames recorded from first to last, the one that kept the CPU busy for
+        longest."""
+        return await self._connection.request(
+            SlowestFrameRequest(first, last), SlowestFrameResponse
+        )
+
+    async def start_profile(
+        self, room: int, watch: tuple[int, int] = (0, 0)
+    ) -> ProfileStartResponse:
+        """Has the probe note what the hooks tell it, from the next frame on, and the changes
+        of the memory whose address and size watch gives."""
+        return await self._connection.request(
+            ProfileStartRequest(room, *watch), ProfileStartResponse
+        )
+
+    async def stop_profile(self) -> ProfileStopResponse:
+        return await self._connection.request(ProfileStopRequest(), ProfileStopResponse)
+
+    async def set_stops(self, request: StopsSetRequest) -> StopsSetResponse:
+        """Tells where a game that is held or stopped stops next."""
+        return await self._connection.request(request, StopsSetResponse)
+
+    async def stops_status(self, wait_ms: int = 0) -> StopsStatusResponse:
+        """Where the game is stopped, once it is or that time has passed."""
+        return await self._connection.request(StopsStatusRequest(wait_ms), StopsStatusResponse)
+
+    async def go_on(self) -> None:
+        """Lets a game that is stopped in the middle of a frame go on."""
+        await self._connection.request(StopsGoOnRequest(), StopsGoOnResponse)
+
+    async def screenshot(self, mirror: Mirror | None = None) -> Screenshot:
+        """Both screens as they show now. A mirror spares it what did not change since the one
+        before that it was given to."""
+        return await (mirror or Mirror()).look(self._connection)
+
+
+def _parts(address: int, size: int, most: int) -> Iterator[tuple[int, int]]:
+    for offset in range(0, size, most):
+        yield address + offset, min(most, size - offset)
 
 
 def input_pause(remaining_frames: int) -> float:

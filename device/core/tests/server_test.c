@@ -21,8 +21,15 @@ typedef struct {
 } response;
 
 typedef struct {
+    int held;
+    int takes;
+    bool written_unheld;
+} answering;
+
+typedef struct {
     rc3ds_server server;
     sink written;
+    answering lock;
     int custom_calls;
 } fixture;
 
@@ -280,6 +287,40 @@ static void a_failed_write_closes_the_connection(void)
     CHECK(!feed_frame(&test, RC3DS_FRAME_REQUEST, RC3DS_TYPE_PING, 2, payload, sizeof payload));
 }
 
+static void hold(void *context)
+{
+    answering *lock = context;
+    lock->held++;
+    lock->takes++;
+}
+
+static void let_go(void *context)
+{
+    ((answering *)context)->held--;
+}
+
+static bool write_while_held(void *context, const uint8_t *data, size_t size)
+{
+    fixture *test = context;
+    test->lock.written_unheld |= test->lock.held != 1;
+    return write_to_sink(&test->written, data, size);
+}
+
+static void every_answer_is_written_under_the_lock(void)
+{
+    const uint8_t payload[] = {1, 0, 0, 0};
+    fixture test;
+    start(&test);
+    test.server.config.answering = (rc3ds_lock){hold, let_go, &test.lock};
+    test.server.config.write = write_while_held;
+    test.server.config.write_context = &test;
+
+    feed_frame(&test, RC3DS_FRAME_REQUEST, RC3DS_TYPE_PING, 1, payload, sizeof payload);
+    feed_frame(&test, RC3DS_FRAME_REQUEST, CUSTOM_TYPE, 2, NULL, 0);
+
+    CHECK(test.lock.takes == 2 && test.lock.held == 0 && !test.lock.written_unheld);
+}
+
 int main(void)
 {
     RUN(hello_reports_the_identity);
@@ -293,5 +334,6 @@ int main(void)
     RUN(a_version_mismatch_is_reported_before_closing);
     RUN(garbage_closes_the_connection_without_a_reply);
     RUN(a_failed_write_closes_the_connection);
+    RUN(every_answer_is_written_under_the_lock);
     return check_failures == 0 ? 0 : 1;
 }

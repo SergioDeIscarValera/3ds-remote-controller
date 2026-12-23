@@ -209,6 +209,9 @@ $(OUTPUT).3dsx	:	$(OUTPUT).elf $(_3DSXDEPS)
 
 $(OFILES_SOURCES) : $(HFILES)
 
+# The order of its source is the one that never waits for a word to arrive from memory.
+cache_lines.o	:	CFLAGS += -fno-tree-ter -fno-schedule-insns -fno-schedule-insns2
+
 $(OUTPUT).elf	:	$(OFILES)
 
 #---------------------------------------------------------------------------------

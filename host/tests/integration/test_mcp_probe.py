@@ -18,7 +18,7 @@ from tests.integration.test_probe import (
     pretend_the_console_comes_back_as,
 )
 from tests.test_cia import build_cia
-from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
+from tests.test_symbols import ARM_BL, arm, fake_places, write_elf
 
 
 @pytest.fixture
@@ -56,6 +56,9 @@ def a_console(role: Role, build: int = 147) -> Console:
         ("game_metrics", {}),
         ("game_state", {}),
         ("step_frames", {}),
+        ("reload_game", {"elf": "game.elf"}),
+        ("read_variables", {}),
+        ("set_variable", {"name": "score", "value": "1"}),
     ],
 )
 async def test_the_game_tools_refuse_the_agent(
@@ -297,7 +300,7 @@ async def test_a_crash_with_the_elf_names_source_lines(
     game: str, probe_port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     elf = write_elf(tmp_path / "game.elf", {0x001001A0: arm(ARM_BL)})
-    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
+    monkeypatch.setattr(symbols, "locate", fake_places)
     await crash_the_game(probe_port, "select")
 
     result = await call("crash_report", {"elf": str(elf), "host": game})

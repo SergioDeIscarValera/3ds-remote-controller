@@ -11,7 +11,8 @@
 #define RC3DS_ENDPOINT_ANNOUNCE_INTERVAL_MS 2000u
 
 /* What a device serves and where. The callbacks receive context; any but the security's
-   may be NULL. */
+   may be NULL. connection_closed comes before the connection is gone: from then on nobody
+   may answer its requests. */
 typedef struct {
     uint32_t bind_address; /* host byte order, such as INADDR_ANY or INADDR_LOOPBACK */
     uint16_t port;         /* 0 chooses a free TCP port whose UDP twin is also free */
@@ -24,6 +25,7 @@ typedef struct {
     uint64_t (*now_ms)(void *context); /* announces the card every 2 s when given */
     void (*connection_closed)(void *context);
     bool (*paused)(void *context); /* leaves further requests unread while true */
+    rc3ds_lock answering;          /* as the server's */
 } rc3ds_endpoint_config;
 
 /* One TCP client at a time on the port, and discovery over UDP on the same port number. */

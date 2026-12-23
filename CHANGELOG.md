@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.4.0, 2026-12-23
+
+A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.07 s, where stopping, installing and launching it takes 12.0 s; starting over takes 0.10 s; going 60 frames back, 0.10 s; a picture of both screens, 0.08 s. The figures are in [research](docs/research.md#changing-a-running-game).
+
+### Probe
+
+- Replaces a running game's functions and constants between two frames. The game keeps its state.
+- Stops the game's main thread before an instruction, or after one that changes some of its memory, and lets it go on.
+- Runs the game's `main` again in the same process.
+- Goes on from the start of the frame that crashed, once the host has put a fix in.
+- Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
+- Sends only what changed on the screens since the picture that the host has. It is as fast as the console can compare: eight columns at a time, by a digest.
+- Gives the picture of the last frame that a `step` ran when both are asked for together, also on a console, whose display shows it only at its next refresh.
+- Takes no time from a game that is only watched: the studio's pictures are made in the time that the game leaves over. A game that works for 13 of its 16.7 ms lost half of its frames to them at first, and now 1 in 2,900.
+- Reads and writes the game's memory for the host.
+- Notes when the game enters and leaves the functions that the host hooked, when it waits, and when a variable changes in between.
+- `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.
+- Answers a host that connects after a crash inside `malloc`. It used to wait for good for the heap that the crash had left locked.
+
+### Host
+
+- `rc3ds reload GAME.elf` puts a build into the running game; `--watch` does so each time it is built.
+- `rc3ds run GAME.elf` runs a build from its beginning, in the process that runs when it can and with an install when it cannot. `--record` records it from its first frame.
+- `rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source: `player.position.x`, `enemies[2]`.
+- `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
+- `rc3ds studio [GAME.elf]` opens a page in the browser with the live screens, frame times, variables and log of the running game. It plays, holds, steps, records, rewinds, loops, films, profiles and edits it, puts every new build of the ELF into it, and shows where it crashed.
+- Programs of one user share the console: while the studio is open, commands and agents go through its connection instead of waiting for it to end.
+- A command that is ended by Ctrl-C, by `SIGTERM` or with its terminal leaves the game in order. What a debugger or a profiler that was killed left in the game's code, the next command takes out.
+- `rc3ds film FILE` makes a video of a recorded game with every one of its frames, at the rate it ran, as an animated PNG or whatever ffmpeg writes.
+- `rc3ds profile` shows which functions of the running game take its time, without another build. `--slowest` and `--at` profile a frame that the recorded game already ran.
+- `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.
+- `rc3ds gdb` serves GDB's remote protocol, so the `gdb` of devkitARM debugs the running game: breakpoints, steps, `watch`, and all of them backwards in a recorded game, also from a crash.
+- Reads the lines of the source out of the ELF by itself: a crash no longer needs `arm-none-eabi-addr2line`, nor `$RC3DS_ADDR2LINE`.
+- Shows the functions and variables of C++ by their names in the source: `game::Ball::step`, not `_ZN4game4Ball4stepEv`.
+- `rc3ds test --in-place` starts scenarios in the game that runs instead of launching it again.
+- `python -m rc3ds.bench --edited GAME.elf` measures all of it.
+
+### Plugin
+
+- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game`, `profile_game`, `blame_variable`, `debug_game`, `film_game` and `show_frames`, which gives an agent several frames of the game in one image, as a single picture shows no motion. The skills work with them first and install last.
+
+### Console agent
+
+- Sends only what changed on its screens, as the probe does.
+- The agent and the probe no longer hold back the end of a reply that takes more than one TCP segment until the host acknowledges its start.
+
+### Examples
+
+- `examples/hot-reload`: a game to change while it runs.
+
 ## 0.3.0, 2026-12-11
 
 The agent's own look on the console, at no measurable cost. Measured on an Old 3DS XL with the agent's own timer, around its drawing: an idle frame spends 5.2 µs on the screens, 0.03% of a frame; a redraw takes 2.5 ms and comes only when the state changes. The network bench was not repeated: the console was reached over a VPN whose latency hides differences of this size. The figures are in [research](docs/research.md#agent-screens).

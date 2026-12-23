@@ -5,7 +5,7 @@
 
 #include <string.h>
 
-enum { SINK_CAPACITY = 1024, WRITTEN_CAPACITY = 64, CLOCK_STEP_MS = 10, SCREEN_BYTES = 10 };
+enum { SINK_CAPACITY = 1024, WRITTEN_CAPACITY = 64, CLOCK_STEP_MS = 10, SCREEN_BYTES = 20 };
 
 static const uint32_t PLATFORM_FAILURE = 0xC8E083FC;
 static const uint64_t TITLE_ID = 0x000400000F3D5000;
@@ -28,7 +28,7 @@ typedef struct {
     uint64_t deleted;
     int file_writes_begun;
     int file_writes_abandoned;
-    uint8_t screens[SCREEN_BYTES];
+    _Alignas(uint32_t) uint8_t screens[SCREEN_BYTES];
 } fake_platform;
 
 typedef struct {
@@ -135,23 +135,15 @@ static void fake_file_write_abort(void *context)
     ((fake_platform *)context)->file_writes_abandoned++;
 }
 
-static const rc3ds_screenshot_response SCREEN_LAYOUT = {
-    .top_format = RC3DS_PIXEL_FORMAT_BGR8,
-    .top_width = 2,
-    .bottom_format = RC3DS_PIXEL_FORMAT_RGB565,
-    .bottom_width = 2,
-    .height = 1,
-    .encoding = RC3DS_SCREENSHOT_ENCODING_RAW,
-    .size = SCREEN_BYTES,
-};
-
-static uint32_t fake_capture_screens(void *context, rc3ds_screenshot *out)
+static uint32_t fake_show_screens(void *context, rc3ds_screens_reader read, void *reader)
 {
     fake_platform *fake = context;
     for (uint8_t index = 0; index < SCREEN_BYTES; index++)
         fake->screens[index] = (uint8_t)(0xA0 + index);
-    out->layout = SCREEN_LAYOUT;
-    out->pixels = fake->screens;
+    read(reader, &(rc3ds_screens){
+                     .top = {fake->screens, 6, 2, 2, RC3DS_PIXEL_FORMAT_BGR8},
+                     .bottom = {fake->screens + 12, 4, 2, 2, RC3DS_PIXEL_FORMAT_RGB565},
+                 });
     return 0;
 }
 
@@ -182,7 +174,7 @@ static void start(fixture *test)
         .install_abort = fake_install_abort,
         .title_delete = fake_title_delete,
         .title_launch = fake_title_launch,
-        .capture_screens = fake_capture_screens,
+        .show_screens = fake_show_screens,
     };
     test->files = (rc3ds_file_system){
         .context = &test->fake,
@@ -515,7 +507,7 @@ static void serves_files_and_abandons_a_file_write_on_close(void)
 
 static void takes_a_screenshot_of_its_own_screens(void)
 {
-    fixture test;
+    static fixture test;
     rc3ds_screenshot_response layout = {0};
     rc3ds_screenshot_read_response bytes = {0};
     start(&test);

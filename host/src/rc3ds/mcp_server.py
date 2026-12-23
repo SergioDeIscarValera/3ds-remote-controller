@@ -6,6 +6,7 @@ import asyncio
 import codecs
 import posixpath
 import time
+from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -18,12 +19,22 @@ from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from rc3ds import (
+    blame,
     cia,
     crash,
+    deploy,
     discovery,
+    film,
+    gdb_script,
     metrics,
+    movie,
     pairing,
+    profile_report,
+    profiler,
+    recording,
+    reload,
     runner,
+    running_code,
     scenario,
     screens,
     session,
@@ -32,8 +43,13 @@ from rc3ds import (
     target,
 )
 from rc3ds.agent import Agent
+from rc3ds.blame import BlameError
+from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.debugger import Debugger
+from rc3ds.deploy import CANNOT_START_OVER
 from rc3ds.device import luma_version, model_name
+from rc3ds.gdb_script import GdbScriptError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
 from rc3ds.probe import (
     HELD_INPUT,
@@ -42,15 +58,29 @@ from rc3ds.probe import (
     InputStalledError,
     Probe,
 )
+from rc3ds.profiler import ProfileError
+from rc3ds.program import DebuggerError
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
-from rc3ds.screenshot import Screen
+from rc3ds.radio import Vigil
+from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
+from rc3ds.reload import Reloader
+from rc3ds.screenshot import Mirror, Screen
 from rc3ds.target import TargetError
+from rc3ds.toolchain import ToolchainError
+from rc3ds.turns import turn
+from rc3ds.variables import VariableError, Variables
 
 CLIENT_NAME = "rc3ds-mcp"
 LOG_LIMIT = 256 * 1024
 METRICS_MAX_SECONDS = 15.0
+MOST_COMMANDS = 100
+MOST_DEBUG_SECONDS = 300.0
 _BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
+_between_calls = Vigil(seconds=60)
+"""An agent takes some seconds to think of its next call."""
+_mirrors: defaultdict[str, Mirror] = defaultdict(Mirror)
+"""By the address of the console: most of what it shows is there from one screenshot to the next."""
 INSTRUCTIONS = """\
 Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
 Consoles are found automatically; pass host only to choose among several.
@@ -67,7 +97,37 @@ game_metrics times its frames, CPU and GPU, reads its memory, and checks budgets
 game_state reads the values the game watches through rc3ds_game.h. step_frames
 pauses the game, steps it frame by frame and resumes it; input played while it
 holds lands on the frames it steps, the same way on every run. run_test runs
-scenario files, TOML tests of steps that drive the game and check it."""
+scenario files, TOML tests of steps that drive the game and check it.
+
+After a change to the code, build it and call reload_game: the new functions go
+into the running game between two frames, in a fraction of a second, and its
+state stays. It works on a crashed game too, which then goes on. run_game has
+the new build start from its beginning instead, nearly as fast. Only a first
+run needs install_title. read_variables and set_variable reach any variable of
+the game by its name in the source.
+
+record_game keeps what the game goes through, so that a bug need not be made to
+happen again: rewind_game takes the game back, also out of a crash, to a frame or
+to the one that last changed a variable, and replay_game or step_frames run the
+same frames again with the same input. show_frames puts several frames in one image, to see
+how things move, and film_game makes a video of them. A reload_game in between shows whether a
+fix holds. profile_game times the functions of the frames to come, or of a recorded
+one: at="slowest" shows what made the worst frame slow. blame_variable names the
+line of the source that last changed a variable, which finds who broke it. debug_game
+runs GDB commands on the game, which go backwards too: from a crash, "watch pointer" and
+"reverse-continue" stop where the pointer was last set."""
+
+_REFUSED = (
+    *CANNOT_START_OVER,
+    VariableError,
+    RecordingError,
+    movie.MovieError,
+    ProfileError,
+    BlameError,
+    DebuggerError,
+    GdbScriptError,
+    ToolchainError,
+)
 
 Host = Annotated[
     str | None,
@@ -114,6 +174,11 @@ TitleId = Annotated[
         description="title id in hexadecimal, such as 000400000F3D5A00",
         pattern=r"^(0x)?[0-9A-Fa-f]{1,16}$",
     ),
+]
+
+
+NewBuild = Annotated[
+    str, Field(description="the game's new ELF on this machine, with its .cia beside it")
 ]
 
 
@@ -295,6 +360,7 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
     try:
         async with await session.connect(console.address, console.port, CLIENT_NAME) as connection:
             yield console.address, connection
+        _between_calls.begin(console.address)
     except (
         pairing.PairingError,
         RemoteError,
@@ -331,6 +397,16 @@ async def _probe(host: str | None) -> AsyncIterator[tuple[str, Probe, HelloRespo
                 "launch one with wait_for_game=true first"
             )
         yield address, probe, hello
+
+
+@asynccontextmanager
+async def _game(host: str | None) -> AsyncIterator[tuple[Probe, HelloResponse]]:
+    """The running game, for the tools that work on the code and variables of its build."""
+    async with _probe(host) as (_, probe, hello):
+        try:
+            yield probe, hello
+        except _REFUSED as error:
+            raise ToolError(str(error)) from error
 
 
 async def _wait_for(address: str, role: Role, title_id: int | None = None) -> str:
@@ -418,6 +494,7 @@ async def install_title(
 
     async with _progress(ctx) as report, _agent(host) as (address, agent):
         installed = await agent.install(data, report, title_id=identifier)
+        keep_build(Path(cia_path).expanduser(), identifier)
         launch = launch and installed.restarted_build is None
         if launch:
             await agent.launch(identifier, paused=paused)
@@ -609,21 +686,21 @@ async def take_screenshot(
     host: Host = None,
 ) -> list[TextContent | Image]:
     """What the console shows, as a PNG: the running game, or the agent when no game runs."""
-    async with _connection(host) as (_, connection):
+    async with _connection(host) as (address, connection):
         hello = connection.greeting or await connection.hello(CLIENT_NAME)
         console: Probe | Agent = (
             Agent(connection, client_name=CLIENT_NAME)
             if hello.role is Role.AGENT
             else Probe(connection, client_name=CLIENT_NAME)
         )
-        return await _screenshot(console, screen, save_to)
+        return await _screenshot(console, _mirrors[address], screen, save_to)
 
 
 async def _screenshot(
-    console: Probe | Agent, screen: Screen, save_to: str | None
+    console: Probe | Agent, mirror: Mirror, screen: Screen, save_to: str | None
 ) -> list[TextContent | Image]:
     started = time.monotonic()
-    shot = await console.screenshot()
+    shot = await console.screenshot(mirror)
     image = shot.image(screen)
     data = screens.png(image)
     shown = "both screens" if screen == "both" else f"the {screen} screen"
@@ -659,19 +736,18 @@ async def play_input(
         parsed = parse_steps(steps)
     except InputSyntaxError as error:
         raise ToolError(str(error)) from error
-    async with _probe(host) as (_, probe, _):
+    async with _probe(host) as (address, probe, _):
         started = time.monotonic()
         await probe.play_input(parsed)
         if not wait and not screenshot:
             return [TextContent(type="text", text=f"playing {describe_steps(parsed)}")]
-        if not await probe.runs_freely():
+        if not await probe.plays_out_input():
             queued = f"queued {describe_steps(parsed)}: {HELD_INPUT}"
             return [TextContent(type="text", text=queued)]
-        await probe.wait_for_input()
         played = f"played {describe_steps(parsed)}, in {time.monotonic() - started:.2f} s"
         result: list[TextContent | Image] = [TextContent(type="text", text=played)]
         if screenshot:
-            result.extend(await _screenshot(probe, "both", None))
+            result.extend(await _screenshot(probe, _mirrors[address], "both", None))
     return result
 
 
@@ -680,8 +756,8 @@ async def crash_report(
     elf: Annotated[
         str | None,
         Field(
-            description="the game's ELF on this machine, to name the source lines; "
-            "needs arm-none-eabi-addr2line from devkitARM"
+            description="the game's ELF on this machine, to name the source lines; not needed "
+            "for a game installed or reloaded from here with its .elf beside its .cia"
         ),
     ] = None,
     host: Host = None,
@@ -691,20 +767,17 @@ async def crash_report(
     A crashed game waits 30 s for this, then returns to the agent; stop_game ends the wait.
     """
     try:
-        game = None if elf is None else symbols.Elf.read(Path(elf).expanduser())
+        given = None if elf is None else running_code.ElfCode(Path(elf).expanduser())
+        async with _probe(host) as (_, probe, hello):
+            report = await probe.crash_report()
+            if report is None:
+                return CrashSummary(
+                    crashed=False, kind=None, message="", report="the game has not crashed"
+                )
+            code = given or await running_code.of(probe, hello.title_id)
+        found = None if code is None else crash.symbolicate(report, code)
     except symbols.SymbolsError as error:
         raise ToolError(str(error)) from error
-    async with _probe(host) as (_, probe, _):
-        report = await probe.crash_report()
-    if report is None:
-        return CrashSummary(crashed=False, kind=None, message="", report="the game has not crashed")
-    found = None
-    if game is not None:
-        path = game.path
-        try:
-            found = crash.symbolicate(report, game, lambda wanted: symbols.locate(path, wanted))
-        except symbols.SymbolsError as error:
-            raise ToolError(str(error)) from error
     return CrashSummary(
         crashed=True,
         kind=report.kind.name.lower(),
@@ -833,6 +906,90 @@ async def game_state(
         raise ToolError(str(error)) from error
 
 
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def reload_game(
+    elf: NewBuild,
+    reset: Annotated[
+        list[str] | None,
+        Field(description="variables to give their initial value in the new build"),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Put a new build into the running game, which keeps its state and goes on.
+
+    Changed functions, constants and texts take effect from the next frame. A crashed game
+    goes on from the start of the frame that crashed. What cannot change in place, such as
+    the size of a variable, is refused with the reason and nothing is changed: use run_game.
+    """
+    path = Path(elf).expanduser()
+    async with _game(host) as (probe, hello):
+        reloader = await Reloader.attach(probe, hello.title_id, build=path)
+        return reload.describe(await reloader.load(path, reset=reset or ()))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+async def run_game(
+    elf: NewBuild,
+    paused: Paused = False,
+    record: Annotated[
+        bool, Field(description="record it from its first frame, as record_game does later")
+    ] = False,
+    host: Host = None,
+) -> str:
+    """Run a build of a game from its beginning, the fastest way there is.
+
+    If the game runs already, or has crashed, it starts over in its process with the new
+    code in a fraction of a second. Otherwise the .cia beside the ELF is installed and
+    launched, which takes seconds. The result tells which it was.
+    """
+    async with _connection(host) as (_, connection):
+        path = Path(elf).expanduser()
+        try:
+            if not record:
+                return deploy.describe(
+                    await deploy.run_build(connection, path, paused=paused, client_name=CLIENT_NAME)
+                )
+            done, started = await deploy.run_and_record(
+                connection, path, paused=paused, client_name=CLIENT_NAME
+            )
+        except (*CANNOT_START_OVER, TargetError, cia.CiaError) as error:
+            raise ToolError(str(error)) from error
+    return f"{deploy.describe(done)}\n{recording.describe_start(started)}"
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False))
+async def read_variables(
+    names: Annotated[
+        list[str] | None,
+        Field(
+            description="variables as in the source: score, player.position.x, enemies[2], "
+            "*boss, draw.c:top for one static to a file, update::count for one static to a "
+            "function; omit to list the game's own with short values"
+        ),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """The values of any variables of the running game, read from its memory as C writes
+    them. The game need not watch them."""
+    async with _game(host) as (probe, hello):
+        variables = await Variables.of(probe, hello.title_id)
+        return "\n".join([line async for line in variables.lines(names or ())])
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def set_variable(
+    name: Annotated[str, Field(description="the variable, as read_variables takes it")],
+    value: Annotated[str, Field(description="a number, a text or the name of an enumerator")],
+    host: Host = None,
+) -> str:
+    """Change a variable of the running game at once, to try a value or reach a situation."""
+    async with _game(host) as (probe, hello), turn(probe.connection):
+        variables = await Variables.of(probe, hello.title_id)
+        before = await variables.show(name)
+        await variables.set(name, value)
+        return f"{name} = {await variables.show(name)}, was {before}"
+
+
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
 async def step_frames(
     action: Annotated[
@@ -862,6 +1019,243 @@ async def step_frames(
     return FrameStatus(frame=status.frame, held=action != "resume")
 
 
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def record_game(
+    action: Annotated[
+        Literal["start", "status", "stop"],
+        Field(description="start forgets an earlier recording; stop forgets it and ends"),
+    ] = "start",
+    every: Annotated[
+        int,
+        Field(
+            ge=1,
+            description="for start: frames between the copies of the memory; fewer make going "
+            "back faster, more leave the game more time",
+        ),
+    ] = DEFAULT_INTERVAL,
+    room_mib: Annotated[
+        int,
+        Field(ge=1, description="for start: MiB of the game's free heap to use, at most half"),
+    ] = DEFAULT_ROOM // MEBIBYTE,
+    host: Host = None,
+) -> str:
+    """Record the running game from now on, so that rewind_game can take it back.
+
+    The game goes on as before while it is recorded, and the oldest frames go when the room
+    runs out. Video memory, files, the network and the game's own threads do not go back.
+    """
+    async with _game(host) as (probe, hello):
+        if action == "stop":
+            await probe.stop_recording()
+            return "stopped recording"
+        if action == "status":
+            return recording.describe_status(await probe.recording_status())
+        started = await recording.start(
+            probe, hello.title_id, interval=every, room=room_mib * MEBIBYTE
+        )
+        return recording.describe_start(started)
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def rewind_game(
+    frames: Annotated[int, Field(ge=0, description="how many frames to go back")] = 60,
+    to_frame: Annotated[
+        int | None, Field(ge=0, description="go to this frame instead, back or ahead")
+    ] = None,
+    to_change: Annotated[
+        str | None,
+        Field(
+            description="go to the last frame that changed this variable instead, as "
+            "read_variables takes it, and tell its value before and after"
+        ),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Take the recorded game back to an earlier frame and hold it there, also out of a crash.
+
+    Its memory is as it was then: look at it with read_variables and take_screenshot, and
+    run the same frames again with step_frames or replay_game. step_frames with action
+    resume goes on playing from there instead, and drops what was recorded after it.
+    """
+    async with _game(host) as (probe, hello):
+        if to_change is None:
+            return recording.describe_held(
+                await recording.rewind(probe, frames=frames, to=to_frame)
+            )
+        variables = await Variables.of(probe, hello.title_id)
+        return recording.describe_change(await recording.find_change(probe, variables, to_change))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def replay_game(
+    loop: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            description="replay so many frames that lead to the one the game is in, again and "
+            "again, while the code and the variables change; step_frames ends it",
+        ),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Play the recorded frames after the one the game is held at again, with the time and
+    input they had, and the code and variables changed since. Tells if it crashes again."""
+    async with _game(host) as (probe, _):
+        if loop is None:
+            return recording.describe_replay(await recording.replay(probe))
+        return recording.describe_loop(await recording.loop(probe, loop))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def show_frames(
+    count: Annotated[
+        int, Field(ge=1, le=film.MOST_IN_A_STRIP, description="how many frames to show")
+    ] = 8,
+    every: Annotated[int, Field(ge=1, description="how many frames lie from each to the next")] = 4,
+    from_frame: Annotated[
+        int | None,
+        Field(ge=0, description="the first to show; the last ones recorded when omitted"),
+    ] = None,
+    screen: Screen = "top",
+    host: Host = None,
+) -> list[TextContent | Image]:
+    """See how the recorded game moved: several of its frames side by side in one image.
+
+    A screenshot shows no motion. This shows jumps, flicker, animations and what led to a
+    bug. After a reload_game the frames show how the new code plays the same input. The game
+    is where it was afterwards.
+    """
+    async with _game(host) as (probe, _):
+        shown = await film.strip(probe, screen=screen, count=count, every=every, first=from_frame)
+        return [
+            TextContent(type="text", text=film.describe_strip(shown)),
+            Image(data=screens.png(shown.image), format="png"),
+        ]
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def film_game(
+    save_to: Annotated[
+        str,
+        Field(
+            description="the video to write on this machine: .png for an animated PNG without "
+            "loss, or .mp4, .webm or .gif, which need ffmpeg"
+        ),
+    ],
+    frames: Annotated[int, Field(ge=1, description="how many frames")] = film.DEFAULT_FRAMES,
+    from_frame: Annotated[
+        int | None, Field(ge=0, description="the first; the last ones recorded when omitted")
+    ] = None,
+    screen: Screen = "both",
+    host: Host = None,
+) -> str:
+    """Make a video of the recorded game, with every frame of it at full speed.
+
+    The game goes back and runs the frames again, each held until its picture arrived, so a
+    second takes several to film. Afterwards it is where it was.
+    """
+    async with _game(host) as (probe, _):
+        done = await film.film(
+            probe, Path(save_to).expanduser(), screen=screen, frames=frames, first=from_frame
+        )
+        return film.describe(done)
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def profile_game(
+    frames: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            le=MOST_FRAMES_A_STEP,
+            description=f"how many frames; {profiler.DEFAULT_FRAMES} to come when omitted, or "
+            f"{profiler.DEFAULT_RECORDED_FRAMES} of those recorded",
+        ),
+    ] = None,
+    at: Annotated[
+        int | Literal["slowest"] | None,
+        Field(
+            description="profile recorded frames from this one on instead, or from the one that "
+            "kept the CPU busy for longest; needs record_game"
+        ),
+    ] = None,
+    rows: Annotated[
+        int, Field(ge=1, description="functions to list")
+    ] = profile_report.DEFAULT_ROWS,
+    trace: Annotated[
+        str | None,
+        Field(description="file on this machine for every call, which ui.perfetto.dev shows"),
+    ] = None,
+    host: Host = None,
+) -> str:
+    """Show which functions of the running game take its time, and who called them.
+
+    Needs no other build: it hooks the functions of the game that runs, has it run the frames,
+    and takes the hooks out. The game then goes on from where it was. The times leave out what
+    the hooks cost, and waits are apart from work.
+    """
+    async with _game(host) as (probe, hello):
+        first = await profiler.slowest_frame(probe) if at == "slowest" else at
+        done = await profiler.profile(probe, hello.title_id, frames=frames, at=first)
+    text = profile_report.describe(done, rows)
+    if trace is None:
+        return text
+    file = Path(trace).expanduser()
+    profile_report.save_trace(done, file)
+    return f"{text}\n\nsaved {file}"
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def blame_variable(
+    variable: Annotated[
+        str,
+        Field(description="as read_variables takes it, at most 256 bytes: player.position.x"),
+    ],
+    host: Host = None,
+) -> str:
+    """Tell which lines of the source last changed a variable of the recorded game, each from
+    which value to which, and who had called them. Works after a crash too, and with a build
+    made with -O2.
+
+    Goes back to the frame that changed it, runs that frame twice more with its functions
+    hooked, and takes the game back to the frame it was in. Needs record_game before.
+    """
+    async with _game(host) as (probe, hello):
+        return blame.describe(await blame.blame(probe, hello.title_id, variable))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def debug_game(
+    commands: Annotated[
+        list[str],
+        Field(
+            min_length=1,
+            max_length=MOST_COMMANDS,
+            description="GDB commands that look at the game or move it, such as bt, info locals, "
+            "print player, break update, continue, next, step, finish, watch lives, and "
+            "reverse-continue, reverse-next, reverse-step, reverse-finish",
+        ),
+    ],
+    seconds: Annotated[
+        float, Field(gt=0, le=MOST_DEBUG_SECONDS, description="for all the commands")
+    ] = 60.0,
+    host: Host = None,
+) -> str:
+    """Debug the running or crashed game with GDB, one command after another, and tell what each
+    printed. The game can go backwards: from a crash, ["bt", "watch player.target",
+    "reverse-continue", "bt", "info locals"] shows where the pointer behind it was set.
+
+    Stops the game where it is, or before the instruction that crashed it. Needs record_game
+    before the bug happens, to go back to it, and the arm-none-eabi-gdb of devkitARM. The game
+    runs on afterwards, so a further call starts from where it is by then.
+    """
+    async with _game(host) as (probe, hello):
+        gdb_script.check(commands)
+        async with turn(probe.connection):
+            stopped = await Debugger.attach(probe, hello.title_id)
+            return await gdb_script.run(*stopped, commands, seconds=seconds)
+
+
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
 async def run_test(
     paths: Annotated[
@@ -878,6 +1272,13 @@ async def run_test(
         Field(
             description="record the golden image of each screenshot step that is missing or "
             "does not match, instead of failing"
+        ),
+    ] = False,
+    in_place: Annotated[
+        bool,
+        Field(
+            description="where a scenario launches the game that runs already, have it start "
+            "over in its process, which takes a fraction of the time"
         ),
     ] = False,
     artifacts: Annotated[
@@ -899,6 +1300,7 @@ async def run_test(
         console.port,
         Path(artifacts).expanduser(),
         update_goldens=update_goldens,
+        in_place=in_place,
     )
     started = time.monotonic()
     results = []

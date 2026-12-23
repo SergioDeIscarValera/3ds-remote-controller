@@ -25,7 +25,7 @@ static void copy_text_of(const char *source, size_t capacity)
 {
     reset();
     rc3ds_state_watch_value(&state, "text", RC3DS_STATE_KIND_TEXT, source, capacity);
-    rc3ds_state_frame(&state);
+    rc3ds_state_frame(&state, 0);
     rc3ds_state_read(&state, &copy);
 }
 
@@ -56,7 +56,7 @@ static void each_frame_copies_every_kind_as_it_is_then(void)
     rc3ds_state_watch_value(&state, "alive", RC3DS_STATE_KIND_BOOL, &alive, 0);
     rc3ds_state_watch_value(&state, "scene", RC3DS_STATE_KIND_TEXT, scene, sizeof scene);
 
-    rc3ds_state_frame(&state);
+    rc3ds_state_frame(&state, 0);
     score = 0;
     strcpy(scene, "game");
 
@@ -70,7 +70,7 @@ static void each_frame_copies_every_kind_as_it_is_then(void)
     CHECK(copy.kinds[3] == RC3DS_STATE_KIND_BOOL && copy.numbers[3] == 1);
     CHECK(copy.kinds[4] == RC3DS_STATE_KIND_TEXT && text_is(4, "title"));
 
-    rc3ds_state_frame(&state);
+    rc3ds_state_frame(&state, 1);
 
     CHECK(rc3ds_state_read(&state, &copy));
     CHECK(copy.frame == 1 && copy.numbers[0] == 0 && text_is(4, "game"));
@@ -85,7 +85,7 @@ static void watching_a_name_again_points_it_elsewhere(void)
 
     CHECK(rc3ds_state_watch_value(&state, "lives", RC3DS_STATE_KIND_I32, &second, 0) ==
           RC3DS_STATE_WATCHED);
-    rc3ds_state_frame(&state);
+    rc3ds_state_frame(&state, 0);
 
     CHECK(rc3ds_state_read(&state, &copy));
     CHECK(copy.count == 1 && copy.kinds[0] == RC3DS_STATE_KIND_I32);
@@ -178,12 +178,12 @@ static void the_writer_leaves_the_copy_being_read(void)
     uint32_t value = 1;
     reset();
     rc3ds_state_watch_value(&state, "value", RC3DS_STATE_KIND_U32, &value, 0);
-    rc3ds_state_frame(&state);
+    rc3ds_state_frame(&state, 0);
     unsigned held = atomic_load(&state.published);
     atomic_store(&state.reading, held);
 
     for (value = 2; value < 10; value++)
-        rc3ds_state_frame(&state);
+        rc3ds_state_frame(&state, value - 1);
 
     CHECK(state.copies[held - 1].numbers[0] == 1);
     CHECK(atomic_load(&state.published) != held);
@@ -200,9 +200,29 @@ static int write_frames(void *argument)
     for (uint32_t frame = 1; frame <= STRESS_FRAMES; frame++) {
         left = frame;
         right = frame;
-        rc3ds_state_frame(&state);
+        rc3ds_state_frame(&state, frame);
     }
     return 0;
+}
+
+static void a_state_forgotten_starts_over_empty(void)
+{
+    int32_t score = 7;
+    int32_t lives = 3;
+    reset();
+    rc3ds_state_watch_value(&state, "score", RC3DS_STATE_KIND_I32, &score, 0);
+    rc3ds_state_frame(&state, 0);
+    rc3ds_state_frame(&state, 1);
+
+    rc3ds_state_forget(&state);
+    CHECK(rc3ds_state_read(&state, &copy));
+    CHECK(copy.frame == 0 && copy.count == 0);
+
+    rc3ds_state_watch_value(&state, "lives", RC3DS_STATE_KIND_I32, &lives, 0);
+    rc3ds_state_frame(&state, 0);
+    CHECK(rc3ds_state_read(&state, &copy));
+    CHECK(copy.frame == 0 && copy.count == 1 && copy.numbers[0] == 3);
+    CHECK(strcmp(rc3ds_state_name(&state, 0), "lives") == 0);
 }
 
 static void a_read_during_frames_never_mixes_two_of_them(void)
@@ -238,6 +258,7 @@ int main(void)
     RUN(text_ends_at_its_nul_its_capacity_or_the_limit);
     RUN(text_is_kept_as_valid_utf8);
     RUN(the_writer_leaves_the_copy_being_read);
+    RUN(a_state_forgotten_starts_over_empty);
     RUN(a_read_during_frames_never_mixes_two_of_them);
     return check_failures == 0 ? 0 : 1;
 }

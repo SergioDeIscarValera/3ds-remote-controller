@@ -4,7 +4,7 @@ import struct
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, IntEnum
-from typing import Any, ClassVar, Self, cast
+from typing import Any, ClassVar, Self, cast, dataclass_transform
 
 from rc3ds.protocol.errors import MalformedPayloadError
 
@@ -121,12 +121,55 @@ def _decode_field(field: Field, reader: _Reader) -> Any:
     return _decode_scalar(field, reader)
 
 
-class Record:
+@dataclass_transform(frozen_default=True)
+class _RecordType(type):
+    """Makes frozen dataclasses with slots, but for the code that a dataclass compiles for
+    each class: for all the messages it took a third of the time a command needs to start."""
+
+    def __new__(cls, name: str, bases: tuple[type, ...], members: dict[str, Any]) -> _RecordType:
+        slots = tuple(field.name for field in members.get("FIELDS", ()))
+        return super().__new__(cls, name, bases, {**members, "__slots__": slots})
+
+
+class Record(metaclass=_RecordType):
     """A fixed group of fields; messages are records, and so are the items of a sequence."""
 
-    __slots__ = ()
-
+    __slots__: ClassVar[tuple[str, ...]]
     FIELDS: ClassVar[tuple[Field, ...]]
+
+    def __init__(self, *values: Any, **named: Any) -> None:
+        names = self.__slots__
+        given = dict(zip(names, values, strict=False)) | named
+        if len(given) != len(values) + len(named) or given.keys() != set(names):
+            raise TypeError(f"{type(self).__name__} takes {', '.join(names) or 'nothing'}")
+        for name, value in given.items():
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError(f"{type(self).__name__} does not change")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError(f"{type(self).__name__} does not change")
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._values() == other._values()
+
+    def __hash__(self) -> int:
+        return hash(self._values())
+
+    def __repr__(self) -> str:
+        fields = zip(self.__slots__, self._values(), strict=True)
+        return f"{type(self).__name__}({', '.join(f'{name}={value!r}' for name, value in fields)})"
+
+    def _values(self) -> tuple[Any, ...]:
+        return tuple(getattr(self, name) for name in self.__slots__)
+
+    def replacing(self, **changed: Any) -> Self:
+        """The same but for the fields given."""
+        now = dict(zip(self.__slots__, self._values(), strict=True))
+        return cast(Callable[..., Self], type(self))(**now | changed)
 
     def encode(self) -> bytes:
         return b"".join(_encode_field(field, getattr(self, field.name)) for field in self.FIELDS)
@@ -153,6 +196,4 @@ class Record:
 
 
 class Message(Record):
-    __slots__ = ()
-
     TYPE: ClassVar[int]

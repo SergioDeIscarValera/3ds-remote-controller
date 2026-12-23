@@ -8,6 +8,7 @@ from itertools import count
 from types import TracebackType
 from typing import Protocol, Self, TypeVar
 
+from rc3ds import radio
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, TAG_SIZE, FrameHeader, FrameKind
@@ -45,15 +46,27 @@ class FrameSealer(Protocol):
 
 
 class Connection:
-    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    def __init__(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        peer: tuple[str, int] | None = None,
+    ) -> None:
+        """The peer is the console, when another program is between."""
         self._reader = reader
         self._writer = writer
+        self._borrowed = peer is not None
+        self._peer = peer or writer.get_extra_info("peername")[:2]
         self._request_ids = count(1)
         self._pending: dict[int, asyncio.Future[_Reply]] = {}
+        self._forwarded = 0
+        """How many requests of other programs wait for their reply."""
         self._end_reason: Exception = ConnectionLostError("connection closed")
         self._sealer: FrameSealer | None = None
         self.greeting: HelloResponse | None = None
         """The reply to the last hello, which says whether the agent or a game's probe serves."""
+        self.picture = asyncio.Lock()
+        """Held while a picture is asked for and read: the device keeps the rest of only one."""
         self._receiving = asyncio.create_task(self._receive_until_closed())
 
     @classmethod
@@ -63,17 +76,26 @@ class Connection:
                 reader, writer = await asyncio.open_connection(host, port)
         except TimeoutError:
             raise TimeoutError(f"{host} did not accept a connection within {timeout:g} s") from None
-        return cls(reader, writer)
+        connection = cls(reader, writer)
+        connection._keep_the_radio_awake()
+        return connection
+
+    def _keep_the_radio_awake(self) -> None:
+        keeping = asyncio.create_task(radio.keep_awake(self.peer_address))
+        self._receiving.add_done_callback(lambda _: keeping.cancel())
 
     @property
     def peer_address(self) -> str:
-        address: str = self._writer.get_extra_info("peername")[0]
-        return address
+        return self._peer[0]
 
     @property
     def peer_port(self) -> int:
-        port: int = self._writer.get_extra_info("peername")[1]
-        return port
+        return self._peer[1]
+
+    @property
+    def borrowed(self) -> bool:
+        """Whether it leads to the device through another program's connection."""
+        return self._borrowed
 
     async def wait_closed(self, timeout: float) -> None:
         """Waits until the device ends the connection, as the agent does before it restarts."""
@@ -124,27 +146,40 @@ class Connection:
         Requests posted one after another reach the device in that order, so several
         can be in flight at once.
         """
+        reply = self._send(message.TYPE, message.encode())
+        waiting = asyncio.create_task(
+            self._await_reply(
+                message, response_type, reply, REPLY_TIMEOUT if timeout is None else timeout
+            )
+        )
+        waiting.add_done_callback(lambda _: reply.cancel())
+        return waiting
+
+    async def forward(self, request_type: int, payload: bytes) -> tuple[int, bytes]:
+        """Has the device answer a request that is encoded already, and gives the type of the
+        reply with its payload."""
+        reply = self._send(request_type, payload)
+        self._forwarded += 1
+        try:
+            header, answer = await reply
+        finally:
+            self._forwarded -= 1
+        return header.type, answer
+
+    def _send(self, request_type: int, payload: bytes) -> asyncio.Future[_Reply]:
         if self._receiving.done():
             raise self._end_reason
-        payload = message.encode()
         request_id = next(self._request_ids) % _REQUEST_ID_MODULUS
         reply: asyncio.Future[_Reply] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = reply
+        reply.add_done_callback(lambda _: self._pending.pop(request_id, None))
         overhead = TAG_SIZE if self._sealer is not None else 0
-        header = FrameHeader(FrameKind.REQUEST, message.TYPE, request_id, len(payload) + overhead)
+        header = FrameHeader(FrameKind.REQUEST, request_type, request_id, len(payload) + overhead)
         encoded = header.encode()
         if self._sealer is not None:
             payload = self._sealer.seal(encoded, payload)
         self._writer.write(encoded + payload)
-        return asyncio.create_task(
-            self._await_reply(
-                message,
-                response_type,
-                request_id,
-                reply,
-                REPLY_TIMEOUT if timeout is None else timeout,
-            )
-        )
+        return reply
 
     async def request(
         self, message: Message, response_type: type[ResponseT], *, timeout: float | None = None
@@ -177,14 +212,11 @@ class Connection:
         self,
         message: Message,
         response_type: type[ResponseT],
-        request_id: int,
         reply: asyncio.Future[_Reply],
         timeout: float,
     ) -> ResponseT:
         try:
-            async with asyncio.timeout(timeout):
-                await self._writer.drain()
-                reply_header, reply_payload = await reply
+            await self._wait_for(reply, timeout)
         except TimeoutError:
             raise TimeoutError(
                 f"no reply to {type(message).__name__} within {timeout:g} s: "
@@ -192,9 +224,19 @@ class Connection:
             ) from None
         except OSError as error:
             raise ConnectionLostError("the connection broke while sending") from error
-        finally:
-            self._pending.pop(request_id, None)
-        return _decode_reply(message, response_type, reply_header, reply_payload)
+        return _decode_reply(message, response_type, *reply.result())
+
+    async def _wait_for(self, reply: asyncio.Future[_Reply], timeout: float) -> None:
+        """What another program asked for may keep the device busy for longer than that."""
+        while True:
+            try:
+                async with asyncio.timeout(timeout):
+                    await self._writer.drain()
+                    await asyncio.shield(reply)
+                return
+            except TimeoutError:
+                if self._forwarded == 0:
+                    raise
 
     async def _receive_until_closed(self) -> None:
         try:

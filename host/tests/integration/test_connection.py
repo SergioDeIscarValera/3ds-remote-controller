@@ -1,7 +1,7 @@
 import asyncio
+import gc
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
 from typing import ClassVar
 
 import pytest
@@ -25,7 +25,6 @@ Script = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
 StubFactory = Callable[[Script], Awaitable[int]]
 
 
-@dataclass(frozen=True, slots=True)
 class UnknownRequest(Message):
     TYPE: ClassVar[int] = 999
     FIELDS: ClassVar[tuple[Field, ...]] = ()
@@ -135,6 +134,19 @@ async def test_a_silent_device_times_out_and_later_requests_still_work(
             await opened.request(PingRequest(token=1), PingResponse, timeout=0.05)
 
         assert (await opened.request(PingRequest(token=2), PingResponse)).token == 2
+
+
+async def test_nobody_hears_of_a_reply_that_was_given_up(
+    connection: Connection, caplog: pytest.LogCaptureFixture
+) -> None:
+    given_up = connection.post(PingRequest(token=1), PingResponse)
+    given_up.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await given_up
+    await connection.close()
+    gc.collect()
+
+    assert caplog.text == ""
 
 
 async def test_a_refusal_before_closing_is_what_the_caller_sees(stub_device: StubFactory) -> None:

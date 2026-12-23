@@ -1,21 +1,15 @@
-"""Where addresses in a game fall in its source, read from the game's ELF.
-
-The ELF is read here for its code; addr2line from devkitARM turns addresses
-into functions and lines, inlined calls included.
-"""
+"""Where addresses in a game fall in its source, read from the game's ELF."""
 
 from __future__ import annotations
 
-import os
-import shutil
 import struct
-import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
-ADDR2LINE_VARIABLE = "RC3DS_ADDR2LINE"
-ADDR2LINE = "arm-none-eabi-addr2line"
+from rc3ds.dwarf import Dwarf, DwarfError
+from rc3ds.image import Image, ImageError
 
 _ELF_MAGIC = b"\x7fELF"
 _ELF32 = 1
@@ -24,11 +18,10 @@ _ARM = 40
 _PT_LOAD = 1
 _PF_X = 1
 _THUMB = 1
-_UNKNOWN = "??"
 
 
 class SymbolsError(Exception):
-    """The ELF or addr2line cannot answer."""
+    """The ELF cannot answer."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,69 +139,48 @@ class Place:
         return self.function if self.file is None else f"{self.function} at {where}"
 
 
-def find_addr2line() -> str:
-    """addr2line from $RC3DS_ADDR2LINE, else from $DEVKITARM, else from PATH."""
-    chosen = os.environ.get(ADDR2LINE_VARIABLE)
-    if chosen:
-        return chosen
-    devkitarm = os.environ.get("DEVKITARM")
-    if devkitarm and (Path(devkitarm) / "bin" / ADDR2LINE).is_file():
-        return str(Path(devkitarm) / "bin" / ADDR2LINE)
-    found = shutil.which(ADDR2LINE)
-    if found is None:
-        raise SymbolsError(
-            f"{ADDR2LINE} not found: install devkitARM, set DEVKITARM, "
-            f"or set {ADDR2LINE_VARIABLE} to the program"
-        )
-    return found
-
-
-def locate(
-    elf: Path, addresses: Iterable[int], addr2line: str | None = None
-) -> dict[int, tuple[Place, ...]]:
+def locate(elf: Path, addresses: Iterable[int]) -> dict[int, tuple[Place, ...]]:
     """Each address's place, innermost first: a call inlined into another adds a place."""
-    wanted = sorted(set(addresses))
+    wanted = set(addresses)
     if not wanted:
         return {}
-    program = addr2line or find_addr2line()
-    command = [program, "-a", "-f", "-i", "-C", "-e", str(elf), *(f"{a:#x}" for a in wanted)]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
-    except OSError as error:
-        raise SymbolsError(f"cannot run {program}: {error.strerror}") from None
-    if result.returncode != 0:
-        raise SymbolsError(f"{program} failed: {result.stderr.strip()}")
-    return _parse(result.stdout, wanted)
+        dwarf = Dwarf.read(elf)
+    except DwarfError:
+        dwarf = None
+    names = _Names(elf)
+    try:
+        return {address: _places(dwarf, names, address) for address in wanted}
+    except (struct.error, IndexError, ValueError, DwarfError):
+        raise SymbolsError(f"{elf} has debugging information that this cannot read") from None
 
 
-def _parse(output: str, wanted: list[int]) -> dict[int, tuple[Place, ...]]:
-    places: dict[int, list[Place]] = {}
-    current: list[Place] | None = None
-    lines = output.splitlines()
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if line.startswith("0x"):
-            current = places.setdefault(int(line, 16), [])
-            index += 1
-            continue
-        if current is None or index + 1 >= len(lines):
-            raise SymbolsError(f"cannot read addr2line's answer: {line!r}")
-        current.append(_place(line, lines[index + 1]))
-        index += 2
-    if sorted(places) != wanted:
-        raise SymbolsError("addr2line did not answer for every address")
-    return {address: tuple(found) for address, found in places.items()}
-
-
-def _place(function: str, location: str) -> Place:
-    location = location.split(" (discriminator", 1)[0]
-    file, _, line = location.rpartition(":")
-    return Place(
-        None if function == _UNKNOWN else function,
-        None if file in ("", _UNKNOWN) else file,
-        int(line) if line.isdecimal() and line != "0" else None,
+def _places(dwarf: Dwarf | None, names: _Names, address: int) -> tuple[Place, ...]:
+    unit = None if dwarf is None else dwarf.unit_of_code(address)
+    sources = () if unit is None else unit.sources_of(address)
+    if not sources:
+        return (Place(names.at(address), None, None),)
+    return tuple(
+        Place(source.function or names.at(address), source.file, source.line) for source in sources
     )
+
+
+class _Names:
+    """What the symbols of an ELF call its functions, for those written in assembly."""
+
+    def __init__(self, elf: Path) -> None:
+        self._elf = elf
+
+    def at(self, address: int) -> str | None:
+        item = self._image.item_at(address) if self._image is not None else None
+        return None if item is None else str(item.key)
+
+    @cached_property
+    def _image(self) -> Image | None:
+        try:
+            return Image.read(self._elf)
+        except ImageError:
+            return None
 
 
 def describe_places(places: Mapping[int, tuple[Place, ...]], address: int) -> list[str]:

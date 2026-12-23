@@ -26,7 +26,10 @@ screen = "top"
 ```sh
 uv run rc3ds test scenarios --update                     # record the golden images
 uv run rc3ds test scenarios --junit results/rc3ds.xml    # check them, and report for CI
+uv run rc3ds test scenarios --in-place                   # start over instead of launching again
 ```
+
+With `--in-place`, a `launch` step of the game that runs already has it start over in its process, which takes a fraction of a second instead of the 6 s of a stop and a launch. The game's variables get their first values again; what it left on the SD card or allocated and never freed stays. Run a release's scenarios without it.
 
 `name` defaults to the file's name. Each `[[steps]]` table holds one action and that action's options. Paths are relative to the scenario file.
 

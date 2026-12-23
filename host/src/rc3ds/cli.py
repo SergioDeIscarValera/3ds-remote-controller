@@ -4,8 +4,10 @@ import argparse
 import asyncio
 import codecs
 import posixpath
+import signal
 import socket
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from importlib.metadata import version
@@ -13,15 +15,27 @@ from pathlib import Path
 from typing import get_args
 
 from rc3ds import (
+    blame,
     bootstrap,
     cia,
     crash,
+    debugger,
+    deploy,
     discovery,
+    film,
+    gdb_server,
     golden,
     junit,
     metrics,
+    movie,
     pairing,
+    profile_report,
+    profiler,
+    program,
+    recording,
+    reload,
     runner,
+    running_code,
     scenario,
     screens,
     session,
@@ -30,8 +44,11 @@ from rc3ds import (
     target,
 )
 from rc3ds.agent import Agent
+from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.device import luma_version, model_name
+from rc3ds.dwarf import DwarfError
+from rc3ds.image import ImageError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
 from rc3ds.probe import (
     HELD_INPUT,
@@ -49,8 +66,14 @@ from rc3ds.protocol.messages import (
     InputStep,
     Role,
 )
+from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
+from rc3ds.relink import RelinkError
+from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
+from rc3ds.studio import serving
 from rc3ds.target import TargetError
+from rc3ds.turns import turn
+from rc3ds.variables import VariableError, Variables
 
 HOST_VARIABLE = target.HOST_VARIABLE
 CLIENT_NAME = "rc3ds"
@@ -60,6 +83,7 @@ _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
+INTERRUPTED = 130
 
 Command = Callable[[Connection, argparse.Namespace], Awaitable[None]]
 
@@ -210,6 +234,7 @@ async def _install(connection: Connection, arguments: argparse.Namespace) -> Non
         f"installed {arguments.file.name} as {identifier:016X}: {report.size} bytes in "
         f"{report.elapsed_seconds:.1f} s (write {report.write_ms} ms, finish {report.finish_ms} ms)"
     )
+    keep_build(arguments.file, identifier)
     if report.restarted_build is not None:
         print(
             f"the agent updated itself: build {report.restarted_build} answered after "
@@ -379,18 +404,135 @@ async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
     print(state.describe(watched, arguments.names))
 
 
-async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
-    elf = None if arguments.elf is None else symbols.Elf.read(arguments.elf)
+async def _peek(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
+    async for line in variables.lines(arguments.expressions):
+        print(line)
+
+
+async def _poke(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    async with turn(connection):
+        variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
+        before = await variables.show(arguments.expression)
+        await variables.set(arguments.expression, arguments.value)
+        after = await variables.show(arguments.expression)
+    print(f"{arguments.expression} = {after}, was {before}")
+
+
+async def _record(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    if arguments.status:
+        print(recording.describe_status(await probe.recording_status()))
+        return
+    if arguments.stop:
+        await probe.stop_recording()
+        print("stopped recording")
+        return
+    started = await recording.start(
+        probe,
+        hello.title_id,
+        known=arguments.elf,
+        interval=arguments.every,
+        room=arguments.room * MEBIBYTE,
+    )
+    print(recording.describe_start(started))
+
+
+async def _rewind(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    if arguments.to_change is None:
+        held = await recording.rewind(probe, frames=arguments.frames, to=arguments.to)
+        print(recording.describe_held(held))
+        return
+    variables = await Variables.of(probe, hello.title_id, known=arguments.elf)
+    change = await recording.find_change(probe, variables, arguments.to_change)
+    print(recording.describe_change(change))
+
+
+async def _replay(connection: Connection, arguments: argparse.Namespace) -> None:
     await _require_probe(connection)
-    report = await Probe(connection).crash_report()
+    probe = Probe(connection)
+    if arguments.loop is None:
+        print(recording.describe_replay(await recording.replay(probe)))
+    else:
+        print(recording.describe_loop(await recording.loop(probe, arguments.loop)))
+
+
+async def _film(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    done = await film.film(
+        Probe(connection),
+        arguments.out,
+        screen=arguments.screen,
+        frames=arguments.frames,
+        first=arguments.first,
+    )
+    print(film.describe(done))
+
+
+async def _studio(arguments: argparse.Namespace) -> None:
+    def ready(link: str) -> None:
+        print(f"the studio is open at {link}\nuntil Ctrl-C", flush=True)
+
+    console: target.Target = arguments.console
+    await serving.serve(
+        (console.address, console.port), arguments.elf, arguments.address, arguments.port, ready
+    )
+
+
+async def _profile(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    at = await profiler.slowest_frame(probe) if arguments.slowest else arguments.at
+    done = await profiler.profile(
+        probe, hello.title_id, frames=arguments.frames, at=at, known=arguments.elf
+    )
+    print(profile_report.describe(done, arguments.rows))
+    if arguments.out is not None:
+        profile_report.save_trace(done, arguments.out)
+        print(f"\nsaved {arguments.out}; ui.perfetto.dev shows it on a time line")
+
+
+async def _blame(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    found = await blame.blame(
+        Probe(connection), hello.title_id, arguments.variable, known=arguments.elf
+    )
+    print(blame.describe(found))
+
+
+async def _gdb(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+
+    def ready(port: int) -> None:
+        elf = attached[0].program.path
+        print(
+            f"the game is stopped; debug it with\n  arm-none-eabi-gdb {elf} "
+            f'-ex "target remote :{port}"',
+            flush=True,
+        )
+
+    async with turn(connection):
+        attached = await debugger.Debugger.attach(
+            Probe(connection), hello.title_id, known=arguments.elf
+        )
+        await gdb_server.serve(*attached, arguments.port, ready)
+
+
+async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
+    given = None if arguments.elf is None else running_code.ElfCode(arguments.elf)
+    hello = await _require_probe(connection)
+    probe = Probe(connection)
+    report = await probe.crash_report()
     if report is None:
         print("the game has not crashed")
         return
-    found = None
-    if elf is not None:
-        path = elf.path
-        found = crash.symbolicate(report, elf, lambda addresses: symbols.locate(path, addresses))
-    print(crash.describe(report, found))
+    code = given or await running_code.of(probe, hello.title_id)
+    print(crash.describe(report, None if code is None else crash.symbolicate(report, code)))
 
 
 class ScenariosFailedError(Exception):
@@ -401,7 +543,11 @@ async def _test(arguments: argparse.Namespace) -> None:
     scenarios = scenario.load_all(arguments.paths)
     console = await target.locate(arguments.host)
     tests = runner.Runner(
-        console.address, console.port, arguments.artifacts, update_goldens=arguments.update
+        console.address,
+        console.port,
+        arguments.artifacts,
+        update_goldens=arguments.update,
+        in_place=arguments.in_place,
     )
     started = time.monotonic()
     results = []
@@ -461,6 +607,16 @@ def _frames(text: str) -> int:
     return frames
 
 
+def _count(text: str) -> int:
+    try:
+        count = int(text)
+    except ValueError:
+        count = 0
+    if count < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of at least 1")
+    return count
+
+
 def _seconds(text: str) -> float:
     try:
         seconds = float(text)
@@ -493,10 +649,9 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
         return
-    if not await probe.runs_freely():
+    if not await probe.plays_out_input():
         print(f"queued {played}: {HELD_INPUT}")
         return
-    await probe.wait_for_input()
     print(f"played {played}, in {time.monotonic() - started:.2f} s")
     if arguments.screenshot is not None:
         await _save_screenshot(probe, arguments.screenshot, "both")
@@ -510,6 +665,32 @@ async def _wait_for(address: str, role: Role, started: float, title_id: int | No
         )
     elapsed = time.monotonic() - started
     print(f"{role.name.lower()} build {console.build} answered after {elapsed:.1f} s")
+
+
+async def _reload(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    reloader = await Reloader.attach(
+        Probe(connection), hello.title_id, build=arguments.elf, known=arguments.running
+    )
+    if not arguments.watch:
+        print(reload.describe(await reloader.load(arguments.elf, reset=arguments.reset)))
+        return
+    print(f"watching {arguments.elf}; every build of it goes into the running game", flush=True)
+    async for elf in reload.builds_of(arguments.elf):
+        try:
+            print(reload.describe(await reloader.load(elf, reset=arguments.reset)), flush=True)
+        except (RelinkError, ReloadError, ImageError) as error:
+            print(f"rc3ds: {error}", file=sys.stderr, flush=True)
+
+
+async def _run_build(connection: Connection, arguments: argparse.Namespace) -> None:
+    elf, known, paused = arguments.elf, arguments.running, arguments.paused
+    if not arguments.record:
+        print(deploy.describe(await deploy.run_build(connection, elf, known=known, paused=paused)))
+        return
+    done, started = await deploy.run_and_record(connection, elf, known=known, paused=paused)
+    print(deploy.describe(done))
+    print(recording.describe_start(started))
 
 
 async def _delete(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -762,6 +943,12 @@ def _parser() -> argparse.ArgumentParser:
         help="record each screenshot step's golden image when it is missing or does not match",
     )
     test.add_argument(
+        "--in-place",
+        action="store_true",
+        help="where a scenario launches the game that runs already, have it start over in its "
+        "process, which takes a fraction of the time",
+    )
+    test.add_argument(
         "--artifacts",
         type=Path,
         default=Path("rc3ds-results"),
@@ -812,14 +999,303 @@ def _parser() -> argparse.ArgumentParser:
     watched.add_argument("names", nargs="*", metavar="NAME", help="show only these values")
     watched.set_defaults(run=_state)
 
+    names_help = (
+        "Names are written as in the source: player.position.x, balls[2], *title, "
+        "draw.c:top for one that is static to a file, update::count for one that is static "
+        "to a function."
+    )
+    elf_help = "the build that runs, if this host did not install it"
+    peeking = commands.add_parser(
+        "peek",
+        help="show any variable of the running game",
+        description=(
+            "Reads variables from the game's memory while it runs, whether or not the game "
+            f"watches them. Without names, shows all those of the game. {names_help}"
+        ),
+    )
+    peeking.add_argument("expressions", nargs="*", metavar="VARIABLE")
+    peeking.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    peeking.set_defaults(run=_peek)
+
+    poking = commands.add_parser(
+        "poke",
+        help="set any variable of the running game",
+        description=f"Changes a variable in the game's memory while it runs. {names_help}",
+    )
+    poking.add_argument("expression", metavar="VARIABLE")
+    poking.add_argument("value", metavar="VALUE", help="a number, a text or the name of an enum's")
+    poking.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    poking.set_defaults(run=_poke)
+
+    reloading = commands.add_parser(
+        "reload",
+        help="put a new build into the running game, which keeps its state",
+        description=(
+            "Compares the ELF with the build that runs and puts each function and constant "
+            "that changed into the game, between two frames. Variables keep their values. A "
+            "game that has crashed goes on from the start of its last frame, with the new code. "
+            "The game must include probe.mk, which compiles it so that this works."
+        ),
+    )
+    reloading.add_argument("elf", type=Path, metavar="GAME.elf", help="the new build")
+    reloading.add_argument(
+        "--watch", action="store_true", help="stay, and reload each time the ELF is built again"
+    )
+    reloading.add_argument(
+        "--reset",
+        action="append",
+        default=[],
+        metavar="VARIABLE",
+        help="give this variable its initial value again; may be repeated",
+    )
+    reloading.add_argument(
+        "--running",
+        type=Path,
+        metavar="OLD.elf",
+        help="the build that runs, when rc3ds did not install it",
+    )
+    reloading.set_defaults(run=_reload)
+
+    running = commands.add_parser(
+        "run",
+        help="run a new build from its beginning, the fastest way there is",
+        description=(
+            "Has the running game start over in its process: its main loop ends and main runs "
+            "again, with the code of the ELF and its variables as they are at first. Works "
+            "after a crash too. The game must include probe.mk and return from main once "
+            "aptMainLoop returns false. Where that cannot be, installs the .cia beside the "
+            "ELF and launches it."
+        ),
+    )
+    running.add_argument("elf", type=Path, metavar="GAME.elf", help="the build to run")
+    running.add_argument(
+        "--paused", action="store_true", help="hold the first frame, for rc3ds step"
+    )
+    running.add_argument(
+        "--record",
+        action="store_true",
+        help="record it from its first frame, for rc3ds rewind, as rc3ds record does later",
+    )
+    running.add_argument(
+        "--running",
+        type=Path,
+        metavar="OLD.elf",
+        help="the build that runs now, if this host neither installed nor reloaded it",
+    )
+    running.set_defaults(run=_run_build)
+    recorded = commands.add_parser(
+        "record",
+        help="record the running game, to go back to any frame of it",
+        description=(
+            "Keeps the game's memory every few frames, by the pages that changed, and the time "
+            "and the input of each frame. rc3ds rewind then takes the game back, also out of a "
+            "crash, and rc3ds replay plays the same frames again. The oldest frames go when "
+            "the room runs out. Video memory, files, the network and what the game's own "
+            "threads are doing do not go back."
+        ),
+    )
+    doing = recorded.add_mutually_exclusive_group()
+    doing.add_argument("--status", action="store_true", help="tell what is recorded so far")
+    doing.add_argument("--stop", action="store_true", help="stop, and forget the recording")
+    recorded.add_argument(
+        "--every",
+        type=_count,
+        default=DEFAULT_INTERVAL,
+        metavar="FRAMES",
+        help="frames between the moments kept, %(default)s by default: fewer make going back "
+        "faster, more leave the game more time",
+    )
+    recorded.add_argument(
+        "--room",
+        type=_count,
+        default=DEFAULT_ROOM // MEBIBYTE,
+        metavar="MIB",
+        help="memory of the game's heap to use, %(default)s MiB by default and at most half of "
+        "what is free",
+    )
+    recorded.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    recorded.set_defaults(run=_record)
+
+    rewinding = commands.add_parser(
+        "rewind",
+        help="take the recorded game back and hold it there",
+        description=(
+            "The game's memory is as it was at the start of that frame. rc3ds step and replay "
+            "run the same frames again, and rc3ds resume goes on playing from there."
+        ),
+    )
+    where = rewinding.add_mutually_exclusive_group()
+    where.add_argument(
+        "frames",
+        nargs="?",
+        type=_count,
+        default=60,
+        help="how many frames to go back, %(default)s by default",
+    )
+    where.add_argument("--to", type=int, metavar="FRAME", help="go to this frame, back or ahead")
+    where.add_argument(
+        "--to-change",
+        metavar="VARIABLE",
+        help=f"go to the last frame that changed this variable. {names_help}",
+    )
+    rewinding.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    rewinding.set_defaults(run=_rewind)
+
+    replaying = commands.add_parser(
+        "replay",
+        help="play again what was recorded after the frame the game is held at",
+        description=(
+            "The frames get the time and the input they had, and the code and the variables "
+            "that rc3ds reload and poke changed since. Holds after the last frame recorded."
+        ),
+    )
+    replaying.add_argument(
+        "--loop",
+        nargs="?",
+        const=120,
+        type=_count,
+        metavar="FRAMES",
+        help="replay the frames that lead to this one again and again, %(const)s by default, "
+        "until rc3ds pause or resume",
+    )
+    replaying.set_defaults(run=_replay)
+
+    filming = commands.add_parser(
+        "film",
+        help="make a video of recorded frames, with every one of them",
+        description=(
+            "The game goes back and runs the frames again, each held until its picture is here, "
+            "so the video misses none, however slow the network. Then it is where it was. A .png "
+            "is an animated PNG, without loss; ffmpeg writes the rest, such as .mp4 or .gif."
+        ),
+    )
+    filming.add_argument("out", type=Path, metavar="FILE", help="the video to write")
+    filming.add_argument(
+        "--frames",
+        type=_count,
+        default=film.DEFAULT_FRAMES,
+        help="how many frames, the last ones recorded unless --from says where; %(default)s by "
+        "default",
+    )
+    filming.add_argument(
+        "--from", dest="first", type=int, metavar="FRAME", help="start at this frame"
+    )
+    filming.add_argument(
+        "--screen",
+        choices=get_args(Screen),
+        default="both",
+        help="what to film, %(default)s by default",
+    )
+    filming.set_defaults(run=_film)
+
+    profiled = commands.add_parser(
+        "profile",
+        help="show which functions of the running game take its time",
+        description=(
+            "Hooks the game's functions while it runs, with no other build, has it run some "
+            "frames, and takes the hooks out. The times leave out what the hooks cost. Of a "
+            "game that rc3ds record records, frames that it already ran can be profiled, "
+            "such as the slowest: the game goes back to them, and then to where it was."
+        ),
+    )
+    profiled.add_argument(
+        "frames",
+        nargs="?",
+        type=_count,
+        help=f"how many frames, by default {profiler.DEFAULT_FRAMES} to come, or "
+        f"{profiler.DEFAULT_RECORDED_FRAMES} of those recorded",
+    )
+    which = profiled.add_mutually_exclusive_group()
+    which.add_argument("--at", type=int, metavar="FRAME", help="from this recorded frame on")
+    which.add_argument(
+        "--slowest",
+        action="store_true",
+        help="from the recorded frame on that kept the CPU busy for longest",
+    )
+    profiled.add_argument(
+        "--rows",
+        type=_count,
+        default=profile_report.DEFAULT_ROWS,
+        metavar="N",
+        help="functions to list, %(default)s by default",
+    )
+    profiled.add_argument(
+        "--out", type=Path, metavar="TRACE.json", help="save every call too, for a trace viewer"
+    )
+    profiled.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    profiled.set_defaults(run=_profile)
+
+    blaming = commands.add_parser(
+        "blame",
+        help="show which line changed a variable of the recorded game last",
+        description=(
+            "Goes back to the last frame that changed the variable, before the one the game is "
+            "in, runs it twice more with the game's functions hooked, and tells which lines of "
+            "the source changed it and who had called them, also in an optimized build. The "
+            "game is then back where it was. It works after a crash too."
+        ),
+    )
+    blaming.add_argument("variable", metavar="VARIABLE", help=names_help)
+    blaming.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    blaming.set_defaults(run=_blame)
+
+    working = commands.add_parser(
+        "studio",
+        help="open a page that shows the console live and works on its game",
+        description=(
+            "A browser shows both screens as they change, with the frame times, the log and the "
+            "variables of the game, and plays, holds, records, rewinds, loops, films and "
+            "profiles it. It stays open when the game ends and follows the next one."
+        ),
+    )
+    working.add_argument(
+        "elf",
+        type=Path,
+        nargs="?",
+        metavar="GAME.elf",
+        help="the build that runs; the studio loads each new one that you compile there",
+    )
+    working.add_argument(
+        "--port",
+        type=int,
+        default=serving.DEFAULT_PORT,
+        help="port of this host for the page (default: %(default)s)",
+    )
+    working.add_argument(
+        "--address",
+        default=serving.THIS_HOST,
+        help="address of this host for the page, %(default)s by default, which only this host "
+        "reaches; 0.0.0.0 opens it to the network, where whoever has the link, or reads it as it "
+        "goes by unsealed, can play the game and change its memory",
+    )
+    working.set_defaults(run=None)
+
+    debugging = commands.add_parser(
+        "gdb",
+        help="debug the running game with GDB, forwards and backwards",
+        description=(
+            "Stops the game, records it from there unless it is recorded already, and waits for "
+            "a GDB or an editor that uses one to connect. Besides breakpoints and steps it may "
+            "go backwards, with reverse-continue, reverse-next and reverse-step, also from a "
+            "crash. When it leaves, the game runs on."
+        ),
+    )
+    debugging.add_argument(
+        "--port",
+        type=int,
+        default=gdb_server.DEFAULT_PORT,
+        help="port of this host that GDB connects to (default: %(default)s)",
+    )
+    debugging.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    debugging.set_defaults(run=_gdb)
+
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
         description=(
             "A game that crashes waits 30 s for this before it returns to the agent; "
             "rc3ds stop ends the wait sooner. With the game's ELF, the crash and the calls "
-            f"that led to it are shown as source lines, through {symbols.ADDR2LINE} from "
-            f"${symbols.ADDR2LINE_VARIABLE}, $DEVKITARM/bin or PATH."
+            "that led to it are shown as source lines."
         ),
     )
     crashed.add_argument(
@@ -882,6 +1358,9 @@ async def _run(arguments: argparse.Namespace) -> None:
     arguments.console = console
     if console.name is not None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
+    if arguments.command == "studio":
+        await _studio(arguments)
+        return
     if arguments.command == "pair":
         opening = Connection.open(console.address, console.port)
     else:
@@ -891,11 +1370,28 @@ async def _run(arguments: argparse.Namespace) -> None:
         await command(connection, arguments)
 
 
+async def _run_until_told(arguments: argparse.Namespace) -> None:
+    """Has a command that is told to end, or whose terminal is closed, leave the game in order
+    first, as Ctrl-C does."""
+    task = asyncio.current_task()
+    if (
+        task is not None
+        and sys.platform != "win32"
+        and threading.current_thread() is threading.main_thread()
+    ):
+        for told in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(told) is signal.SIG_DFL:
+                asyncio.get_running_loop().add_signal_handler(told, task.cancel)
+    await _run(arguments)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     try:
-        asyncio.run(_run(arguments))
+        asyncio.run(_run_until_told(arguments))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        return INTERRUPTED
     except (
         RemoteError,
         ConnectionLostError,
@@ -912,6 +1408,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         scenario.ScenarioError,
         ScenariosFailedError,
         pairing.PairingError,
+        ImageError,
+        RelinkError,
+        DwarfError,
+        VariableError,
+        ReloadError,
+        RecordingError,
+        movie.MovieError,
+        profiler.ProfileError,
+        blame.BlameError,
+        program.DebuggerError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

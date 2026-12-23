@@ -1,6 +1,7 @@
 #ifndef RC3DS_SERVER_H
 #define RC3DS_SERVER_H
 
+#include "rc3ds/lock.h"
 #include "rc3ds/message.h"
 #include "rc3ds/receiver.h"
 #include "rc3ds/session.h"
@@ -59,6 +60,8 @@ typedef struct {
     size_t route_count;
     rc3ds_write write;
     void *write_context;
+    /* For a server whose requests are answered from more than one thread. */
+    rc3ds_lock answering;
     uint8_t *incoming;
     uint8_t *outgoing;
 } rc3ds_server_config;

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from collections.abc import Callable
 from enum import IntEnum
 from typing import ClassVar
 
@@ -13,7 +13,6 @@ class Colour(IntEnum):
     BLUE = 2
 
 
-@dataclass(frozen=True, slots=True)
 class Fixed(Message):
     TYPE: ClassVar[int] = 1
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -33,7 +32,6 @@ class Fixed(Message):
     name: str
 
 
-@dataclass(frozen=True, slots=True)
 class Stream(Message):
     TYPE: ClassVar[int] = 2
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -45,7 +43,6 @@ class Stream(Message):
     rest: bytes
 
 
-@dataclass(frozen=True, slots=True)
 class Keyed(Message):
     TYPE: ClassVar[int] = 4
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("key", FieldType.BYTES),)
@@ -53,7 +50,6 @@ class Keyed(Message):
     key: bytes
 
 
-@dataclass(frozen=True, slots=True)
 class Painted(Message):
     TYPE: ClassVar[int] = 3
     FIELDS: ClassVar[tuple[Field, ...]] = (Field("colour", FieldType.U8, Colour),)
@@ -172,7 +168,6 @@ def test_rejects_a_value_outside_the_enum() -> None:
         Painted.decode(b"\x09")
 
 
-@dataclass(frozen=True, slots=True)
 class Entry(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
         Field("size", FieldType.U32),
@@ -183,7 +178,6 @@ class Entry(Record):
     name: str
 
 
-@dataclass(frozen=True, slots=True)
 class Listing(Message):
     TYPE: ClassVar[int] = 4
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -216,3 +210,37 @@ def test_a_record_cut_short_is_malformed() -> None:
 
     with pytest.raises(MalformedPayloadError):
         Listing.decode(cut)
+
+
+def test_records_are_equal_when_their_fields_are() -> None:
+    entry = Entry(1, "name")
+
+    assert entry == Entry(name="name", size=1)
+    assert hash(entry) == hash(Entry(1, "name"))
+    assert entry != Entry(2, "name")
+    assert entry != Listing(1, ())
+    assert repr(entry) == "Entry(size=1, name='name')"
+
+
+def test_a_record_does_not_change() -> None:
+    entry = Entry(1, "name")
+
+    with pytest.raises(AttributeError):
+        entry.size = 2  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        del entry.size
+    assert entry.replacing(size=2) == Entry(2, "name")
+    assert entry == Entry(1, "name")
+
+
+@pytest.mark.parametrize(
+    ("values", "named"),
+    [((1,), {}), ((1, "a", 2), {}), ((1, "a"), {"size": 2}), ((1,), {"nam": "a"})],
+)
+def test_a_record_takes_each_field_once(
+    values: tuple[object, ...], named: dict[str, object]
+) -> None:
+    make: Callable[..., Entry] = Entry
+
+    with pytest.raises(TypeError):
+        make(*values, **named)

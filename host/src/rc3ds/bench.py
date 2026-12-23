@@ -4,6 +4,9 @@ change can be compared with the build before it.
     uv run python -m rc3ds.bench ../examples/probe-demo/rc3ds-probe-demo.cia \\
         --host 192.168.1.64 --runs 5 --out before.json
     uv run python -m rc3ds.bench --compare before.json after.json
+
+With --edited, another build of the same game, it also measures what a change costs
+without an install.
 """
 
 from __future__ import annotations
@@ -21,17 +24,19 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TypeVar
 
-from rc3ds import cia, discovery, session, target
+from rc3ds import cia, discovery, recording, session, target
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import Role
+from rc3ds.reload import Reloader
 
 CLIENT_NAME = "rc3ds bench"
 TRANSFER_SIZE = 1024 * 1024
 TRANSFER_PATH = "/3ds/rc3ds/bench.bin"
 FRAME_WINDOW_SECONDS = 2.0
+REWOUND_FRAMES = 60
 DISCOVER_TIMEOUT = 5.0
 
 T = TypeVar("T")
@@ -62,6 +67,12 @@ MEASURES: dict[str, Measure] = {
     "game_linear_free": Measure("KiB", "linear memory left to the game"),
     "game_frame": Measure("us", "the game's frame time, median over 2 s"),
     "game_cpu": Measure("us", "the game's main-thread time per frame, median over 2 s"),
+    "reload": Measure("ms", "put an edited build into the running game"),
+    "start_over": Measure("ms", "run the game from its beginning in the same process"),
+    "record": Measure("ms", "start recording the game"),
+    "rewind": Measure("ms", f"take the recorded game {REWOUND_FRAMES} frames back"),
+    "recorded_frame": Measure("us", "the recorded game's frame time, median over 2 s"),
+    "recorded_cpu": Measure("us", "its main-thread time per frame, median over 2 s"),
 }
 
 
@@ -126,12 +137,15 @@ async def measure_agent(result: Result, address: str, port: int) -> None:
         raise ValueError("the file read back differs from the file written")
 
 
-async def measure_game(result: Result, address: str, port: int, game: bytes) -> None:
+async def measure_game(
+    result: Result, address: str, port: int, game: Path, edited: Path | None = None
+) -> None:
     """One run of the loop with a game: install, launch, observe, drive and stop it."""
-    title_id = cia.title_id(game)
+    package = game.read_bytes()
+    title_id = cia.title_id(package)
     async with await _connect(address, port) as connection:
         agent = Agent(connection, client_name=CLIENT_NAME)
-        await _timed(result, "install", agent.install(game, title_id=title_id))
+        await _timed(result, "install", agent.install(package, title_id=title_id))
         started = time.perf_counter()
         await agent.launch(title_id)
     console = await discovery.wait_for(address, Role.PROBE, title_id=title_id, port=port)
@@ -148,12 +162,9 @@ async def measure_game(result: Result, address: str, port: int, game: bytes) -> 
         memory = await probe.memory_status()
         result.add("game_heap_used", memory.heap_used / 1024)
         result.add("game_linear_free", memory.linear_free / 1024)
-        cursor = (await probe.read_metrics()).next
-        await asyncio.sleep(FRAME_WINDOW_SECONDS)
-        frames = [frame for frame in (await probe.read_metrics(cursor)).frames if not frame.held]
-        if frames:
-            result.add("game_frame", statistics.median(frame.frame_us for frame in frames))
-            result.add("game_cpu", statistics.median(frame.cpu_us for frame in frames))
+        await _measure_frames(result, probe, "game")
+        if edited is not None:
+            await measure_changes(result, probe, title_id, game.with_suffix(".elf"), edited)
         started = time.perf_counter()
         await probe.stop()
     if await discovery.wait_for(address, Role.AGENT, port=port) is None:
@@ -161,12 +172,39 @@ async def measure_game(result: Result, address: str, port: int, game: bytes) -> 
     result.add("return", (time.perf_counter() - started) * 1000)
 
 
+async def measure_changes(
+    result: Result, probe: Probe, title_id: int, build: Path, edited: Path
+) -> None:
+    """One run of what replaces an install: change the running game, start it over, record
+    it and take it back."""
+    reloader = await Reloader.attach(probe, title_id, known=build)
+    await _timed(result, "reload", reloader.load(edited))
+    await _timed(result, "reload", reloader.load(build))
+    await _timed(result, "start_over", reloader.start_over(build))
+    await _timed(result, "record", recording.start(probe, title_id, known=build))
+    await _measure_frames(result, probe, "recorded")
+    await _timed(result, "rewind", recording.rewind(probe, frames=REWOUND_FRAMES))
+    await probe.stop_recording()
+    await probe.resume()
+
+
+async def _measure_frames(result: Result, probe: Probe, whose: str) -> None:
+    cursor = (await probe.read_metrics()).next
+    await asyncio.sleep(FRAME_WINDOW_SECONDS)
+    frames = [frame for frame in (await probe.read_metrics(cursor)).frames if not frame.held]
+    if frames:
+        result.add(f"{whose}_frame", statistics.median(frame.frame_us for frame in frames))
+        result.add(f"{whose}_cpu", statistics.median(frame.cpu_us for frame in frames))
+
+
 async def _play_a(probe: Probe) -> None:
     await probe.play_input(parse_steps(["a"]))
     await probe.wait_for_input()
 
 
-async def bench(console: target.Target, game: bytes, runs: int) -> Result:
+async def bench(
+    console: target.Target, game: Path, runs: int, edited: Path | None = None
+) -> Result:
     async with await Connection.open(console.address, console.port) as connection:
         build = (await connection.hello(CLIENT_NAME)).build
     result = Result(version("rc3ds"), build, runs)
@@ -174,7 +212,7 @@ async def bench(console: target.Target, game: bytes, runs: int) -> Result:
         result.add("cli_import", import_milliseconds("rc3ds.cli"))
         result.add("mcp_import", import_milliseconds("rc3ds.mcp_server"))
         await measure_agent(result, console.address, console.port)
-        await measure_game(result, console.address, console.port, game)
+        await measure_game(result, console.address, console.port, game, edited)
     return result
 
 
@@ -226,6 +264,9 @@ def compare(before: Result, after: Result) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m rc3ds.bench", description=__doc__)
     parser.add_argument("game", type=Path, nargs="?", help="a CIA that links the probe")
+    parser.add_argument(
+        "--edited", type=Path, help="the ELF of another build of it, to change it while it runs"
+    )
     parser.add_argument("--host", help="the console, as for rc3ds")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--out", type=Path, help="where to keep every sample as JSON")
@@ -243,7 +284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     async def run() -> Result:
         console = await target.locate(arguments.host)
-        return await bench(console, arguments.game.read_bytes(), arguments.runs)
+        return await bench(console, arguments.game, arguments.runs, arguments.edited)
 
     result = asyncio.run(run())
     if arguments.out:

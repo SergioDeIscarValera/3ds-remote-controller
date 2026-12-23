@@ -1,6 +1,10 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "arguments.h"
+#include "game_memory.h"
+#include "game_recording.h"
+#include "game_stops.h"
+#include "game_trace.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
 #include "rc3ds/keys.h"
@@ -36,11 +40,14 @@
    serving. Each read of input is a frame; X adds 3 ms of busy work to each,
    and the wait for requests counts as waiting for the display. Its GPU draws
    for 1 ms each frame, and its memory reads as fixed figures. Its screens show
-   the test pattern, and it records "stop" in events.log and exits when stopped.
-   It watches the frames it drew as "frames", the times A was pressed as
-   "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as
-   "scene" until A is first pressed, then "playing". Paused or stepped, it holds
-   at the start of a frame and goes on serving. */
+   the test pattern, marked with its frames while it is recorded, and it records "stop" in
+   events.log and exits when stopped. It watches the frames it drew as "frames", the times A was
+   pressed as "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as "scene" until A
+   is first pressed, then "playing". Paused or stepped, it holds at the start of a frame and goes on
+   serving. A host that changes the game while it runs finds the memory game_memory.h describes; a
+   crashed simulator that is resumed ticks and reads input again, and one that starts over also has
+   its first values. What it watches and that memory can be recorded, and taken back to an earlier
+   frame. */
 enum { SD_PATH_CAPACITY = 512 };
 
 static void random_bytes(void *context, uint8_t *out, size_t size)
@@ -109,6 +116,29 @@ static void watch(game *values)
     rc3ds_watch_text("scene", values->scene, sizeof values->scene);
 }
 
+typedef struct {
+    rc3ds_log log;
+    rc3ds_input input;
+    rc3ds_crash crashes;
+    rc3ds_metrics metrics;
+    rc3ds_pacer pacer;
+    game values;
+    bool holding;
+} simulation;
+
+static const game FIRST_VALUES = {.speed = 1.5f, .scene = "title"};
+
+static void start_over(rc3ds_pacer *pacer, bool paused, game *values)
+{
+    *values = FIRST_VALUES;
+    rc3ds_state_forget(rc3ds_game_state());
+    watch(values);
+    game_recording_start_again();
+    rc3ds_pacer_init(pacer);
+    if (paused)
+        rc3ds_pacer_pause(pacer);
+}
+
 static void play(const rc3ds_input *input, game *values)
 {
     if (!(rc3ds_input_down(input) & KEY_A))
@@ -135,7 +165,7 @@ static void scan_input(rc3ds_input *input, rc3ds_log *log)
     uint32_t remaining = 0;
     uint32_t scans = 0;
 
-    rc3ds_input_scan(input, &no_input);
+    game_recording_scan(&no_input);
     const rc3ds_pad *now = rc3ds_input_pad(input);
     if (memcmp(&before, now, sizeof before) == 0)
         return;
@@ -178,15 +208,102 @@ static void crash_on_request(const rc3ds_input *input, rc3ds_crash *crashes)
               "assertion \"tick < 3\" failed: file \"probe_main.c\", line 1");
 }
 
+static rc3ds_recording_port open_recording(const rc3ds_live_port *live, game *values,
+                                           rc3ds_input *input, rc3ds_pacer *pacer,
+                                           rc3ds_crash *crashes)
+{
+    rc3ds_memory_range memory[GAME_MEMORY_RANGES_MOST + 1];
+    uint32_t count = game_memory_ranges(memory);
+    memory[count++] = (rc3ds_memory_range){(uint8_t *)values, sizeof *values};
+    return game_recording_open(&(recorded_game){
+        .memory = {memory, count},
+        .live = live,
+        .input = input,
+        .pacer = pacer,
+        .crash = crashes,
+    });
+}
+
+/* The game comes to the start of a frame, and runs it unless it holds there. */
+static void run_frame(simulation *sim)
+{
+    if (!sim->holding) {
+        uint32_t ended = game_recording_records();
+        game_recording_frame();
+        rc3ds_metrics_frame(&sim->metrics, now_us(), sim->values.frames * GPU_US_PER_FRAME);
+        rc3ds_metrics_name(&sim->metrics, ended);
+        rc3ds_state_frame(rc3ds_game_state(), rc3ds_pacer_started(&sim->pacer));
+        sim->holding = rc3ds_pacer_frame(&sim->pacer);
+        if (sim->holding)
+            rc3ds_metrics_held(&sim->metrics);
+    }
+    if (sim->holding)
+        sim->holding = rc3ds_pacer_holding(&sim->pacer);
+    if (!sim->holding) {
+        sim->values.frames++;
+        game_trace_frame(sim->values.frames);
+        scan_input(&sim->input, &sim->log);
+        crash_on_request(&sim->input, &sim->crashes);
+        spend_cpu(&sim->input, &sim->values.busy);
+        play(&sim->input, &sim->values);
+    }
+}
+
+/* A picture waits for the last frames that the game was told to run. */
+static uint32_t show_screens(void *context, rc3ds_screens_reader read, void *reader)
+{
+    simulation *sim = context;
+    while (rc3ds_pacer_ends_a_step(&sim->pacer) && !rc3ds_crash_happened(&sim->crashes))
+        run_frame(sim);
+    test_screens_show(game_recording_started() ? &sim->values.frames : NULL, read, reader);
+    return 0;
+}
+
+/* Work for the time that the game leaves over lets one more request go first. */
+static struct {
+    void (*work)(void *context);
+    void *context;
+    bool let_one_go;
+} put_off;
+
+static void put_work_off(void (*work)(void *context), void *context)
+{
+    put_off.work = work;
+    put_off.context = context;
+    put_off.let_one_go = false;
+}
+
+static void do_the_work_left(void)
+{
+    void (*work)(void *context) = put_off.work;
+    put_off.work = NULL;
+    if (work != NULL)
+        work(put_off.context);
+}
+
+static void do_work_in_its_turn(void)
+{
+    if (put_off.let_one_go)
+        do_the_work_left();
+    put_off.let_one_go = true;
+}
+
+static void host_leaves(void *probe)
+{
+    rc3ds_probe_host_leaves(probe);
+}
+
+static uint32_t glance_at_screens(void *context, rc3ds_screens_reader read, void *reader)
+{
+    simulation *sim = context;
+    test_screens_show(game_recording_started() ? &sim->values.frames : NULL, read, reader);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
-    static rc3ds_log log;
-    static rc3ds_input input;
-    static rc3ds_crash crashes;
-    static rc3ds_metrics metrics;
-    static rc3ds_pacer pacer;
-    bool holding = false;
-    static game values = {.speed = 1.5f, .scene = "title"};
+    static simulation sim;
+    bool paused = false;
     static rc3ds_probe probe;
     static rc3ds_endpoint endpoint;
     static rc3ds_keys keys;
@@ -196,22 +313,28 @@ int main(int argc, char **argv)
     if (!simulator_arguments(argc, argv, &port, &directory))
         return 2;
 
-    rc3ds_log_init(&log);
-    rc3ds_input_init(&input, (rc3ds_lock){NULL, NULL, NULL});
-    rc3ds_crash_init(&crashes);
-    rc3ds_metrics_init(&metrics, MICROSECONDS_PER_SECOND);
-    rc3ds_pacer_init(&pacer);
+    rc3ds_log_init(&sim.log);
+    rc3ds_input_init(&sim.input, (rc3ds_lock){NULL, NULL, NULL});
+    rc3ds_crash_init(&sim.crashes);
+    rc3ds_metrics_init(&sim.metrics, MICROSECONDS_PER_SECOND);
+    static const rc3ds_spare_time spare = {put_work_off, do_the_work_left};
+    static rc3ds_live_port live;
+    live = game_memory_open(directory, &sim.crashes);
     rc3ds_probe_config probe_config = {
-        .log = &log,
-        .screens = {test_screens_capture, NULL},
-        .input = &input,
-        .crash = &crashes,
-        .metrics = &metrics,
+        .log = &sim.log,
+        .screens = {show_screens, &sim, malloc, glance_at_screens, &spare},
+        .input = &sim.input,
+        .crash = &sim.crashes,
+        .metrics = &sim.metrics,
         .memory = {read_memory, NULL},
         .state = rc3ds_game_state(),
-        .pacer = &pacer,
+        .pacer = &sim.pacer,
+        .live = live,
+        .recording = open_recording(&live, &sim.values, &sim.input, &sim.pacer, &sim.crashes),
+        .profile = game_trace_open(&live),
+        .stops = game_stops_open(),
     };
-    watch(&values);
+    start_over(&sim.pacer, false, &sim.values);
     rc3ds_probe_init(&probe, &probe_config);
     snprintf(sd, sizeof sd, "%s/sd", directory);
     rc3ds_keys_init(&keys, sd, random_bytes);
@@ -228,6 +351,8 @@ int main(int argc, char **argv)
         .routes = probe.routes,
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {(const uint8_t *)NAME, sizeof NAME - 1},
+        .context = &probe,
+        .connection_closed = host_leaves,
     };
     if (!rc3ds_endpoint_open(&endpoint, &config) || !rc3ds_endpoint_discoverable(&endpoint)) {
         perror("listen");
@@ -236,38 +361,30 @@ int main(int argc, char **argv)
     printf("listening on 127.0.0.1:%u\n", rc3ds_endpoint_port(&endpoint));
     fflush(stdout);
 
-    say(&log, "probe simulator ready\n");
+    say(&sim.log, "probe simulator ready\n");
     uint64_t next_tick = now_ms() + TICK_MS;
     uint64_t next_scan = now_ms() + SCAN_MS;
     for (unsigned tick = 1; !rc3ds_probe_stop_requested(&probe);) {
-        rc3ds_metrics_wait_begin(&metrics, now_us());
+        rc3ds_metrics_wait_begin(&sim.metrics, now_us());
         rc3ds_endpoint_step(&endpoint, SCAN_MS);
-        rc3ds_metrics_wait_end(&metrics, now_us());
-        if (rc3ds_crash_happened(&crashes))
+        do_work_in_its_turn();
+        rc3ds_metrics_wait_end(&sim.metrics, now_us());
+        if (rc3ds_crash_happened(&sim.crashes))
             continue;
+        if (game_memory_started_over(&paused)) {
+            start_over(&sim.pacer, paused, &sim.values);
+            sim.holding = false;
+        }
+        if (game_recording_went())
+            sim.holding = false;
         if (now_ms() >= next_scan) {
             next_scan += SCAN_MS;
-            if (!holding) {
-                rc3ds_metrics_frame(&metrics, now_us(), values.frames * GPU_US_PER_FRAME);
-                rc3ds_state_frame(rc3ds_game_state());
-                holding = rc3ds_pacer_frame(&pacer);
-                if (holding)
-                    rc3ds_metrics_held(&metrics);
-            }
-            if (holding)
-                holding = rc3ds_pacer_holding(&pacer);
-            if (!holding) {
-                values.frames++;
-                scan_input(&input, &log);
-                crash_on_request(&input, &crashes);
-                spend_cpu(&input, &values.busy);
-                play(&input, &values);
-            }
+            run_frame(&sim);
         }
         if (now_ms() >= next_tick) {
             char line[32];
             snprintf(line, sizeof line, "tick %u\n", tick++);
-            say(&log, line);
+            say(&sim.log, line);
             next_tick += TICK_MS;
         }
     }

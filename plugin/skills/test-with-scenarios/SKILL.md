@@ -54,5 +54,5 @@ Launch paused, play input, then `step`: the game sees the input on the same fram
 ## Run it
 
 1. First run: `run_test(paths=[...], update_goldens=true)` records each missing golden image. Look at the recorded images before trusting them.
-2. Later runs: `run_test(paths=[...])`. A failure names the step and why, with the game's crash report, a screenshot of both screens and its last 20 lines of output.
+2. Later runs: `run_test(paths=[...], in_place=true)`. Where a scenario launches the game that already runs, the game starts over in its process instead, in a fraction of a second. Leave `in_place` out for a last run from a fresh process. A failure names the step and why, with the game's crash report, a screenshot of both screens and its last 20 lines of output.
 3. On the command line, `rc3ds test scenarios --junit results/rc3ds.xml` writes JUnit XML for CI and exits with status 1 on a failure.

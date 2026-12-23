@@ -1,6 +1,6 @@
 [project]
 name = "rc3ds"
-version = "0.3.0"
+version = "0.4.0"
 description = "Build, deploy and drive Nintendo 3DS homebrew on a real console"
 requires-python = ">=3.11"
 license = "MIT"
@@ -26,6 +26,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
+    "unicorn>=2.1",
 ]
 
 [build-system]
@@ -49,6 +50,10 @@ files = ["src", "tests"]
 [[tool.mypy.overrides]]
 module = ["lz4", "lz4.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["unicorn", "unicorn.*"]
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

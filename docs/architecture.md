@@ -17,7 +17,7 @@ In scope for v1:
 Out of scope for v1:
 
 - Titles that cannot be rebuilt (commercial games). They need code injected by a 3GX plugin or a replaced system module.
-- Video streaming. Screenshots are on demand.
+- Streaming every frame of a game that runs. The network and the console's processor allow a part of them; a film of a recorded game has them all, but is made afterwards.
 - `.3dsx` deployment. The path exists (`hb:ldr`) but is unproven from a CIA app.
 
 ## Constraints that shape the design
@@ -51,7 +51,7 @@ Consequence: control is split between a resident app that owns the console while
 |---|---|---|
 | `core` | C17 | Wire codec, framing, command dispatch. No libctru calls: everything reaches the platform through a small interface, so it also builds for the host. |
 | `agent` | C17 | Resident CIA. Installs and deletes titles through `am:net`, launches them by chainload, moves files, reports device state, draws its state and log on its screens, updates itself. |
-| `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, and returns to the agent on exit. |
+| `probe` | C17 | Static library linked into the game in development builds. Serves logs, screenshots, injected input, metrics, named state values and crash reports, changes the running game's code and variables, records it and takes it back, and returns to the agent on exit. |
 | `simulator` | C17 | `core` plus a POSIX platform layer. A Linux process that speaks the real protocol, for tests without hardware. |
 | host package | Python | One core used by a CLI and an MCP server. Build orchestration, transport client, image decoding, crash symbolication, test runner, first-install server with QR. |
 | plugin | Markdown, JSON | Claude Code plugin: MCP registration, skills, marketplace manifest. |
@@ -74,6 +74,8 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 | 10 | Titles are always installed with `AM_StartCiaInstallOverwrite` | Measured: it works whether or not the title exists and on the running title itself; a first install costs about 10 s more than an overwrite | Delete then install, as FBI does: pays the first-install cost every time |
 | 11 | The agent announces itself by UDP broadcast every 2 s; hosts also query | Measured: the console missed 38 of 40 broadcast queries, but every announcement arrived. Wi-Fi power saving makes a 3DS a poor receiver of broadcasts and a good sender | Query-only discovery, as 3dslink does: needs retries and still fails often |
 | 12 | Default port 33300, TCP and UDP | Unassigned by IANA | 17500: assigned to Dropbox LAN sync, which a PC on the test network was running |
+| 13 | A new build goes into the running game as the functions that differ, linked on the host from the ELF's own relocations | An install, a launch and a return cost 12.5 s and lose the game's state. The console only copies bytes and flushes caches | The game's logic in a shared library: changes how the game is written, and the 3DS has no loader for one in an application |
+| 14 | A recording keeps whole moments of the memory and, between them, the time and the input of each frame | Frames replay exactly when a game sees the same clock and the same buttons, so a moment every 30 frames reaches all of them | A copy of the memory each frame: no room, and no time to make it. The input alone: every step back would replay the game from its start |
 
 ## Protocol
 
@@ -95,6 +97,7 @@ Working name for the technical prefix: `rc3ds` (library `librc3ds.a`, CLI `rc3ds
 - A title that exits, the agent for a launch or the probe on its way back, ends the stream and waits up to 500 ms for the host to close its side before it resets the connection. Its last replies reach the host even over a slow link, and the title never waits longer on the socket service.
 - Message layouts live in `protocol/messages.toml`. `protocol/generate.py` turns it into field tables for one small codec per language; the generated files are committed and CI fails when they are out of date. Both test suites check the same golden bytes.
 - Discovery over UDP on the default port. A query is a bare `discover` request header; the agent answers with its card (role, build, title id, TCP port, user name) and also broadcasts the card as an event every 2 s. Datagrams that are not an exact query get no answer. Hosts take a fixed address instead when one is configured.
+- While it is connected, the host sends an empty datagram every 150 ms to the discard port of the console, where nobody listens. Without traffic the console's radio goes to sleep after some 300 ms, and what is sent then waits 120 ms at the median and over 400 at times. The MCP server goes on for a minute after each call.
 - Pairing and sealed sessions: the console serves only a host it was paired with, and every frame after `hello` is sealed. See [Sessions](#sessions).
 
 ## Launch and return
@@ -136,7 +139,9 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Return to the agent | A launch from the agent leaves the agent's title id in the deliver argument. The probe makes it the chainload target at start, so every normal exit of the game returns to the agent. A stop request makes the wrapped `aptMainLoop` return false: the game leaves its loop, runs its own cleanup, and `aptExit` jumps. A close ordered from the HOME Menu skips the jump. The wrapped `__libctru_exit` then ends the process with its heap still mapped, unless a homebrew loader started the game: threads the game left running, such as GSP's event thread after a crash, must never run on a freed stack, as [the soak found](research.md#exit-after-a-crash) |
 | Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
 | Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
-| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
+| Screenshots | The framebuffers that the game presented last, once the GPU is done, or those that `GSPGPU_ImportDisplayCaptureInfo` tells the display shows, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
+| Changes on the screens | `screen_changes` names a picture the host has, or none. The probe cuts both screens into stripes of eight columns, as the display's memory runs by columns, and takes a digest of 64 bits of each. It sends the stripes whose digest differs from that picture's, compressed as above, and a name for the new picture, which is a digest of all of them: equal screens have equal names. The first bytes come with the reply, so a small change takes one round trip. Asked for right after a `step`, it waits for the last of its frames, and shows what the game presented in it: the display takes that only at its next refresh |
+| Watching a game | A picture `at_leisure` takes no time from the game. A thread that goes after all of the game's own compares the screens, packs what changed and sends it, and writes the caches back 16 KB at a time, as nothing else runs while the system does that. Other requests are answered in between. When it takes half a second, or somebody needs what it holds, it goes as fast as the thread that serves. The frame on such a picture may be half drawn |
 | Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -180,7 +185,7 @@ A test drives the game from the host and checks what it shows, what it logs, the
 | Frame stepping | `frame_control` pauses the game, steps it a number of frames, or resumes it. The game stops at the start of the wrapped `aptMainLoop`, after the last frame was shown, and waits there for the next order. Input sequences are timed in scans, so a test that pauses, queues input and steps sees the same frames on every run. While paused the probe still serves screenshots, state, logs and stop. The HOME Menu still opens and returns, since the probe keeps running libctru's own loop while it holds. Paused time is a wait to the metrics and the frame that held it is marked, so it is left out of the summaries. The agent can launch a title paused before its first frame, through a flag in the launch argument |
 | Golden images | The host compares a screenshot with a PNG: a pixel differs when any channel differs by more than a tolerance, and the check fails when more pixels differ than allowed. Rectangles can be left out, for a clock or an animation. A failure writes the screenshot and a picture of the differences next to the golden. An update mode writes the golden instead. The PNG reader is pure Python, for 8-bit RGB and RGBA without interlacing, the form the host writes and image editors keep |
 | Scenarios | A TOML file lists the steps of one test: launch, input, wait a time or a number of frames, wait until a state value holds, pause and step, expect a state value, a screenshot, a log line or a metrics budget. The first step that fails ends the test, and the result carries its reason with the game's crash report, the last log lines and a screenshot. `rc3ds test` runs files or directories and can write JUnit XML for CI; `run_test` does the same for agents |
-| Hardware suite | pytest tests marked `hardware` run the whole loop on a console named by `RC3DS_HOST`: install, launch, logs, screenshots, input, crash, return, metrics, state, stepping and the demo's scenarios. CI runs the rest and skips them. The demo game gains watched values and a scene that holds still under stepping, so its goldens stay valid |
+| Hardware suite | pytest tests marked `hardware` run the whole loop on a console named by `RC3DS_HOST`: install, launch, logs, screenshots, input, crash, return, metrics, state, stepping and the demo's scenarios, then reload, start over and take back the hot reload example. CI runs the rest and skips them. The demo game gains watched values and a scene that holds still under stepping, so its goldens stay valid |
 
 Frame stepping holds the game's thread at a point the probe already owns. The risk is what the system does to a title that does not run its loop for minutes: the pull request that adds it checks a ten-minute pause on the console, with the HOME button pressed during the pause.
 
@@ -193,6 +198,123 @@ Pull requests, each validated on the console:
 5. Scenarios: the file format, the runner and `rc3ds test`
 6. The `game_state`, `step_frames` and `run_test` MCP tools, and documentation
 7. The hardware suite and the demo's scenarios
+
+## Changing a running game
+
+An install, a launch and the return to the agent cost [12.5 s](research.md#bench), and the game loses its state each time. The three parts below replace them while a game runs. They need nothing in the game's source: `probe.mk` compiles the game with flags that keep one function's code out of another's, and links it with its relocations.
+
+### Reload
+
+`rc3ds reload GAME.elf` compares a build with the one that runs and puts what changed into the game, between two frames.
+
+| Concern | How |
+|---|---|
+| What changed | The host reads both ELFs and compares each function and constant without the addresses in it, which move from build to build. A digest of the running code tells which build runs |
+| Link | Each changed function is linked at a new address, against the addresses of the build the game started from. That build keeps its place and its variables for as long as the process lives, and every reload starts again from it |
+| Jump | The old function's first instruction becomes a branch to an island beside the game's code, which jumps to the new one. There is room for 2048. An ARM branch reaches 32 MiB, and the heap lies further away. The old address stays the function's address, so callbacks and tables that hold it reach the new code |
+| Memory | New code goes to an arena in the game's heap, 64 KiB at a time, mapped with execute permission by `svcControlProcessMemory`. The game's own code is written through the uncached mapping of the physical memory that Luma3DS gives every process, so its pages keep their permission and a stray write of the game still faults |
+| Moment | The wrapped `aptMainLoop` applies the patch at the start of a frame, on the game's thread, once every address in it was checked. Then the data cache is flushed and the instruction cache invalidated |
+| Variables | They keep their values. One whose initial value changed gets the new one only if the game never set it, or if `--reset` names it |
+| After a crash | The registers at the start of every frame are kept. A game that crashed goes on from the start of that frame, with the new code |
+| Refused | What cannot change in place, such as the size of a structure or a variable, is refused before anything is written, with the reason. `rc3ds run` starts the new build instead |
+
+`rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source, through the ELF's debug information.
+
+### Starting over
+
+`rc3ds run GAME.elf` runs a build from its beginning. When it can, it does so in the process that runs: `aptMainLoop` returns false, `main` returns, the game's own variables get their first values, its C++ objects are constructed again and `main` is called once more. The variables of libctru's services stay, as they describe what the process has open; the host tells one kind from the other by the files in the debug information. When it cannot, `run` installs and launches the CIA beside the ELF. `rc3ds test --in-place` starts each scenario's game this way.
+
+### Recording
+
+`rc3ds record` keeps the game's past. `rc3ds rewind` takes the game back to a frame of it, `rc3ds replay` runs the same frames again, and `rc3ds rewind --to-change VARIABLE` finds the last frame that changed a variable.
+
+| Concern | How |
+|---|---|
+| Moments | Every 30 frames the probe keeps the game's memory: its variables, the heap in use, the linear memory in use and the stack of the main thread. Only the pages of 4 KiB that differ from the moment before take room, 16 MiB by default. When it runs out, old moments go. A digest of 64 bits tells whether a page differs, so the page kept is not read again: keeping a moment reads the game's memory once, as fast as the console can |
+| Journal | For every frame, the ticks that `svcGetSystemTick` gave the game and the state of its buttons, touch and circle pad |
+| Going back | The moment before the frame is put back, then the frames up to it run again without waiting for the display. They get the ticks and the buttons of the journal, so each comes out the same, bit for bit. If the game asks for them in another way than it did, the replay has strayed, and the status says at which frame |
+| Finding a change | The replay takes a CRC-32 of the variable at the start of each frame. The host walks back one moment at a time until a frame changed it |
+| Cost | Keeping a moment takes time in one frame. The next one is put off until keeping them takes at most a fiftieth of the game's time, and that frame is left out of the metrics. When the game goes on after it went back, a moment is kept at once if the one before is far, so going back again there replays little |
+| Reload and poke | What the host writes goes into every moment too, so a fix holds in the past. A loop over the frames before a crash shows each edit in the very situation that broke |
+| Sound | ndsp's channels go back with the game. The probe queues again the buffers that were playing |
+| Film | `rc3ds film` goes back to a frame and asks for a step and for what changed on the screens, frame after frame. The game waits for each picture, so none is lost, and it does not notice: it gets the time and the input of the journal |
+| What stays | The variables of libctru's services and of the probe, and the stacks of other threads: they describe what the process has open now |
+
+### Profiling
+
+`rc3ds profile` tells which functions of the running game take its time, with no other build. Of a recorded game, `--at` and `--slowest` profile a frame that it already ran.
+
+| Concern | How |
+|---|---|
+| Hook | The first instruction of each function becomes a branch to a stub that the host wrote for it: the stub calls the probe, runs the instruction that the branch took the place of, and goes on with the function. The probe puts its own address in place of the function's return address, so it hears when the function returns too |
+| Which functions | Those of the game's own files, and the library functions that they branch to. One whose first instruction only works where it is, or that a loop of its own jumps back to, is left out and named |
+| Trace | An event of 8 bytes, the tick and the function, as each is entered and left on the main thread. The host reads the list when the frames are over and rebuilds the calls |
+| Waits | The probe notes the game's waits for the GPU, the display and the system, so the profile tells work from waiting |
+| What the hooks cost | The probe hooks a function that does nothing and times it. The host takes that much out of every call |
+| An earlier frame | The game goes back to it, runs it with the hooks in, and goes back to where it was. The probe keeps the frame it leaves, so the game finds everything as it was, also after a reload. The probe keeps the CPU time of its last 1024 frames by their numbers, and so knows the slowest |
+
+### Blaming
+
+`rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last. It is made of the parts above, and the game needs no other build and no breakpoint.
+
+| Concern | How |
+|---|---|
+| The frame | The search of `rewind --to-change` finds the last frame that changed the variable |
+| The function | That frame runs with its functions hooked, and at each event the probe compares the variable, of up to 256 bytes, with what it was. A change goes into the trace with the new content, so the code that ran since the event before made it |
+| The instruction | The frame runs again, now with every store and every call of those functions marked: each becomes a branch to a stub that notes the mark and then does what the instruction did. The last mark before the change is the instruction that made it |
+| The line | The ELF gives the line of that instruction and the functions that it was built into |
+| Where the value is from | The compiler may put off a write until long after the line that it is of. The host follows the register that was stored back through the function, to the instructions that worked its content out, and tells their lines when they are others |
+| After a reload | The frames before it run with the new code, as in any replay. The lines told are those of the new code |
+| What cannot be marked | Nothing may come between `ldrex` and `strex`. A function that has them is told by its name and by the calls around the change |
+
+### Debugging
+
+`rc3ds gdb` speaks GDB's remote protocol on the host, to a `gdb` from devkitARM that knows nothing of the console. The processor's debug hardware is not used and the kernel is not asked to debug the process: the game stops because it calls the probe, and goes back because it is recorded.
+
+| Concern | How |
+|---|---|
+| A place to stop | The instruction there becomes a branch to a stub that the host wrote. The stub asks the probe, which keeps the game's thread waiting, or lets it run the instruction that the branch took the place of. Such a place costs nothing until the game comes by it |
+| A step forwards | The host reads the instruction, works out where it leads from the registers, and has the game stop there. A few requests go in one batch, and the probe answers once the game has stopped |
+| A position | The frame, and how many times the game came by an address since the frame started. The frame runs the same way every time, so the game can be taken to any position again |
+| A step back | The probe goes to the start of the frame and runs it again, with the places that may come right before noted: the last one passed is where the step back ends. Where only one instruction can come before, the host knows it without that |
+| `reverse-continue` | The same with the breakpoints as places, in this frame, then in the frames from one kept moment to the next, further and further back |
+| `watch` | The probe compares what is watched, up to 8 ranges and 256 bytes, wherever the game comes by a place and at the start of each frame. When a change is seen the first time, the parts of `rc3ds blame` find the instruction that made it. It becomes a place, as does what follows it, so from then on the game runs at full speed and stops exactly there |
+| `watch`, backwards | The recording finds the last frame that changed the range, and a replay of that frame the last change in it |
+| A crash | The frame that crashed runs again up to the instruction that crashes, and the game waits before it. Its registers and variables are those of the crash, and the game is still alive |
+| When it leaves | The branches come out and the game runs on. If the host is gone without a word, the probe lets go of the game by itself |
+
+### The studio
+
+`rc3ds studio` serves a web page from the host. Its server, its page and what connects them are this project's own and add no dependency.
+
+| Concern | How |
+|---|---|
+| Live screens | The host asks for what changed on the screens up to 30 times a second, [at leisure](#probe), and passes the console's own compressed stripes on. The page decompresses them, so the host spends next to nothing. A page that cannot keep up, or that opens later, gets a whole picture |
+| Scrubbing | The slider asks for the frame under it. While the console is on its way there, the places the slider passes are skipped but the last |
+| Orders | Each is one request, answered with what came of it or why it failed. What moves the game to another frame waits for whatever moves it already |
+| Who may use it | It listens on this host only, unless told otherwise. The link carries a random key after its `#`, which browsers send to no server; the page sends it with every request, and without it the server serves only the page's own files. So another site that is open in the browser can do nothing. The page runs no script but its own. Unlike what goes to the console, HTTP is not sealed: with `--address 0.0.0.0`, whoever listens on the network can take the key |
+| Sharing the console | The console serves one client at a time. The program that stays connected listens on a UNIX socket in a directory of the user, and `rc3ds` programs look there first. Their requests go to the console between its own, in their order. A picture is asked for and read whole before anyone asks for another, as the console keeps the rest of only one. If a program leaves an install, a file or breakpoints behind, the one that shares calls them off, as the console does when a client of its own leaves |
+| Taking turns | Programs that share a console could spoil each other's work: one hooks a function that another replaces, or rewinds a game that another films. What changes the game's code or its variables, holds it, lets it run or takes it to another frame first takes a lock on a file beside the socket, for as long as it works: a reload for a tenth of a second, a debugger for its whole session. Whoever waits longer than 15 s is told so |
+
+### Limits
+
+- A reload does not follow C++ exceptions through the code it replaced, and objects on the heap keep the layout they had.
+- To start over, a game must return from `main` when `aptMainLoop` returns false, as devkitPro's template does.
+- Video memory, files, the network and what the game's own threads do are not recorded. A thread that starts or ends begins the recording anew.
+- A game's own threads do not go back with it: their registers and what the kernel holds for them stay as they are. One that held a lock, or waited for one, at the moment the game goes back to finds the lock as it was then. The recording also misses threads made with `svcCreateThread` instead of libctru's `threadCreate`.
+- An `aptHook` added after a moment is gone from the game that goes back to it.
+- The end of a sound buffer comes from the DSP at its own time. A game that decides by it may stray in a replay.
+- A game that crashed on another thread than its main one can only be stopped.
+- A profile sees the main thread only. A function that the compiler built into its caller counts as part of it.
+- A debugger stops the main thread only, and the game's other threads run on while it is stopped. So does the console: the HOME button waits until the game goes on.
+- It cannot stop between `ldrex` and `strex`, in Thumb code, or in a game whose functions were reloaded: install and launch that build to debug it. A step over a call to a function that it cannot stop in runs all of it.
+- `$pc` and `$sp` cannot be written.
+- `watch` tells of a change by another thread or the system at the start of the next frame. Going back, a frame that changes a value and changes it back again is not seen.
+- Blame sees the main thread only too. It says so when nothing there made the change: another thread did, or the system. A write by a library function that the game calls is told as the line of the call.
+
+### Status
+
+All of it runs in the simulator's tests, in Azahar, and [on a console](research.md#changing-a-running-game), where the `hardware` tests change, crash, record and take back the example game.
 
 ## Release
 
@@ -286,6 +408,13 @@ Few task-level tools, each returning a short structured result:
 | `build` | Runs the project build, returns artifacts or compiler diagnostics |
 | `deploy` | Installs a CIA and optionally launches it |
 | `launch`, `stop` | Start a title, return to the agent |
+| `run_game`, `reload_game` | Run a build from its beginning, or put it into the game that runs |
+| `read_variables`, `set_variable` | Any variable, by its name in the source |
+| `record_game`, `rewind_game`, `replay_game` | Record the game, take it back to a frame, a time ago or a variable's last change, and play it again |
+| `show_frames`, `film_game` | Several frames of the recorded game in one image, or a video with all of them |
+| `profile_game` | Which functions took the time of the next frames, or of the slowest one recorded, and who called them |
+| `blame_variable` | Which lines last changed a variable of the recorded game, from which value to which, and who called them |
+| `debug_game` | What GDB prints for a list of its commands, which may go backwards. Only commands that look at the game or move it are taken, as GDB could run any program of the host |
 | `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
 | `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
 | `logs` | Buffered output since a cursor |
@@ -324,6 +453,9 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Return from game to agent | 3.1 s | no regression |
 | Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
+| A changed build into the running game | 71 ms, against 12.0 s to return, install and launch | under 500 ms |
+| Watching a running game in the studio | 1 frame in 2,900 late while the game leaves 3 ms of each over, 1 in 25 when it leaves 1 ms | under 1% while the game leaves 3 ms |
+| Recording a game | 0.04 ms a frame, and 33 ms in one frame of about a hundred, when it keeps a moment: 2.2% of the time of the example game | under 2% of its time |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
 
@@ -346,7 +478,8 @@ Each phase is a series of small pull requests into `develop`.
 | 7 Release | Done 2026-12-08: pairing, sealed sessions, self-update, an hour of soak, skills, the plugin and its marketplace, v0.1.0 | yes |
 | 8 Optimization | Done 2026-12-08: the bench, a faster agent loop and file reads, 384 KiB less of the game's heap, faster input waits, clearer errors and tighter skills, v0.2.0 | yes |
 | 9 Branding | Done 2026-12-11: the agent's icon, banner and banner sound, its top screen and bottom log, screenshots of the agent, the last replies before a title exits, v0.3.0 | yes |
-| Later | Azahar backend, GDB bridge, 3GX probe for titles without source, `.3dsx` path | |
+| 10 Changing a running game | Done 2026-12-23: reload, starting over, any variable by name, recording and going back, the profiler, who changed a variable, GDB forwards and backwards, films, the studio, one connection for many programs, v0.4.0 | yes |
+| Later | Azahar backend, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes
 
