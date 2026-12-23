@@ -6,6 +6,7 @@
 
 - Tells which frames were late by the refreshes of the screen that the game waited for and those that went by. A frame used to be late when it took over 17.55 ms, so every frame of a game at 30 fps was, and so were some of a game at 60 whose work varies.
 - Takes 15 KB less of the game's memory.
+- Holds up no frame while it answers. What a large reply takes to encrypt is done in the time that the game leaves over: reading the frame times or 64 KB of memory from a game that works for 12 of its 16.7 ms made one frame late each time.
 
 ### Host
 
