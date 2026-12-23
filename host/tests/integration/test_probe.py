@@ -170,12 +170,12 @@ def test_stop_fails_when_the_agent_does_not_come_back(
     assert "no agent answered at 127.0.0.1" in capsys.readouterr().err
 
 
-def test_stop_refuses_the_agent_itself(
+def test_stop_has_nothing_to_do_when_the_agent_runs(
     simulator_port: int, simulator_state: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run(simulator_port, "stop") == 1
+    assert run(simulator_port, "stop") == 0
 
-    assert "not a game that links the probe" in capsys.readouterr().err
+    assert capsys.readouterr().out == "no game runs: the agent answers already\n"
     assert not (simulator_state / "events.log").exists()
 
 

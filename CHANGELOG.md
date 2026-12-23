@@ -6,6 +6,10 @@
 
 - No longer slows down a game written in C++. `probe.mk` had kept the short methods that its headers define as calls, so that `rc3ds reload` could replace them: a loop over 300 objects took 5.02 ms on an Old 3DS XL, and takes 1.77 ms now, the same as without the probe's flags. A reload replaces the functions that such a method is part of. Games in C were not affected.
 
+### Host
+
+- `rc3ds stop` and `stop_game` succeed when no game runs and the agent answers, so a script can start with one. They used to fail.
+
 ## 0.5.0, 2026-12-23
 
 What the first game developed with rc3ds in earnest asked for: a console that several projects share, files of the SD card while the game runs, and late frames told at any pace. And what the host asks for no longer costs the game a frame. On an Old 3DS XL, a game that works for 14.7 of its 16.7 ms had 8 to 13% of its frames late while the host read its frame times or its memory over and over, and now has none. The figures are in [research](docs/research.md#large-replies). A game has to be built again with this version's probe; the agent has to be updated only for the path that stopped the console.
