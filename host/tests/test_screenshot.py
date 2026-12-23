@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import random
 from typing import cast
 
@@ -53,11 +54,15 @@ class Console:
         self.top = top
         self.bottom = bottom
         self.sent: list[int] = []
+        self.picture = asyncio.Lock()
         self._shown: list[bytes] = []
         self._picture = 0
         self._block = b""
 
-    async def request(self, message: Message, _: type[Message]) -> Message:
+    def post(self, message: Message, _: type[Message]) -> asyncio.Task[Message]:
+        return asyncio.create_task(self._answer(message))
+
+    async def _answer(self, message: Message) -> Message:
         assert isinstance(message, ScreenChangesRequest)
         top, bottom = self.top.stripes(), self.bottom.stripes()
         now = top + bottom
@@ -150,10 +155,29 @@ async def test_a_block_that_does_not_hold_its_stripes_leaves_no_picture() -> Non
     assert console.sent[-1] == 9
 
 
+async def test_a_picture_may_be_taken_before_the_last_is_developed() -> None:
+    console, mirror = a_console(PixelFormat.BGR8, PixelFormat.RGB565), Mirror()
+    first = await mirror.take(cast(Connection, console))
+    before = console.top.rgb()
+    console.top.pixels[0] = 9
+
+    second = await mirror.take(cast(Connection, console), then=lambda: console.sent.append(-1))
+
+    assert mirror.develop(first).top.rgb == before
+    assert mirror.develop(second).top.rgb == console.top.rgb()
+    assert console.sent == [9, -1, 1]
+
+
 async def test_a_refusal_is_told() -> None:
     class Refuses:
-        async def request(self, *_: object) -> None:
-            raise RemoteError(ErrorCode.OPERATION_FAILED, "could not read the screens")
+        picture = asyncio.Lock()
+
+        def post(self, *_: object) -> asyncio.Future[Message]:
+            refusal: asyncio.Future[Message] = asyncio.get_running_loop().create_future()
+            refusal.set_exception(
+                RemoteError(ErrorCode.OPERATION_FAILED, "could not read the screens")
+            )
+            return refusal
 
     with pytest.raises(RemoteError, match="could not read"):
         await Mirror().look(cast(Connection, Refuses()))

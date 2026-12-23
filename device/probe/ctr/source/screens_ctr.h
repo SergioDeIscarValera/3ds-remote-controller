@@ -8,6 +8,9 @@
    for it. When the game does not reach its main loop in time, reads them itself. */
 uint32_t ctr_screens_show(void *pacer, rc3ds_screens_reader read, void *reader);
 
+/* A rc3ds_screen_source's glance. */
+uint32_t ctr_screens_glance(void *context, rc3ds_screens_reader read, void *reader);
+
 /* Memory for its pixels, which the game's allocator never hears of. */
 void *ctr_screens_allocate(size_t size);
 

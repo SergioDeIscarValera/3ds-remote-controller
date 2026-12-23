@@ -68,6 +68,7 @@ from rc3ds.reload import Reloader
 from rc3ds.screenshot import Mirror, Screen
 from rc3ds.target import TargetError
 from rc3ds.toolchain import ToolchainError
+from rc3ds.turns import turn
 from rc3ds.variables import VariableError, Variables
 
 CLIENT_NAME = "rc3ds-mcp"
@@ -740,10 +741,9 @@ async def play_input(
         await probe.play_input(parsed)
         if not wait and not screenshot:
             return [TextContent(type="text", text=f"playing {describe_steps(parsed)}")]
-        if not await probe.runs_freely():
+        if not await probe.plays_out_input():
             queued = f"queued {describe_steps(parsed)}: {HELD_INPUT}"
             return [TextContent(type="text", text=queued)]
-        await probe.wait_for_input()
         played = f"played {describe_steps(parsed)}, in {time.monotonic() - started:.2f} s"
         result: list[TextContent | Image] = [TextContent(type="text", text=played)]
         if screenshot:
@@ -983,7 +983,7 @@ async def set_variable(
     host: Host = None,
 ) -> str:
     """Change a variable of the running game at once, to try a value or reach a situation."""
-    async with _game(host) as (probe, hello):
+    async with _game(host) as (probe, hello), turn(probe.connection):
         variables = await Variables.of(probe, hello.title_id)
         before = await variables.show(name)
         await variables.set(name, value)
@@ -1251,8 +1251,9 @@ async def debug_game(
     """
     async with _game(host) as (probe, hello):
         gdb_script.check(commands)
-        stopped = await Debugger.attach(probe, hello.title_id)
-        return await gdb_script.run(*stopped, commands, seconds=seconds)
+        async with turn(probe.connection):
+            stopped = await Debugger.attach(probe, hello.title_id)
+            return await gdb_script.run(*stopped, commands, seconds=seconds)
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))

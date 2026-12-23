@@ -7,9 +7,7 @@ pixels from the bottom of the screen up.
 from __future__ import annotations
 
 import struct
-import sys
 import zlib
-from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache, lru_cache
@@ -76,53 +74,59 @@ def screen_image(data: bytes, pixel_format: PixelFormat, width: int, height: int
         raise ProtocolError(
             f"{len(data)} bytes cannot hold a {width}x{height} screen in {pixel_format.name}"
         )
-    if pixel_format in _CHANNEL_OFFSETS:
-        return Image(width, height, _rows_of_bytes(data, pixel_format, width, height))
-    return Image(width, height, _rows_of_halfwords(data, pixel_format, width, height))
+    return Image(width, height, _rows(_channels(data, pixel_format), width, height))
 
 
-def _rows_of_bytes(data: bytes, pixel_format: PixelFormat, width: int, height: int) -> bytes:
-    size = pixel_size(pixel_format)
-    column = height * size
+def _channels(data: bytes, pixel_format: PixelFormat) -> tuple[bytes, bytes, bytes]:
+    """The red of every pixel, then the green, then the blue."""
+    offsets = _CHANNEL_OFFSETS.get(pixel_format)
+    if offsets is None:
+        low, high = data[::2], data[1::2]
+        red, green, blue = (
+            _either(high.translate(of_high), low.translate(of_low))
+            for of_high, of_low in _halfword_channels(pixel_format)
+        )
+    else:
+        red, green, blue = (data[offset :: pixel_size(pixel_format)] for offset in offsets)
+    return red, green, blue
+
+
+def _rows(channels: tuple[bytes, bytes, bytes], width: int, height: int) -> bytes:
     row_length = width * _RGB
     rgb = bytearray(row_length * height)
     for y in range(height):
-        start = (height - 1 - y) * size
-        row_start = y * row_length
-        for channel, offset in enumerate(_CHANNEL_OFFSETS[pixel_format]):
-            first = start + offset
-            rgb[row_start + channel : row_start + row_length : _RGB] = data[
-                first : first + width * column : column
-            ]
+        row = slice(y * row_length, (y + 1) * row_length)
+        for index, channel in enumerate(channels):
+            rgb[row.start + index : row.stop : _RGB] = channel[height - 1 - y :: height]
     return bytes(rgb)
 
 
-def _rows_of_halfwords(data: bytes, pixel_format: PixelFormat, width: int, height: int) -> bytes:
-    values = array("H", data)
-    if sys.byteorder == "big":
-        values.byteswap()
-    colours = _halfword_colours(pixel_format)
-    return b"".join(
-        colours[value]
-        for y in range(height)
-        for value in values[height - 1 - y : height * width : height]
-    )
+def _either(one: bytes, other: bytes) -> bytes:
+    """The bits that are set in either, of two runs of one length."""
+    bits = int.from_bytes(one, "little") | int.from_bytes(other, "little")
+    return bits.to_bytes(len(one), "little")
 
 
 @cache
-def _halfword_colours(pixel_format: PixelFormat) -> tuple[bytes, ...]:
-    return tuple(_halfword_colour(pixel_format, value) for value in range(1 << 16))
+def _halfword_channels(pixel_format: PixelFormat) -> tuple[tuple[bytes, bytes], ...]:
+    """For each channel, the bits of it that come from each high byte, and from each low one."""
+    high = (_halfword_colour(pixel_format, byte << 8) for byte in range(256))
+    low = (_halfword_colour(pixel_format, byte) for byte in range(256))
+    return tuple(
+        (bytes(of_high), bytes(of_low))
+        for of_high, of_low in zip(zip(*high, strict=True), zip(*low, strict=True), strict=True)
+    )
 
 
-def _halfword_colour(pixel_format: PixelFormat, value: int) -> bytes:
+def _halfword_colour(pixel_format: PixelFormat, value: int) -> tuple[int, int, int]:
     if pixel_format == PixelFormat.RGB565:
         red, green, blue = value >> 11, value >> 5 & 0x3F, value & 0x1F
-        return bytes((_widen(red, 5), _widen(green, 6), _widen(blue, 5)))
+        return _widen(red, 5), _widen(green, 6), _widen(blue, 5)
     if pixel_format == PixelFormat.RGB5A1:
         red, green, blue = value >> 11, value >> 6 & 0x1F, value >> 1 & 0x1F
-        return bytes((_widen(red, 5), _widen(green, 5), _widen(blue, 5)))
+        return _widen(red, 5), _widen(green, 5), _widen(blue, 5)
     red, green, blue = value >> 12, value >> 8 & 0xF, value >> 4 & 0xF
-    return bytes((_widen(red, 4), _widen(green, 4), _widen(blue, 4)))
+    return _widen(red, 4), _widen(green, 4), _widen(blue, 4)
 
 
 def _widen(value: int, bits: int) -> int:

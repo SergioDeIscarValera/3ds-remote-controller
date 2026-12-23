@@ -17,14 +17,22 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
 
-from rc3ds import ownership
+from rc3ds import arm, ownership
 from rc3ds.arena import Arena, Staged, stage_patch, stage_start
 from rc3ds.builds import Builds
+from rc3ds.connection import Connection
 from rc3ds.dwarf import Dwarf
 from rc3ds.image import Image, ImageError, Item, Key, Kind
+from rc3ds.leftovers import Leftovers
 from rc3ds.probe import Probe
-from rc3ds.protocol.messages import CrashReportResponse, GameRestartRequest, LiveInfoResponse
+from rc3ds.protocol.messages import (
+    CrashReportResponse,
+    GameRestartRequest,
+    LiveInfoResponse,
+    MemoryCopy,
+)
 from rc3ds.relink import NewValue, Placed, Plan, Relink, Running
+from rc3ds.turns import in_turn
 
 AnswerT = TypeVar("AnswerT")
 DoneT = TypeVar("DoneT")
@@ -34,6 +42,7 @@ RELOADABLE = "__rc3ds_reload__"
 ARENA_SIZE = 64 * 1024
 """How much memory a reload takes at least, so that the next ones need take none."""
 _MOST_RUNS = 16
+_LEFT = ".left"
 _MOST_NAMES = 5
 _WATCH_SECONDS = 0.05
 _MOST_SECONDS_TO_END = 10.0
@@ -168,6 +177,10 @@ class Reloader:
         return cls(probe, builds, Run(info.run, started.digest, started.digest), started)
 
     @property
+    def connection(self) -> Connection:
+        return self._probe.connection
+
+    @property
     def run(self) -> Run:
         return self._run
 
@@ -181,6 +194,7 @@ class Reloader:
         """The build whose functions run now."""
         return self._loaded
 
+    @in_turn
     async def load(self, elf: Path, *, reset: Collection[str] = ()) -> Reloaded:
         """Makes the game run a build from its next frame on, and go on if it had crashed.
 
@@ -188,6 +202,8 @@ class Reloader:
         set, which get the build's initial value.
         """
         began = time.perf_counter()
+        self._catch_up()
+        await self.give_back()
         asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
         (info, crash), relink = await _meanwhile(asked, partial(self._compare, elf))
         new = relink.new
@@ -214,10 +230,13 @@ class Reloader:
             seconds=time.perf_counter() - began,
         )
 
+    @in_turn
     async def start_over(self, elf: Path | None = None, *, paused: bool = False) -> StartedOver:
         """Runs a build from its beginning, in the process of the game that runs: the one
         that runs already, unless it is given another."""
         began = time.perf_counter()
+        self._catch_up()
+        await self.give_back()
         asked = asyncio.gather(self._probe.live_info(), self._probe.crash_report())
         (info, crash), relink = await _meanwhile(
             asked, partial(self._compare, elf, starts_over=True)
@@ -246,6 +265,30 @@ class Reloader:
             size=len(staged.data),
             seconds=time.perf_counter() - began,
         )
+
+    @property
+    def leftovers(self) -> Leftovers:
+        return Leftovers(_run_path(self._builds, self._run.run).with_suffix(_LEFT))
+
+    async def give_back(self) -> None:
+        """Puts the instructions back that a program had taken the place of when it ended. For
+        whoever is at work on the game alone."""
+        left = self.leftovers.instructions
+        if not left:
+            return
+        size = arm.WORD_SIZE
+        place = await self.lend(struct.pack(f"<{len(left)}I", *left.values()))
+        await self._probe.patch_memory(
+            [MemoryCopy(at, place + index * size, size) for index, at in enumerate(left)]
+        )
+        self.leftovers.forget()
+
+    def _catch_up(self) -> None:
+        """Another program may have reloaded the game since."""
+        run = load_run(self._builds, self._run.run)
+        loaded = None if run is None else self._builds.read(run.loaded)
+        if run is not None and loaded is not None:
+            self._run, self._loaded = run, loaded
 
     def _compare(self, elf: Path | None, *, starts_over: bool = False) -> Relink:
         new = self._loaded if elf is None else self._builds.keep(elf)
@@ -475,6 +518,7 @@ def save_run(builds: Builds, run: Run) -> None:
     runs = sorted(path.parent.glob("run-*.json"), key=lambda each: each.stat().st_mtime)
     for old in runs[:-_MOST_RUNS]:
         old.unlink(missing_ok=True)
+        old.with_suffix(_LEFT).unlink(missing_ok=True)
 
 
 def _run_path(builds: Builds, run: int) -> Path:

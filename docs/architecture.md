@@ -139,8 +139,9 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Return to the agent | A launch from the agent leaves the agent's title id in the deliver argument. The probe makes it the chainload target at start, so every normal exit of the game returns to the agent. A stop request makes the wrapped `aptMainLoop` return false: the game leaves its loop, runs its own cleanup, and `aptExit` jumps. A close ordered from the HOME Menu skips the jump. The wrapped `__libctru_exit` then ends the process with its heap still mapped, unless a homebrew loader started the game: threads the game left running, such as GSP's event thread after a crash, must never run on a freed stack, as [the soak found](research.md#exit-after-a-crash) |
 | Input | The wrapped `hidScanInput` and getters merge injected buttons, touch and circle pad with the real ones, then derive pressed and released keys from the merged state. Sequences are timed in scans, one per frame in a typical game |
 | Logs | stdout and stderr also go to a ring buffer, and still reach the game's console. The host reads them from a cursor or receives them as events |
-| Screenshots | `GSPGPU_ImportDisplayCaptureInfo` gives the displayed framebuffers, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
-| Changes on the screens | `screen_changes` names a picture the host has, or none. The probe cuts both screens into stripes of eight columns, as the display's memory runs by columns, and takes a digest of 64 bits of each. It sends the stripes whose digest differs from that picture's, compressed as above, and a name for the new picture, which is a digest of all of them: equal screens have equal names. The first bytes come with the reply, so a small change takes one round trip. Asked for right after a `step`, it waits for the last of its frames |
+| Screenshots | The framebuffers that the game presented last, once the GPU is done, or those that `GSPGPU_ImportDisplayCaptureInfo` tells the display shows, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
+| Changes on the screens | `screen_changes` names a picture the host has, or none. The probe cuts both screens into stripes of eight columns, as the display's memory runs by columns, and takes a digest of 64 bits of each. It sends the stripes whose digest differs from that picture's, compressed as above, and a name for the new picture, which is a digest of all of them: equal screens have equal names. The first bytes come with the reply, so a small change takes one round trip. Asked for right after a `step`, it waits for the last of its frames, and shows what the game presented in it: the display takes that only at its next refresh |
+| Watching a game | A picture `at_leisure` takes no time from the game. A thread that goes after all of the game's own compares the screens, packs what changed and sends it, and writes the caches back 16 KB at a time, as nothing else runs while the system does that. Other requests are answered in between. When it takes half a second, or somebody needs what it holds, it goes as fast as the thread that serves. The frame on such a picture may be half drawn |
 | Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -281,6 +282,19 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | `watch`, backwards | The recording finds the last frame that changed the range, and a replay of that frame the last change in it |
 | A crash | The frame that crashed runs again up to the instruction that crashes, and the game waits before it. Its registers and variables are those of the crash, and the game is still alive |
 | When it leaves | The branches come out and the game runs on. If the host is gone without a word, the probe lets go of the game by itself |
+
+### The studio
+
+`rc3ds studio` serves a web page from the host. Its server, its page and what connects them are this project's own and add no dependency.
+
+| Concern | How |
+|---|---|
+| Live screens | The host asks for what changed on the screens up to 30 times a second, [at leisure](#probe), and passes the console's own compressed stripes on. The page decompresses them, so the host spends next to nothing. A page that cannot keep up, or that opens later, gets a whole picture |
+| Scrubbing | The slider asks for the frame under it. While the console is on its way there, the places the slider passes are skipped but the last |
+| Orders | Each is one request, answered with what came of it or why it failed. What moves the game to another frame waits for whatever moves it already |
+| Who may use it | It listens on this host only, unless told otherwise. The link carries a random key after its `#`, which browsers send to no server; the page sends it with every request, and without it the server serves only the page's own files. So another site that is open in the browser can do nothing. The page runs no script but its own. Unlike what goes to the console, HTTP is not sealed: with `--address 0.0.0.0`, whoever listens on the network can take the key |
+| Sharing the console | The console serves one client at a time. The program that stays connected listens on a UNIX socket in a directory of the user, and `rc3ds` programs look there first. Their requests go to the console between its own, in their order. A picture is asked for and read whole before anyone asks for another, as the console keeps the rest of only one. If a program leaves an install, a file or breakpoints behind, the one that shares calls them off, as the console does when a client of its own leaves |
+| Taking turns | Programs that share a console could spoil each other's work: one hooks a function that another replaces, or rewinds a game that another films. What changes the game's code or its variables, holds it, lets it run or takes it to another frame first takes a lock on a file beside the socket, for as long as it works: a reload for a tenth of a second, a debugger for its whole session. Whoever waits longer than 15 s is told so |
 
 ### Limits
 
@@ -439,7 +453,8 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Return from game to agent | 3.1 s | no regression |
 | Agent screens per idle frame | 5.2 µs; a redraw, only on a change, 2.5 ms | under 1% of a 16.7 ms frame |
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
-| A changed build into the running game | 187 ms, against 11.8 s to return, install and launch | under 500 ms |
+| A changed build into the running game | 71 ms, against 12.0 s to return, install and launch | under 500 ms |
+| Watching a running game in the studio | 1 frame in 2,900 late while the game leaves 3 ms of each over, 1 in 25 when it leaves 1 ms | under 1% while the game leaves 3 ms |
 | Recording a game | 0.04 ms a frame, and 33 ms in one frame of about a hundred, when it keeps a moment: 2.2% of the time of the example game | under 2% of its time |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:

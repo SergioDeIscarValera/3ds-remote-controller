@@ -2,7 +2,7 @@
 
 ## 0.4.0, not released
 
-A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.19 s, where stopping, installing and launching it takes 11.8 s; starting over takes 0.21 s; going 60 frames back, 0.20 s. The figures are in [research](docs/research.md#changing-a-running-game).
+A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.07 s, where stopping, installing and launching it takes 12.0 s; starting over takes 0.10 s; going 60 frames back, 0.10 s; a picture of both screens, 0.08 s. The figures are in [research](docs/research.md#changing-a-running-game).
 
 ### Probe
 
@@ -12,7 +12,8 @@ A change no longer costs an install. A new build goes into the game while it run
 - Goes on from the start of the frame that crashed, once the host has put a fix in.
 - Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
 - Sends only what changed on the screens since the picture that the host has. It is as fast as the console can compare: eight columns at a time, by a digest.
-- Gives the picture of the last frame that a `step` ran when both are asked for together.
+- Gives the picture of the last frame that a `step` ran when both are asked for together, also on a console, whose display shows it only at its next refresh.
+- Takes no time from a game that is only watched: the studio's pictures are made in the time that the game leaves over. A game that works for 13 of its 16.7 ms lost half of its frames to them at first, and now 1 in 2,900.
 - Reads and writes the game's memory for the host.
 - Notes when the game enters and leaves the functions that the host hooked, when it waits, and when a variable changes in between.
 - `probe.mk` compiles the game so that its functions can be replaced one by one. `RC3DS_RELOAD := no` turns it off.
@@ -24,6 +25,9 @@ A change no longer costs an install. A new build goes into the game while it run
 - `rc3ds run GAME.elf` runs a build from its beginning, in the process that runs when it can and with an install when it cannot. `--record` records it from its first frame.
 - `rc3ds peek` and `rc3ds poke` read and set any variable by its name in the source: `player.position.x`, `enemies[2]`.
 - `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
+- `rc3ds studio [GAME.elf]` opens a page in the browser with the live screens, frame times, variables and log of the running game. It plays, holds, steps, records, rewinds, loops, films, profiles and edits it, puts every new build of the ELF into it, and shows where it crashed.
+- Programs of one user share the console: while the studio is open, commands and agents go through its connection instead of waiting for it to end.
+- A command that is ended by Ctrl-C, by `SIGTERM` or with its terminal leaves the game in order. What a debugger or a profiler that was killed left in the game's code, the next command takes out.
 - `rc3ds film FILE` makes a video of a recorded game with every one of its frames, at the rate it ran, as an animated PNG or whatever ffmpeg writes.
 - `rc3ds profile` shows which functions of the running game take its time, without another build. `--slowest` and `--at` profile a frame that the recorded game already ran.
 - `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.

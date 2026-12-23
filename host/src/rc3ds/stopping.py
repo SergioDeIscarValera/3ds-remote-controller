@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import struct
-import zlib
-from collections.abc import Awaitable, Iterable, Sequence
+from collections.abc import Awaitable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
-from rc3ds import arm
 from rc3ds.hooks import MOST_STOP_SIZE, Stops, lay_out_stops
 from rc3ds.probe import MOST_FRAMES_A_STEP, Probe
 from rc3ds.program import DebuggerError, Program
@@ -22,7 +20,6 @@ from rc3ds.protocol.messages import (
     AddressRange,
     CrashReportResponse,
     FrameAction,
-    MemoryCopy,
     StopsSetRequest,
     StopsStatusResponse,
 )
@@ -112,12 +109,23 @@ class _Order:
         return Pass(self.stops.places[place - 1].address, frame, passes) if place else None
 
 
+class Notes(Protocol):
+    """Where a debugger tells which instructions its jumps take the place of."""
+
+    def note(self, instructions: Mapping[int, int]) -> None:
+        """Adds those at some addresses."""
+
+    def forget(self) -> None:
+        """The game has its own again."""
+
+
 class Stopper:
     """Asks the probe of a recorded game to stop it, and lets it go on."""
 
-    def __init__(self, probe: Probe, program: Program) -> None:
+    def __init__(self, probe: Probe, program: Program, notes: Notes) -> None:
         self._probe = probe
         self._program = program
+        self._notes = notes
         self._rooms: list[_Room] = []
         self._order = _Order()
         self._stopped_in: _Room | None = None
@@ -138,25 +146,6 @@ class Stopper:
         ]
         self.loop = info.loop
         await self.disarm()
-
-    async def undo_what_was_left(self) -> None:
-        """Takes out the jumps of a debugger that left without a word."""
-        code = self._program.code
-        if await self._probe.digest_memory(code.address, len(code.data)) == zlib.crc32(code.data):
-            return
-        running = await self._probe.read_memory(code.address, len(code.data))
-        changed = self._program.jumps_out(running)
-        room = self._rooms[0].address
-        for start in range(0, len(changed), MOST_STOPS):
-            some = changed[start : start + MOST_STOPS]
-            words = struct.pack(f"<{len(some)}I", *map(self._program.instruction_at, some))
-            await self._probe.write_memory(room, words)
-            await self._probe.patch_memory(
-                [
-                    MemoryCopy(at, room + index * arm.WORD_SIZE, arm.WORD_SIZE)
-                    for index, at in enumerate(some)
-                ]
-            )
 
     def requests(
         self,
@@ -179,6 +168,7 @@ class Stopper:
         taken = (self._order.room, self._stopped_in)
         room = next(each for each in self._rooms if each not in taken)
         laid_out = lay_out_stops(places, self._here, room.address, room.islands, room.free_islands)
+        self._notes.note({place.address: place.instruction for place in places})
         numbers = {address: number for number, address in enumerate(addresses, 1)}
         legs = b"".join(_PAIR.pack(numbers[leg.address], leg.passes) for leg in path)
         lists = legs + b"".join(_PAIR.pack(each.address, each.size) for each in ranges)
@@ -210,6 +200,7 @@ class Stopper:
         await self.disarm()
         if self._order.stops.take_out:
             await self._probe.patch_memory(self._order.stops.take_out)
+        self._notes.forget()
         self._order = _Order()
 
     def leaves(self) -> None:

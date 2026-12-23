@@ -15,6 +15,7 @@ typedef struct {
     atomic_uint_least32_t to_run;
     atomic_uint_least32_t started;
     atomic_bool held;
+    atomic_bool hurries;
 } rc3ds_pacer;
 
 typedef struct {
@@ -38,6 +39,10 @@ void rc3ds_pacer_pause(rc3ds_pacer *pacer);
 /* Runs frames frames from where the game is, then holds; frames is 1 to
    RC3DS_PACER_FREE - 1. */
 void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames);
+
+/* The same for frames that nobody watches on the display, until another order. */
+void rc3ds_pacer_hurry(rc3ds_pacer *pacer, uint32_t frames);
+bool rc3ds_pacer_hurries(rc3ds_pacer *pacer);
 
 /* True while the game has 1 to RC3DS_PACER_SHORT_STEP of the frames that it was told to run
    still to start. One with more of them runs on, and nobody can wait for its last. */

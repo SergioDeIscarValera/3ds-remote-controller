@@ -259,6 +259,47 @@ static uint32_t show_screens(void *context, rc3ds_screens_reader read, void *rea
     return 0;
 }
 
+/* Work for the time that the game leaves over lets one more request go first. */
+static struct {
+    void (*work)(void *context);
+    void *context;
+    bool let_one_go;
+} put_off;
+
+static void put_work_off(void (*work)(void *context), void *context)
+{
+    put_off.work = work;
+    put_off.context = context;
+    put_off.let_one_go = false;
+}
+
+static void do_the_work_left(void)
+{
+    void (*work)(void *context) = put_off.work;
+    put_off.work = NULL;
+    if (work != NULL)
+        work(put_off.context);
+}
+
+static void do_work_in_its_turn(void)
+{
+    if (put_off.let_one_go)
+        do_the_work_left();
+    put_off.let_one_go = true;
+}
+
+static void host_leaves(void *probe)
+{
+    rc3ds_probe_host_leaves(probe);
+}
+
+static uint32_t glance_at_screens(void *context, rc3ds_screens_reader read, void *reader)
+{
+    simulation *sim = context;
+    test_screens_show(game_recording_started() ? &sim->values.frames : NULL, read, reader);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     static simulation sim;
@@ -276,11 +317,12 @@ int main(int argc, char **argv)
     rc3ds_input_init(&sim.input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&sim.crashes);
     rc3ds_metrics_init(&sim.metrics, MICROSECONDS_PER_SECOND);
+    static const rc3ds_spare_time spare = {put_work_off, do_the_work_left};
     static rc3ds_live_port live;
     live = game_memory_open(directory, &sim.crashes);
     rc3ds_probe_config probe_config = {
         .log = &sim.log,
-        .screens = {show_screens, &sim, malloc},
+        .screens = {show_screens, &sim, malloc, glance_at_screens, &spare},
         .input = &sim.input,
         .crash = &sim.crashes,
         .metrics = &sim.metrics,
@@ -309,6 +351,8 @@ int main(int argc, char **argv)
         .routes = probe.routes,
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {(const uint8_t *)NAME, sizeof NAME - 1},
+        .context = &probe,
+        .connection_closed = host_leaves,
     };
     if (!rc3ds_endpoint_open(&endpoint, &config) || !rc3ds_endpoint_discoverable(&endpoint)) {
         perror("listen");
@@ -323,6 +367,7 @@ int main(int argc, char **argv)
     for (unsigned tick = 1; !rc3ds_probe_stop_requested(&probe);) {
         rc3ds_metrics_wait_begin(&sim.metrics, now_us());
         rc3ds_endpoint_step(&endpoint, SCAN_MS);
+        do_work_in_its_turn();
         rc3ds_metrics_wait_end(&sim.metrics, now_us());
         if (rc3ds_crash_happened(&sim.crashes))
             continue;

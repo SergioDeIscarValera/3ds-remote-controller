@@ -7,6 +7,7 @@ under its sequence number, its header authenticated.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import os
@@ -16,7 +17,8 @@ from enum import Enum
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
-from rc3ds.connection import Connection, RemoteError
+from rc3ds import sharing
+from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.pairing import PairingError, PairingStore
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import (
@@ -31,6 +33,7 @@ from rc3ds.protocol.messages import (
 NONCE_SIZE = 16
 PROOF_SIZE = 32
 _SEQUENCE_PREFIX = bytes(4)
+_SECONDS_UNTIL_ANOTHER_LOOK = 0.25
 
 
 class Side(Enum):
@@ -102,7 +105,36 @@ class Session:
 async def connect(
     host: str, port: int, client: str, store: PairingStore | None = None
 ) -> Connection:
-    """Opens a connection sealed with this host's pairing, or closes it again."""
+    """Opens a connection sealed with this host's pairing, or goes through a program of this
+    user that has one and shares it, also one that has it first while this one waits."""
+    shared = await _through_another(host, port, client)
+    if shared is not None:
+        return shared
+    direct = asyncio.create_task(_directly(host, port, client, store))
+    try:
+        while not (await asyncio.wait({direct}, timeout=_SECONDS_UNTIL_ANOTHER_LOOK))[0]:
+            shared = await _through_another(host, port, client)
+            if shared is not None:
+                return shared
+        return await direct
+    finally:
+        direct.cancel()
+        await asyncio.wait({direct})
+
+
+async def _through_another(host: str, port: int, client: str) -> Connection | None:
+    shared = await sharing.join(host, port)
+    if shared is None:
+        return None
+    try:
+        await shared.hello(client)
+    except (ConnectionLostError, TimeoutError):
+        await shared.close()
+        return None
+    return shared
+
+
+async def _directly(host: str, port: int, client: str, store: PairingStore | None) -> Connection:
     connection = await Connection.open(host, port)
     try:
         await begin(connection, client, store)

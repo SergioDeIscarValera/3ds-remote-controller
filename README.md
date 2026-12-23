@@ -30,9 +30,10 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 ## What you get
 
 - **Deploys with nobody at the console.** An install overwrites the old build in place: 4.5 to 7.2 s for a small game. FBI and a QR code are needed once, for the agent itself; after that the agent updates itself, and its new build answers 2.9 s after the install.
-- **Changes a game while it runs.** `rc3ds reload` puts what changed in a new build into the running game in 0.19 s, where stopping, installing and launching it takes 11.8 s. The game keeps its state: same level, same score, new code. A game that crashed goes on from the frame that crashed, with the fix in.
-- **Goes back in time.** `rc3ds record` keeps the game's last seconds, `rc3ds rewind` takes it back to any of those frames, 60 of them in 0.2 s, out of a crash too, and stepping from there plays them again bit for bit. `--to-change player.health` stops at the last frame that changed that variable.
-- **A film with every frame.** `rc3ds film jump.mp4` makes a video of the last seconds of a recorded game at its full rate, without a capture card: the game goes back and runs the frames again, each held until its picture has arrived.
+- **Changes a game while it runs.** `rc3ds reload` puts what changed in a new build into the running game in 0.07 s, where stopping, installing and launching it takes 12 s. The game keeps its state: same level, same score, new code. A game that crashed goes on from the frame that crashed, with the fix in.
+- **A studio in the browser.** `rc3ds studio game.elf` opens a page with both screens live, the time of every frame, the variables and the log. Drag a slider and the console goes to that frame; click a variable and learn which line changed it; play with the keyboard. An agent can work on the same console meanwhile, and you see what it does. The game hardly notices: with 3 ms of each frame to spare, 1 in 2,900 came late.
+- **Goes back in time.** `rc3ds record` keeps the game's last seconds, `rc3ds rewind` takes it back to any of those frames, 60 of them in 0.1 s, out of a crash too, and stepping from there plays them again bit for bit. `--to-change player.health` stops at the last frame that changed that variable.
+- **A film with every frame.** `rc3ds film jump.mp4` makes a video of the last seconds of a recorded game at its full rate, without a capture card: the game goes back and runs the frames again, each held until its picture has arrived. Five seconds take 12.5.
 - **Both screens on demand.** The top and bottom screens as one PNG, back on the host in 79 to 309 ms for most scenes. With `--expect`, compared pixel by pixel with a golden image: on the console, one new line of text was flagged as exactly its 140 pixels, in 0.34 s.
 - **A console that says what it is doing.** With no game running, the agent shows its state on the top screen, from a pairing code to an install's progress, and its last lines on the bottom one. `rc3ds screenshot` brings them back to the host in 0.13 to 0.16 s. Idle, the screens cost the agent 5.2 µs a frame, 0.03% of it; a change is redrawn in 2.5 ms.
 - **Input, played for you.** Buttons, touches and circle pad moves, timed in frames. A press of A is back on the host, read by the game, in 46 ms.
@@ -48,7 +49,7 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 - **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`: 1 MiB goes up in 2.5 s and comes back in 2.6 s.
 - **No address to type.** The agent announces itself on the network every 2 s.
 - **Paired and sealed.** A host pairs once, with a six-digit code shown on the console and on the host; the console serves no other host, and every frame after that is sealed with ChaCha20-Poly1305. A sealed install of the agent takes 4.9 to 5.4 s.
-- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 800 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 4 tests in 75.4 s. An hour of install, launch, input, screenshot, crash and return passed 286 cycles out of 286.
+- **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 1,400 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 18 tests in 152 s. An hour of install, launch, input, screenshot, crash and return passed 286 cycles out of 286.
 
 <div align="center">
 <img src="docs/readme/loop.svg" width="100%" alt="The loop, measured on an Old 3DS XL. Deploy: rc3ds install game.cia --launch, 226 KiB over the old build in 4.5 to 7.2 s. See: rc3ds screenshot, both screens back on the host in 79 to 309 ms. Drive: rc3ds input, the input lands on the same frames every run. Hold: a paused launch and rc3ds step 70, two runs give two screenshots with the same bytes. Measure: rc3ds metrics with a p95 budget of 16.8 ms fails at 22.73 ms with 768 sprites, exit status 1. Crash: rc3ds crash maps a data abort to its source line in 0.4 s.">
@@ -137,6 +138,22 @@ uv run rc3ds poke lives 99
 ```
 
 `rc3ds run` starts a build from its beginning, in the process that runs, and installs it only when it has to. `rc3ds reload` replaces the functions, constants and texts that changed and leaves the variables as they are; `--watch` stays and does it after every build. What cannot change in place, such as the size of a structure, is refused with the reason, and nothing is touched. [`examples/hot-reload`](examples/hot-reload) is a game to try it on.
+
+### Watch it live
+
+```sh
+uv run rc3ds studio game.elf
+```
+
+It prints a link that opens the studio in a browser of the same computer. The page shows what the console shows, and works on the game:
+
+- Hold it, run it frame by frame, record it, and drag the slider to any recorded frame: the console follows. Play the last two seconds again and again, or save the last five as a video.
+- The CPU and GPU time of each frame, with the late ones marked, and which functions the slowest took its time in.
+- The variables by their names in the source. Open a structure, change a value, ask who changed it.
+- Keep it open and build: every new `game.elf` goes into the running game. When the game crashes, the page shows where; build the fix and it goes on from that frame.
+- Click the screens and play with the keyboard; the mouse is the stylus.
+
+The console serves one program at a time, and the studio shares its place: `rc3ds` commands and agents on the same computer go through it while it is open. The link holds a key, without which the page can do nothing. `--address 0.0.0.0` lets other computers open it, on a network that you trust; `ssh -L 33302:localhost:33302 HOST` does so on any other.
 
 ### Go back in it
 

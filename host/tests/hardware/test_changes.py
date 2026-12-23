@@ -186,7 +186,8 @@ async def test_a_picture_asked_for_with_a_step_is_of_the_frame_that_ran(game: Pr
     mirror = Mirror()
     await game.pause()
     for _ in range(5):
-        assert await game.step_and_look(1, mirror) == await game.screenshot()
+        mirror.develop(await game.look_and_step(1, mirror))
+        assert await game.screenshot(mirror) == await game.screenshot()
     await game.resume()
 
 

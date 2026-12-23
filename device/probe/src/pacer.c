@@ -5,6 +5,7 @@ void rc3ds_pacer_init(rc3ds_pacer *pacer)
     atomic_init(&pacer->to_run, RC3DS_PACER_FREE);
     atomic_init(&pacer->started, 0);
     atomic_init(&pacer->held, false);
+    atomic_init(&pacer->hurries, false);
 }
 
 /* Takes one frame from to_run; false when none is left. */
@@ -40,19 +41,35 @@ bool rc3ds_pacer_holding(rc3ds_pacer *pacer)
     return true;
 }
 
+static void order(rc3ds_pacer *pacer, uint32_t to_run, bool hurries)
+{
+    atomic_store(&pacer->hurries, hurries);
+    atomic_store(&pacer->to_run, to_run);
+}
+
 void rc3ds_pacer_run(rc3ds_pacer *pacer)
 {
-    atomic_store(&pacer->to_run, RC3DS_PACER_FREE);
+    order(pacer, RC3DS_PACER_FREE, false);
 }
 
 void rc3ds_pacer_pause(rc3ds_pacer *pacer)
 {
-    atomic_store(&pacer->to_run, 0);
+    order(pacer, 0, false);
 }
 
 void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames)
 {
-    atomic_store(&pacer->to_run, frames);
+    order(pacer, frames, false);
+}
+
+void rc3ds_pacer_hurry(rc3ds_pacer *pacer, uint32_t frames)
+{
+    order(pacer, frames, true);
+}
+
+bool rc3ds_pacer_hurries(rc3ds_pacer *pacer)
+{
+    return atomic_load(&pacer->hurries);
 }
 
 bool rc3ds_pacer_ends_a_step(rc3ds_pacer *pacer)
@@ -70,7 +87,7 @@ void rc3ds_pacer_place(rc3ds_pacer *pacer, uint32_t started, uint32_t to_run)
 {
     atomic_store(&pacer->held, false);
     atomic_store(&pacer->started, started);
-    atomic_store(&pacer->to_run, to_run);
+    order(pacer, to_run, false);
 }
 
 /* Read in the order the game writes them backwards: to_run, then held, then

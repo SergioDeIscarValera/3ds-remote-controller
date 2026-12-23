@@ -113,6 +113,17 @@ async def test_an_excursion_comes_back_to_the_very_frame_and_plays_none_again(
     assert await probe.go_to_frame(now) == now
 
 
+async def test_a_game_that_ran_runs_on_after_an_excursion_that_failed(probe: Probe) -> None:
+    await record_from_the_first_frame(probe)
+    await probe.resume()
+
+    with pytest.raises(OSError, match="the disk is full"):
+        async with recording.excursion(probe):
+            raise OSError("the disk is full")
+
+    assert await probe.runs_freely()
+
+
 async def test_a_frame_out_of_the_recording_gives_the_nearest(probe: Probe) -> None:
     await record_from_the_first_frame(probe)
     first = (await probe.frame_control()).frame

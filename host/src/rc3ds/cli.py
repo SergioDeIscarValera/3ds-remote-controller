@@ -4,8 +4,10 @@ import argparse
 import asyncio
 import codecs
 import posixpath
+import signal
 import socket
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from importlib.metadata import version
@@ -68,7 +70,9 @@ from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingE
 from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
+from rc3ds.studio import serving
 from rc3ds.target import TargetError
+from rc3ds.turns import turn
 from rc3ds.variables import VariableError, Variables
 
 HOST_VARIABLE = target.HOST_VARIABLE
@@ -79,6 +83,7 @@ _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
+INTERRUPTED = 130
 
 Command = Callable[[Connection, argparse.Namespace], Awaitable[None]]
 
@@ -408,10 +413,12 @@ async def _peek(connection: Connection, arguments: argparse.Namespace) -> None:
 
 async def _poke(connection: Connection, arguments: argparse.Namespace) -> None:
     hello = await _require_probe(connection)
-    variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
-    before = await variables.show(arguments.expression)
-    await variables.set(arguments.expression, arguments.value)
-    print(f"{arguments.expression} = {await variables.show(arguments.expression)}, was {before}")
+    async with turn(connection):
+        variables = await Variables.of(Probe(connection), hello.title_id, known=arguments.elf)
+        before = await variables.show(arguments.expression)
+        await variables.set(arguments.expression, arguments.value)
+        after = await variables.show(arguments.expression)
+    print(f"{arguments.expression} = {after}, was {before}")
 
 
 async def _record(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -467,6 +474,16 @@ async def _film(connection: Connection, arguments: argparse.Namespace) -> None:
     print(film.describe(done))
 
 
+async def _studio(arguments: argparse.Namespace) -> None:
+    def ready(link: str) -> None:
+        print(f"the studio is open at {link}\nuntil Ctrl-C", flush=True)
+
+    console: target.Target = arguments.console
+    await serving.serve(
+        (console.address, console.port), arguments.elf, arguments.address, arguments.port, ready
+    )
+
+
 async def _profile(connection: Connection, arguments: argparse.Namespace) -> None:
     hello = await _require_probe(connection)
     probe = Probe(connection)
@@ -490,9 +507,6 @@ async def _blame(connection: Connection, arguments: argparse.Namespace) -> None:
 
 async def _gdb(connection: Connection, arguments: argparse.Namespace) -> None:
     hello = await _require_probe(connection)
-    attached = await debugger.Debugger.attach(
-        Probe(connection), hello.title_id, known=arguments.elf
-    )
 
     def ready(port: int) -> None:
         elf = attached[0].program.path
@@ -502,7 +516,11 @@ async def _gdb(connection: Connection, arguments: argparse.Namespace) -> None:
             flush=True,
         )
 
-    await gdb_server.serve(*attached, arguments.port, ready)
+    async with turn(connection):
+        attached = await debugger.Debugger.attach(
+            Probe(connection), hello.title_id, known=arguments.elf
+        )
+        await gdb_server.serve(*attached, arguments.port, ready)
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -631,10 +649,9 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
         return
-    if not await probe.runs_freely():
+    if not await probe.plays_out_input():
         print(f"queued {played}: {HELD_INPUT}")
         return
-    await probe.wait_for_input()
     print(f"played {played}, in {time.monotonic() - started:.2f} s")
     if arguments.screenshot is not None:
         await _save_screenshot(probe, arguments.screenshot, "both")
@@ -1222,6 +1239,37 @@ def _parser() -> argparse.ArgumentParser:
     blaming.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
     blaming.set_defaults(run=_blame)
 
+    working = commands.add_parser(
+        "studio",
+        help="open a page that shows the console live and works on its game",
+        description=(
+            "A browser shows both screens as they change, with the frame times, the log and the "
+            "variables of the game, and plays, holds, records, rewinds, loops, films and "
+            "profiles it. It stays open when the game ends and follows the next one."
+        ),
+    )
+    working.add_argument(
+        "elf",
+        type=Path,
+        nargs="?",
+        metavar="GAME.elf",
+        help="the build that runs; the studio loads each new one that you compile there",
+    )
+    working.add_argument(
+        "--port",
+        type=int,
+        default=serving.DEFAULT_PORT,
+        help="port of this host for the page (default: %(default)s)",
+    )
+    working.add_argument(
+        "--address",
+        default=serving.THIS_HOST,
+        help="address of this host for the page, %(default)s by default, which only this host "
+        "reaches; 0.0.0.0 opens it to the network, where whoever has the link, or reads it as it "
+        "goes by unsealed, can play the game and change its memory",
+    )
+    working.set_defaults(run=None)
+
     debugging = commands.add_parser(
         "gdb",
         help="debug the running game with GDB, forwards and backwards",
@@ -1310,6 +1358,9 @@ async def _run(arguments: argparse.Namespace) -> None:
     arguments.console = console
     if console.name is not None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
+    if arguments.command == "studio":
+        await _studio(arguments)
+        return
     if arguments.command == "pair":
         opening = Connection.open(console.address, console.port)
     else:
@@ -1319,11 +1370,28 @@ async def _run(arguments: argparse.Namespace) -> None:
         await command(connection, arguments)
 
 
+async def _run_until_told(arguments: argparse.Namespace) -> None:
+    """Has a command that is told to end, or whose terminal is closed, leave the game in order
+    first, as Ctrl-C does."""
+    task = asyncio.current_task()
+    if (
+        task is not None
+        and sys.platform != "win32"
+        and threading.current_thread() is threading.main_thread()
+    ):
+        for told in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(told) is signal.SIG_DFL:
+                asyncio.get_running_loop().add_signal_handler(told, task.cancel)
+    await _run(arguments)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     try:
-        asyncio.run(_run(arguments))
+        asyncio.run(_run_until_told(arguments))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        return INTERRUPTED
     except (
         RemoteError,
         ConnectionLostError,

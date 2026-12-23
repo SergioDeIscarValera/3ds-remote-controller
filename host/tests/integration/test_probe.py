@@ -1,8 +1,11 @@
 import asyncio
+import contextlib
 import re
+import signal
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 from itertools import pairwise
@@ -33,10 +36,12 @@ from rc3ds.protocol.messages import (
     InputStatusResponse,
     MetricsReadResponse,
     Role,
+    ScreenChangesRequest,
+    ScreenChangesResponse,
     ScreenshotEncoding,
 )
 from rc3ds.screens import Image, png
-from rc3ds.screenshot import Mirror, Screenshot
+from rc3ds.screenshot import Mirror, Screenshot, read_changes
 from tests.test_cia import build_cia
 from tests.test_symbols import ARM_BL, arm, fake_places, write_elf
 
@@ -205,6 +210,26 @@ def test_logs_follow_prints_until_the_game_ends(
     assert exit_codes == [0]
     assert "tick 3\n" in captured.out
     assert "the game ended" in captured.err
+
+
+@pytest.mark.parametrize("told", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_command_that_is_told_to_end_does_so_in_order(
+    probe_port: int, told: signal.Signals
+) -> None:
+    following = subprocess.Popen(
+        [sys.executable, "-m", "rc3ds.cli", "--host", f"127.0.0.1:{probe_port}", "logs", "-f"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+    assert following.stdout is not None
+    assert following.stdout.readline() == "probe simulator ready\n"
+    following.send_signal(told)
+
+    _, complaint = following.communicate(timeout=10)
+    assert following.returncode == cli.INTERRUPTED
+    assert complaint == ""
 
 
 def test_logs_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:
@@ -528,6 +553,53 @@ async def test_a_game_that_reads_no_input_is_reported(
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
             await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+async def test_a_picture_at_leisure_keeps_no_other_request_waiting(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.pause()
+        exact, exact_block = await read_changes(connection, 0)
+        answered: list[str] = []
+
+        async def look() -> tuple[ScreenChangesResponse, bytes]:
+            seen = await read_changes(connection, 0, at_leisure=True)
+            answered.append("picture")
+            return seen
+
+        async def ask() -> None:
+            await probe.frame_control()
+            answered.append("status")
+
+        (changes, block), _ = await asyncio.gather(look(), ask())
+
+        assert answered == ["status", "picture"]
+        assert (changes.picture, block) == (exact.picture, exact_block)
+
+
+async def test_a_host_that_leaves_before_its_picture_is_made_harms_nobody(probe_port: int) -> None:
+    for _ in range(5):
+        async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+            wanted = ScreenChangesRequest(0, 1)
+            connection.post(wanted, ScreenChangesResponse).cancel()
+
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert (await Mirror().look(connection)).between_frames
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_input_that_stops_as_another_holds_the_game_is_no_fault_of_it(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    async def stall(self: Probe) -> None:
+        if held:
+            await self.pause()
+        raise InputStalledError("the game read no input")
+
+    monkeypatch.setattr(Probe, "wait_for_input", stall)
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        with contextlib.nullcontext() if held else pytest.raises(InputStalledError):
+            assert not await Probe(connection).plays_out_input()
 
 
 def test_input_plays_the_steps_and_says_how_many(

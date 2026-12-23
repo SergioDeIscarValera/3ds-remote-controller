@@ -122,6 +122,7 @@ enum {
     RC3DS_FRAME_ACTION_RUN = 1,
     RC3DS_FRAME_ACTION_PAUSE = 2,
     RC3DS_FRAME_ACTION_STEP = 3,
+    RC3DS_FRAME_ACTION_HURRY = 4,
 };
 
 enum {
@@ -579,6 +580,7 @@ typedef struct {
 
 typedef struct {
     uint32_t since;
+    uint8_t at_leisure;
 } rc3ds_screen_changes_request;
 
 typedef struct {

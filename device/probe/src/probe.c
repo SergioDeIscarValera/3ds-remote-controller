@@ -186,12 +186,16 @@ static void handle_frame_control(void *context, const rc3ds_request *request)
         rc3ds_pacer_pause(pacer);
         break;
     case RC3DS_FRAME_ACTION_STEP:
+    case RC3DS_FRAME_ACTION_HURRY:
         if (order.frames == 0 || order.frames == RC3DS_PACER_FREE) {
             rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT,
                                "a step runs 1 to 4294967294 frames");
             return;
         }
-        rc3ds_pacer_step(pacer, order.frames);
+        if (order.action == RC3DS_FRAME_ACTION_HURRY)
+            rc3ds_pacer_hurry(pacer, order.frames);
+        else
+            rc3ds_pacer_step(pacer, order.frames);
         break;
     default:
         rc3ds_request_fail(request, RC3DS_ERROR_CODE_INVALID_ARGUMENT, "unknown frame action");
@@ -254,4 +258,9 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
 {
     return atomic_load(&probe->stop_requested);
+}
+
+void rc3ds_probe_host_leaves(rc3ds_probe *probe)
+{
+    rc3ds_screenshot_service_finish(&probe->screenshots);
 }

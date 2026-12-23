@@ -61,6 +61,7 @@
 #include "room_ctr.h"
 #include "screens_ctr.h"
 #include "sockets_ctr.h"
+#include "spare_ctr.h"
 #include "stops_ctr.h"
 #include "trace_ctr.h"
 
@@ -79,6 +80,7 @@
 #define SOC_BUFFER_SIZE 0x20000
 #define THREAD_STACK_SIZE 0x8000
 #define STEP_TIMEOUT_MS 50
+#define SPARE_TIMEOUT_MS 8
 #define DELIVER_ARGUMENT_SIZE 0x300
 #define DELIVER_HMAC_SIZE 0x20
 #define JOIN_TIMEOUT_NS 1000000000ULL
@@ -119,6 +121,7 @@ static struct {
     rc3ds_endpoint endpoint;
     rc3ds_keys keys;
     u8 name[NAME_CAPACITY];
+    LightLock answering;
 } probe;
 
 static ssize_t record(captured_stream *stream, struct _reent *reent, void *file, const char *data,
@@ -240,10 +243,25 @@ static size_t read_console_name(void)
     return length;
 }
 
+static void lock_answers(void *context)
+{
+    LightLock *answering = context;
+    if (LightLock_TryLock(answering) == 0)
+        return;
+    ctr_spare_hurry();
+    LightLock_Lock(answering);
+}
+
+static void unlock_answers(void *context)
+{
+    LightLock_Unlock(context);
+}
+
 static void connection_closed(void *context)
 {
     (void)context;
     ctr_stops_host_left();
+    rc3ds_probe_host_leaves(&probe.probe);
 }
 
 static bool open_endpoint(void)
@@ -264,6 +282,7 @@ static bool open_endpoint(void)
         .name = {probe.name, (uint32_t)read_console_name()},
         .now_ms = now_ms,
         .connection_closed = connection_closed,
+        .answering = {lock_answers, unlock_answers, &probe.answering},
     };
     ctr_sockets_are_the_probes(true);
     bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);
@@ -275,8 +294,10 @@ static void serve(void *argument)
 {
     (void)argument;
     ctr_sockets_are_the_probes(true);
-    while (!atomic_load(&probe.quitting))
-        rc3ds_endpoint_step(&probe.endpoint, STEP_TIMEOUT_MS);
+    while (!atomic_load(&probe.quitting)) {
+        int timeout_ms = ctr_spare_busy() ? SPARE_TIMEOUT_MS : STEP_TIMEOUT_MS;
+        rc3ds_endpoint_step(&probe.endpoint, timeout_ms);
+    }
 }
 
 static int serving_priority(void)
@@ -295,6 +316,13 @@ static void stop_sockets(void)
     probe.sockets_up = false;
 }
 
+static void stop_serving(void)
+{
+    ctr_spare_close();
+    stop_sockets();
+    stop_randomness();
+}
+
 /* Runs before libctru's own exit, so the port is free again when the agent starts. The
    thread keeps its stack unless it has ended: it may have crashed, or run this itself. */
 static void shut_down(void)
@@ -304,8 +332,7 @@ static void shut_down(void)
         threadFree(probe.thread);
     rc3ds_endpoint_close_after_replies(&probe.endpoint, RC3DS_ENDPOINT_CLOSE_WAIT_MS);
     probe.running = false;
-    stop_sockets();
-    stop_randomness();
+    stop_serving();
 }
 
 /* A crashed game leaves at once when nobody can read its report. */
@@ -341,9 +368,11 @@ static void start(void)
     ctr_crash_watch(leave_after_crash);
     ctr_restart_watch(&(ctr_restart_hooks){.between_runs = between_runs, .shut_down = shut_down});
     bool randomness = start_randomness();
+    int priority = serving_priority();
     rc3ds_probe_config config = {
         .log = &output.log,
-        .screens = {ctr_screens_show, &probe.pacer, ctr_screens_allocate},
+        .screens = {ctr_screens_show, &probe.pacer, ctr_screens_allocate, ctr_screens_glance,
+                    ctr_spare_open(priority)},
         .input = ctr_input(),
         .crash = ctr_crash(),
         .metrics = ctr_metrics(),
@@ -355,29 +384,21 @@ static void start(void)
         .profile = ctr_profile_port(),
         .stops = ctr_stops_port(&probe.pacer, leave_after_crash),
     };
+    LightLock_Init(&probe.answering);
     ctr_frame_jobs_init();
     rc3ds_pacer_init(&probe.pacer);
     follow_the_launch();
     rc3ds_probe_init(&probe.probe, &config);
     atomic_init(&probe.quitting, false);
-    if (!randomness)
-        return;
     rc3ds_keys_init(&probe.keys, "sdmc:", random_bytes);
-    if (R_FAILED(start_sockets(SOC_BUFFER_SIZE))) {
-        stop_randomness();
+    if (!randomness || R_FAILED(start_sockets(SOC_BUFFER_SIZE)) || !open_endpoint()) {
+        stop_serving();
         return;
     }
-    if (!open_endpoint()) {
-        stop_sockets();
-        stop_randomness();
-        return;
-    }
-    probe.thread =
-        threadCreate(serve, NULL, THREAD_STACK_SIZE, serving_priority(), DEFAULT_CORE, false);
+    probe.thread = threadCreate(serve, NULL, THREAD_STACK_SIZE, priority, DEFAULT_CORE, false);
     if (probe.thread == NULL) {
         rc3ds_endpoint_close(&probe.endpoint);
-        stop_sockets();
-        stop_randomness();
+        stop_serving();
         return;
     }
     probe.running = true;

@@ -7,6 +7,7 @@
 #define WIDE_TOP_WIDTH 800
 #define BOTTOM_WIDTH 320
 #define FORMAT_MASK 0x7u
+#define FLUSHED_AT_ONCE 0x4000u
 #define SCREEN_NOT_MAPPED MAKERESULT(RL_PERMANENT, RS_NOTFOUND, RM_APPLICATION, RD_NOT_FOUND)
 
 static rc3ds_screen described(const GSPGPU_CaptureInfoEntry *screen, uint16_t width)
@@ -20,14 +21,26 @@ static rc3ds_screen described(const GSPGPU_CaptureInfoEntry *screen, uint16_t wi
     };
 }
 
-/* Has the processor read what the GPU drew. Returns false when it cannot be read. */
-static bool refresh(const rc3ds_screen *screen)
+/* No thread runs while the system flushes, however urgent. */
+static void flush_bit_by_bit(const uint8_t *pixels, uint32_t size)
+{
+    for (uint32_t at = 0; at < size; at += FLUSHED_AT_ONCE)
+        GSPGPU_FlushDataCache(pixels + at,
+                              size - at < FLUSHED_AT_ONCE ? size - at : FLUSHED_AT_ONCE);
+}
+
+/* Has the processor read what the GPU drew, and keeps what it is drawing itself. Returns false
+   when the screen cannot be read. */
+static bool refresh(const rc3ds_screen *screen, bool between_frames)
 {
     uint32_t column_size = rc3ds_screen_column_size(screen);
     uint32_t span = screen->pitch * (screen->width - 1u) + column_size;
     if (screen->pitch < column_size || rc3ds_readable_size(screen->pixels, span) != span)
         return false;
-    GSPGPU_InvalidateDataCache(screen->pixels, span);
+    if (between_frames)
+        GSPGPU_InvalidateDataCache(screen->pixels, span);
+    else
+        flush_bit_by_bit(screen->pixels, span);
     return true;
 }
 
@@ -40,7 +53,7 @@ uint32_t rc3ds_show_framebuffers(const GSPGPU_CaptureInfo *framebuffers, rc3ds_s
         .bottom = described(&framebuffers->screencapture[GFX_BOTTOM], BOTTOM_WIDTH),
         .between_frames = between_frames,
     };
-    if (!refresh(&shown.top) || !refresh(&shown.bottom))
+    if (!refresh(&shown.top, between_frames) || !refresh(&shown.bottom, between_frames))
         return (uint32_t)SCREEN_NOT_MAPPED;
     read(reader, &shown);
     return 0;

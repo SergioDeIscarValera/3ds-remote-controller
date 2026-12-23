@@ -1,7 +1,8 @@
 """The debugger, on a game that an emulated processor runs."""
 
 import asyncio
-from collections.abc import Iterator
+import struct
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from itertools import pairwise
 from typing import cast
@@ -28,12 +29,29 @@ PROGRAM = Program(IMAGE, Dwarf.read(GAME))
 Moment = tuple[int, State]
 
 
+class Noted:
+    def __init__(self) -> None:
+        self.instructions: dict[int, int] = {}
+
+    def note(self, instructions: Mapping[int, int]) -> None:
+        self.instructions |= instructions
+
+    def forget(self) -> None:
+        self.instructions.clear()
+
+    def give_back_to(self, game: RecordedGame) -> None:
+        for at, instruction in self.instructions.items():
+            game.write(at, struct.pack("<I", instruction))
+        self.forget()
+
+
 class Helper:
     """Finds who writes by running the game apart, one instruction after another."""
 
     def __init__(self, game: RecordedGame) -> None:
         self._game = game
         self.searches = 0
+        self.notes = Noted()
 
     async def room(self) -> int:
         return ROOM
@@ -118,6 +136,33 @@ async def test_goes_from_breakpoint_to_breakpoint_and_back() -> None:
     assert debugger.position.frame == 0
 
 
+async def test_notes_every_instruction_that_the_game_lacks_until_it_has_them_back() -> None:
+    game = RecordedGame(IMAGE)
+    helper = Helper(game)
+    debugger = await stop(game, helper)
+    for name in ("depth", "add", "use"):
+        debugger.breakpoints = {address(name)}
+        assert await debugger.go_on() is Reason.STOP
+        lacks = lacking(game)
+        assert lacks
+        assert lacks.items() <= helper.notes.instructions.items()
+
+    await debugger.detach()
+
+    assert not lacking(game)
+    assert not helper.notes.instructions
+
+
+def lacking(game: RecordedGame) -> dict[int, int]:
+    """The instructions of the build that the game has others in place of."""
+    code = IMAGE.code
+    running = struct.iter_unpack("<I", game.read(code.address, len(code.data)))
+    pairs = zip(struct.iter_unpack("<I", code.data), running, strict=True)
+    return {
+        code.address + index * 4: own for index, ((own,), (now,)) in enumerate(pairs) if own != now
+    }
+
+
 async def test_goes_back_over_frames_of_which_no_start_was_kept() -> None:
     begins = address("choose")
     expected = [moment for moment in truth(MANY_FRAMES) if moment[1].pc == begins]
@@ -193,8 +238,10 @@ async def test_shows_each_time_the_same_instruction_that_cannot_read_what_it_is_
 
 async def test_finds_where_a_game_crashed_in_what_a_debugger_left_in_it() -> None:
     game = RecordedGame(IMAGE, lost_at=CRASHES_IN)
-    await (await stop(game)).go_on()
+    helper = Helper(game)
+    await (await stop(game, helper)).go_on()
     await game.host_left()
+    helper.notes.give_back_to(game)
     report = await game.crash_report()
     assert report is not None
     assert not PROGRAM.can_stop_at(report.pc)
@@ -242,18 +289,22 @@ async def test_leaves_the_game_as_it_would_be_without_it() -> None:
     assert game.word("frames") == last
 
 
-async def test_undoes_what_a_debugger_that_vanished_left_in_the_code() -> None:
+async def test_takes_a_game_that_got_back_what_a_debugger_that_vanished_noted() -> None:
     game = RecordedGame(IMAGE)
-    first = await stop(game)
+    helper = Helper(game)
+    first = await stop(game, helper)
     first.breakpoints = {address("add"), address("depth")}
     await first.go_on()
     await game.host_left()
     await game.frame_control()
     await game.pause()
-    assert game.read(IMAGE.code.address, len(IMAGE.code.data)) != IMAGE.code.data
+    assert lacking(game)
+    helper.notes.give_back_to(game)
+    assert not lacking(game)
     second = await stop(game)
+    assert await second.step() is Reason.STOP
     await second.detach()
-    assert game.read(IMAGE.code.address, len(IMAGE.code.data)) == IMAGE.code.data
+    assert not lacking(game)
 
 
 async def test_shows_the_code_as_it_was_built_and_changes_registers() -> None:

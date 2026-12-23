@@ -27,6 +27,13 @@ typedef struct {
 /* Reads what both screens show, which holds still only until it returns. */
 typedef void (*rc3ds_screens_reader)(void *context, const rc3ds_screens *shown);
 
+/* Does work in the time that everything else leaves over, one piece at a time. */
+typedef struct {
+    void (*begin)(void (*work)(void *context), void *context);
+    /* Puts the work that is not done yet first, and returns once none is left. */
+    void (*finish)(void);
+} rc3ds_spare_time;
+
 typedef struct {
     /* Calls read once and returns zero, or returns the platform's own code when the screens
        cannot be read. */
@@ -34,6 +41,10 @@ typedef struct {
     void *context;
     /* Memory which is kept for good and starts at a word. */
     void *(*allocate)(size_t size);
+    /* As show, but shows what there is at once and from any thread, a half drawn frame too. */
+    uint32_t (*glance)(void *context, rc3ds_screens_reader read, void *reader);
+    /* NULL for a platform that has nothing to spare time from. */
+    const rc3ds_spare_time *spare;
 } rc3ds_screen_source;
 
 /* Bytes per pixel, or 0 for a value outside the pixel_format enum. */

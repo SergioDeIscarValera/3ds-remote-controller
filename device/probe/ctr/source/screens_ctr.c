@@ -93,3 +93,9 @@ uint32_t ctr_screens_show(void *pacer, rc3ds_screens_reader read, void *reader)
     }
     return seen.result;
 }
+
+uint32_t ctr_screens_glance(void *context, rc3ds_screens_reader read, void *reader)
+{
+    (void)context;
+    return show_presented(read, reader, false);
+}

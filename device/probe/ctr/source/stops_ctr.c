@@ -109,7 +109,7 @@ static void wait(void)
     u64 since = ctr_clock_now();
     ctr_metrics_held();
     atomic_store(&state.stopped, true);
-    while (atomic_load(&state.stopped) && !state.ends()) {
+    while (atomic_load(&state.stopped) && atomic_load(&state.asked) && !state.ends()) {
         leave_if_asked();
         svcSleepThread(WAIT_POLL_NS);
     }
@@ -152,14 +152,22 @@ static bool waits(void)
     return ctr_main_thread_is_parked() || is_held();
 }
 
+static bool asks_for_nothing(const rc3ds_stops_order *order)
+{
+    return order->legs == 0 && order->wanted == 0 && order->range_count == 0;
+}
+
+/* A game that runs reads its order, which can only be called off then. */
 static rc3ds_stops_result set(void *context, const rc3ds_stops_order *order,
                               rc3ds_stops_set_response *response)
 {
     (void)context;
-    if (!waits())
+    bool waiting = waits();
+    if (!waiting && !asks_for_nothing(order))
         return RC3DS_STOPS_BUSY;
-    rc3ds_stops_set(&state.stops, order);
-    atomic_store(&state.asked, true);
+    if (waiting)
+        rc3ds_stops_set(&state.stops, order);
+    atomic_store(&state.asked, waiting);
     *response = (rc3ds_stops_set_response){
         .here = (uint32_t)ctr_stop_here,
         .registers = (uint32_t)&state.registers,

@@ -75,8 +75,17 @@ class Difference:
 class Variables:
     """The variables of the game at the other end of a probe."""
 
-    def __init__(self, probe: Probe, dwarf: Dwarf, home: Callable[[int], int]) -> None:
-        """home tells where the running game has the variable at an address of the ELF."""
+    def __init__(
+        self,
+        probe: Probe,
+        dwarf: Dwarf,
+        home: Callable[[int], int],
+        code: Callable[[], object] = lambda: None,
+    ) -> None:
+        """home tells where the running game has the variable at an address of the ELF, for as
+        long as code gives the same."""
+        self._code = code
+        self._made_for = code()
         self._probe = probe
         self._dwarf = dwarf
         self._home = home
@@ -88,7 +97,8 @@ class Variables:
         builds = Builds(title_id)
         if known is not None:
             builds.keep(known)
-        run = load_run(builds, (await probe.live_info()).run)
+        info = await probe.live_info()
+        run = load_run(builds, info.run)
         started = await builds.running(probe) if run is None else builds.read(run.started)
         loaded = started if run is None else builds.read(run.loaded)
         if started is None or loaded is None:
@@ -105,7 +115,16 @@ class Variables:
                 raise VariableError("the running game does not have it: no code it runs uses it")
             return placed.address + address - item.address
 
-        return cls(probe, Dwarf.read(loaded.path), home)
+        def code() -> object:
+            now = load_run(builds, info.run)
+            return now and (now.loaded, now.running)
+
+        return cls(probe, Dwarf.read(loaded.path), home, code)
+
+    @property
+    def outdated(self) -> bool:
+        """Whether some program has put other code into the game since."""
+        return self._code() != self._made_for
 
     def names(self) -> list[str]:
         """The game's own variables, without those of its libraries."""

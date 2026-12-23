@@ -76,6 +76,7 @@ typedef enum {
    host. */
 typedef struct {
     void *context;
+    /* A game that runs only takes an order that asks for nothing. */
     rc3ds_stops_result (*set)(void *context, const rc3ds_stops_order *order,
                               rc3ds_stops_set_response *response);
     /* Gives a game that runs up to wait_ms to stop. */

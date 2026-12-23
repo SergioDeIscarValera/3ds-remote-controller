@@ -137,6 +137,12 @@ class Hooks:
     put_in: tuple[MemoryCopy, ...]
     take_out: tuple[MemoryCopy, ...]
 
+    @property
+    def instructions(self) -> dict[int, int]:
+        """The game's own at the addresses where jumps are put in."""
+        firsts = {code.address: _WORD.unpack_from(code.data)[0] for code in self.hooked}
+        return firsts | {place.address: place.instruction for place in self.marked}
+
 
 def stub(code: Code, number: int, enter: int) -> bytes | None:
     """The code that runs before a function, wherever it lies; None for a function whose
