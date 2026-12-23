@@ -656,6 +656,23 @@ Another run had 1 late frame of the 1,441 with up to 13.9 ms, so in both togethe
 
 Five seconds of the example game, 300 frames, took 19.0 s to film, and 12.5 s once the console ran the next frame while the picture of the last was on its way.
 
+### Large replies
+
+Sealing 16 KB takes 2.6 ms, and the thread that serves goes before the game's main one, so a large reply came out of the frame in course. On 2026-12-23, on the Old 3DS XL, with the example game and a loop that takes a given time in each frame. 3 s of each, over and over: the times of the last 1,024 frames five times a second, or 64 KB of memory, one reading after another.
+
+| CPU time of the game | Asked for | Late, sealed at once | Late, sealed in spare time | Time of a reply, before and now |
+|---|---|---|---|---|
+| 12.8 ms | frame times | 9.0% | 0 of 189 | 43 and 103 ms |
+| 12.8 ms | memory | 11.0% | 0 of 189 | 146 and 187 ms |
+| 14.7 ms | frame times | 9.0% | 0 of 319 | 41 and 79 ms |
+| 14.7 ms | memory | 12.9% | 0 of 183 | 126 and 217 ms |
+
+Encoding the times of 1,024 frames took 2.6 ms more, field by field through a 64-bit value, and 1.7 ms since a scalar is copied as it lies in memory. Without that, the frame times were still late in 9.0% of the frames at 14.7 ms. The medians of the last column change more from run to run than between them, as the console's Wi-Fi does: its round trip went from 13 to 900 ms that evening.
+
+A game that leaves nothing over, with frames of 3 s, gives 32 KB of memory in 166 to 217 ms, where an idle one takes 72 to 147: the seal goes ahead after 100 ms.
+
+With pictures at leisure, a file of 200 KB each way, 64 KB of memory, frame times and listings all asked for at once, a game that works for 12.8 ms had 84 of its 8,376 frames late, 1%, and 179 of 2,914 with each reply sealed at once, 6%. While a picture is being made, the other replies are still sealed at once.
+
 ### Writing the game's code
 
 The first way was to make a page of the game's code writable with `svcControlProcessMemory`, write to it, and take the permission back. It works in the emulator, which does not implement that call, and hung the console:

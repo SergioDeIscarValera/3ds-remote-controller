@@ -4,6 +4,38 @@
 
 #include <string.h>
 
+/* Less than a millisecond of an Old 3DS seals fewer bytes. */
+#define LARGE_PAYLOAD 0x1000u
+
+typedef struct {
+    rc3ds_session *session;
+    const uint8_t *header;
+    uint8_t *payload;
+    size_t length;
+    bool opened;
+} cipher_work;
+
+static void seal(void *context)
+{
+    cipher_work *frame = context;
+    rc3ds_session_seal(frame->session, frame->header, frame->payload, frame->length);
+}
+
+static void open_sealed(void *context)
+{
+    cipher_work *frame = context;
+    frame->opened =
+        rc3ds_session_open(frame->session, frame->header, frame->payload, frame->length);
+}
+
+static void run(const rc3ds_server *server, void (*work)(void *context), cipher_work *frame)
+{
+    if (server->config.run_large != NULL && frame->length >= LARGE_PAYLOAD)
+        server->config.run_large(work, frame);
+    else
+        work(frame);
+}
+
 static void write_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
                         const rc3ds_layout *layout, const void *message)
 {
@@ -28,8 +60,11 @@ static void write_frame(rc3ds_server *server, uint16_t type, uint32_t request_id
     };
     rc3ds_frame_header_encode(&header, frame);
     if (sealed)
-        rc3ds_session_seal(&server->session, frame, frame + RC3DS_FRAME_HEADER_SIZE,
-                           payload_length);
+        run(server, seal,
+            &(cipher_work){.session = &server->session,
+                           .header = frame,
+                           .payload = frame + RC3DS_FRAME_HEADER_SIZE,
+                           .length = payload_length});
     if (!server->config.write(server->config.write_context, frame,
                               RC3DS_FRAME_HEADER_SIZE + wire_length))
         server->closed = true;
@@ -256,7 +291,12 @@ static bool open_frame(rc3ds_server *server, const rc3ds_frame_header *header, s
         return false;
     }
     rc3ds_frame_header_encode(header, encoded);
-    if (!rc3ds_session_open(&server->session, encoded, server->config.incoming, *length)) {
+    cipher_work sealed = {.session = &server->session,
+                          .header = encoded,
+                          .payload = server->config.incoming,
+                          .length = *length};
+    run(server, open_sealed, &sealed);
+    if (!sealed.opened) {
         server->closed = true;
         return false;
     }

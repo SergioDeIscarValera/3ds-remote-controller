@@ -7,7 +7,12 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { SINK_CAPACITY = 2048, CUSTOM_TYPE = 100, FRAME_CAPACITY = 128 };
+enum {
+    SINK_CAPACITY = 0x2100,
+    CUSTOM_TYPE = 100,
+    FRAME_CAPACITY = 0x1100,
+    LARGE = 0x1000,
+};
 
 static const char KEY[] = "830767a87815162f3cbcfa6b3ac5545c6e1283d934d1d46443ad78813821f901";
 static const char ID[] = "ed0d9e9b271206b3ce4b09a9f1c51639";
@@ -97,15 +102,31 @@ static void handle_custom(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_PING_RESPONSE_LAYOUT, &reply);
 }
 
+static void handle_echo(void *context, const rc3ds_request *request)
+{
+    (void)context;
+    rc3ds_memory_read_response reply = {{request->payload, (uint32_t)request->length}};
+    rc3ds_request_reply(request, &RC3DS_MEMORY_READ_RESPONSE_LAYOUT, &reply);
+}
+
+static int runs;
+
+static void run_and_count(void (*work)(void *context), void *context)
+{
+    runs++;
+    work(context);
+}
+
 static void start(fixture *test)
 {
     static uint8_t incoming[RC3DS_SERVER_INCOMING_SIZE];
     static uint8_t outgoing[RC3DS_SERVER_OUTGOING_SIZE];
-    static rc3ds_route routes[1];
+    static rc3ds_route routes[2];
 
     memset(test, 0, sizeof *test);
     test->open = true;
     routes[0] = (rc3ds_route){CUSTOM_TYPE, handle_custom, test};
+    routes[1] = (rc3ds_route){RC3DS_TYPE_MEMORY_READ, handle_echo, test};
     from_hex(KEY, test->client.key, sizeof test->client.key);
     from_hex(ID, test->client.id, sizeof test->client.id);
     for (uint8_t index = 0; index < RC3DS_SESSION_NONCE_SIZE; index++)
@@ -114,9 +135,10 @@ static void start(fixture *test)
         .identity = IDENTITY,
         .security = {test, find_key, console_nonce},
         .routes = routes,
-        .route_count = 1,
+        .route_count = 2,
         .write = write_to_sink,
         .write_context = &test->written,
+        .run_large = run_and_count,
         .incoming = incoming,
         .outgoing = outgoing,
     };
@@ -273,6 +295,41 @@ static void the_clients_proof_opens_a_sealed_session(void)
     CHECK(next_response(&test, &reply, true));
     CHECK(memcmp(reply.payload, "\2\0\0\0", 4) == 0);
     CHECK(test.open);
+}
+
+static void large_frames_are_opened_and_sealed_by_the_callers_runner(void)
+{
+    static uint8_t payload[LARGE];
+    fixture test;
+    response reply;
+    start(&test);
+    establish(&test);
+    runs = 0;
+
+    feed(&test, RC3DS_TYPE_MEMORY_READ, payload, 100, true);
+    CHECK(next_response(&test, &reply, true) && runs == 0);
+
+    memset(payload, 7, sizeof payload);
+    feed(&test, RC3DS_TYPE_MEMORY_READ, payload, sizeof payload, true);
+    CHECK(runs == 2);
+    CHECK(next_response(&test, &reply, true) && reply.header.payload_length == sizeof payload);
+    CHECK(memcmp(reply.payload, payload, sizeof payload) == 0);
+}
+
+static void an_altered_large_frame_closes_the_connection(void)
+{
+    static uint8_t payload[LARGE];
+    fixture test;
+    response reply;
+    start(&test);
+    establish(&test);
+
+    feed(&test, RC3DS_TYPE_MEMORY_READ, payload, sizeof payload, true);
+    CHECK(test.open && next_response(&test, &reply, true));
+    test.session.send_key[0] ^= 1;
+    feed(&test, RC3DS_TYPE_MEMORY_READ, payload, sizeof payload, true);
+
+    CHECK(!test.open && !next_response(&test, &reply, true));
 }
 
 static void an_unknown_pairing_is_not_paired_and_may_try_again(void)
@@ -439,6 +496,8 @@ int main(void)
     RUN(before_a_session_only_hello_pairing_and_the_session_are_served);
     RUN(the_console_proves_the_key_with_the_hosts_values);
     RUN(the_clients_proof_opens_a_sealed_session);
+    RUN(large_frames_are_opened_and_sealed_by_the_callers_runner);
+    RUN(an_altered_large_frame_closes_the_connection);
     RUN(an_unknown_pairing_is_not_paired_and_may_try_again);
     RUN(a_wrong_proof_closes_the_connection);
     RUN(the_handshake_runs_in_order_and_once);

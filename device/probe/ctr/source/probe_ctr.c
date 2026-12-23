@@ -257,6 +257,15 @@ static void unlock_answers(void *context)
     LightLock_Unlock(context);
 }
 
+/* The serving thread goes before the game's main one, so it leaves the long work aside. */
+static void run_large(void (*work)(void *context), void *context)
+{
+    if (threadGetCurrent() == probe.thread)
+        ctr_spare_run(work, context);
+    else
+        work(context);
+}
+
 static void connection_closed(void *context)
 {
     (void)context;
@@ -283,6 +292,7 @@ static bool open_endpoint(void)
         .now_ms = now_ms,
         .connection_closed = connection_closed,
         .answering = {lock_answers, unlock_answers, &probe.answering},
+        .run_large = run_large,
     };
     ctr_sockets_are_the_probes(true);
     bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);
