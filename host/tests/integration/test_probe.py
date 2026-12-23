@@ -565,9 +565,67 @@ async def test_a_game_that_reads_no_input_is_reported(
         return InputStatusResponse(remaining_frames=5, scans=40)
 
     monkeypatch.setattr(Probe, "input_status", frozen_status)
+    monkeypatch.setattr("rc3ds.probe.FRAMES_WITHOUT_INPUT", 2)
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
             await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+def in_one_frame(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """A game that reads its input again only once it has been in its frame for so long."""
+    ends = time.monotonic() + seconds
+
+    async def input_status(self: Probe) -> InputStatusResponse:
+        ended = time.monotonic() > ends
+        return InputStatusResponse(remaining_frames=0 if ended else 1, scans=41 if ended else 40)
+
+    async def frame_control(self: Probe, *arguments: object) -> FrameControlResponse:
+        frame = 7 + round(max(0, time.monotonic() - ends) * 60)
+        return FrameControlResponse(held=0, frame=frame, to_run=0xFFFFFFFF)
+
+    monkeypatch.setattr(Probe, "input_status", input_status)
+    monkeypatch.setattr(Probe, "frame_control", frame_control)
+
+
+async def test_a_game_may_take_long_over_the_frame_that_reads_the_input(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        in_one_frame(monkeypatch, seconds=0.5)
+        await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+async def test_a_game_that_never_leaves_its_frame_is_given_up_on(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        in_one_frame(monkeypatch, seconds=60)
+        with pytest.raises(InputStalledError, match=r"in frame 7 for 0\.3 s, with 1 frame of"):
+            await Probe(connection).wait_for_input(frame_seconds=0.3)
+
+
+async def test_input_that_a_pause_cuts_short_is_told_soon(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["a:500"]))
+        waiting = asyncio.create_task(probe.plays_out_input())
+        await asyncio.sleep(0.05)
+        started = time.monotonic()
+        await probe.pause()
+
+        assert not await waiting
+        assert time.monotonic() - started < 2
+
+
+async def test_input_that_a_crash_cuts_short_says_so_at_once(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["y", "wait:500"]))
+        started = time.monotonic()
+        with pytest.raises(InputStalledError, match=r"the game crashed, with \d+ frames of input"):
+            await probe.wait_for_input()
+
+    assert time.monotonic() - started < 2
 
 
 async def test_a_picture_at_leisure_keeps_no_other_request_waiting(probe_port: int) -> None:
@@ -606,7 +664,7 @@ async def test_a_host_that_leaves_before_its_picture_is_made_harms_nobody(probe_
 async def test_input_that_stops_as_another_holds_the_game_is_no_fault_of_it(
     probe_port: int, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
-    async def stall(self: Probe) -> None:
+    async def stall(self: Probe, **_: float) -> None:
         if held:
             await self.pause()
         raise InputStalledError("the game read no input")
