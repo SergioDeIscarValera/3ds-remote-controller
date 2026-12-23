@@ -310,6 +310,23 @@ static void moments_come_later_when_they_cost_the_game_too_much(void)
     CHECK(rc3ds_recorder_status_now(&recorder).moments == 3);
 }
 
+static void a_moment_is_kept_as_soon_as_a_long_replay_is_over(void)
+{
+    record();
+    run(1);
+    rc3ds_recorder_rest(&recorder, INTERVAL * 3);
+    run(INTERVAL * 3 - 1);
+    rewind_to(INTERVAL * 2);
+    CHECK(rc3ds_recorder_status_now(&recorder).moments == 1);
+
+    rc3ds_recorder_take_over(&recorder);
+    play_frame();
+    run(1);
+
+    CHECK(rc3ds_recorder_status_now(&recorder).moments == 2);
+    CHECK(aim(INTERVAL * 2 + 1, RC3DS_RECORDER_NOWHERE)->frame == INTERVAL * 2 + 1);
+}
+
 static void tells_where_a_replay_strays(void)
 {
     record();
@@ -390,6 +407,7 @@ int main(void)
     RUN(a_loop_runs_its_frames_again_and_again);
     RUN(tells_the_last_frame_that_changed_what_is_watched);
     RUN(moments_come_later_when_they_cost_the_game_too_much);
+    RUN(a_moment_is_kept_as_soon_as_a_long_replay_is_over);
     RUN(tells_where_a_replay_strays);
     RUN(a_wait_that_asks_the_time_does_not_fill_the_journal);
     RUN(a_long_recording_loses_its_oldest_frames);

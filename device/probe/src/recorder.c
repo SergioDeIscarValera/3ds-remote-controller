@@ -76,13 +76,21 @@ static void stray(rc3ds_recorder *recorder)
         atomic_store(&recorder->strayed, recorder->frame);
 }
 
+/* Where a moment is due: right away when the one before is far, as going back to what comes
+   now would replay all there is in between. */
+static uint32_t due(const rc3ds_recorder *recorder)
+{
+    const rc3ds_moment *before = rc3ds_history_find(&recorder->history, recorder->frame);
+    return before == NULL ? recorder->frame : before->frame + recorder->interval;
+}
+
 /* Records again from where the replay is. */
 static void record_from_here(rc3ds_recorder *recorder)
 {
     rc3ds_journal_cut(&recorder->journal);
     rc3ds_history_forget_after(&recorder->history, recorder->frame);
     recorder->loop_until = RC3DS_RECORDER_NOWHERE;
-    recorder->next_moment = recorder->frame + recorder->interval;
+    recorder->next_moment = due(recorder);
     atomic_store(&recorder->last, recorder->frame);
     publish(recorder);
     atomic_store(&recorder->mode, RC3DS_RECORDER_RECORDS);
