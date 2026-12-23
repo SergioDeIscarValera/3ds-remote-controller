@@ -68,6 +68,7 @@ from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingE
 from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
+from rc3ds.studio import serving
 from rc3ds.target import TargetError
 from rc3ds.turns import turn
 from rc3ds.variables import VariableError, Variables
@@ -468,6 +469,16 @@ async def _film(connection: Connection, arguments: argparse.Namespace) -> None:
         first=arguments.first,
     )
     print(film.describe(done))
+
+
+async def _studio(arguments: argparse.Namespace) -> None:
+    def ready(link: str) -> None:
+        print(f"the studio is open at {link}\nuntil Ctrl-C", flush=True)
+
+    console: target.Target = arguments.console
+    await serving.serve(
+        (console.address, console.port), arguments.elf, arguments.address, arguments.port, ready
+    )
 
 
 async def _profile(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -1226,6 +1237,37 @@ def _parser() -> argparse.ArgumentParser:
     blaming.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
     blaming.set_defaults(run=_blame)
 
+    working = commands.add_parser(
+        "studio",
+        help="open a page that shows the console live and works on its game",
+        description=(
+            "A browser shows both screens as they change, with the frame times, the log and the "
+            "variables of the game, and plays, holds, records, rewinds, loops, films and "
+            "profiles it. It stays open when the game ends and follows the next one."
+        ),
+    )
+    working.add_argument(
+        "elf",
+        type=Path,
+        nargs="?",
+        metavar="GAME.elf",
+        help="the build that runs; the studio loads each new one that you compile there",
+    )
+    working.add_argument(
+        "--port",
+        type=int,
+        default=serving.DEFAULT_PORT,
+        help="port of this host for the page (default: %(default)s)",
+    )
+    working.add_argument(
+        "--address",
+        default=serving.THIS_HOST,
+        help="address of this host for the page, %(default)s by default, which only this host "
+        "reaches; 0.0.0.0 opens it to the network, where whoever has the link, or reads it as it "
+        "goes by unsealed, can play the game and change its memory",
+    )
+    working.set_defaults(run=None)
+
     debugging = commands.add_parser(
         "gdb",
         help="debug the running game with GDB, forwards and backwards",
@@ -1314,6 +1356,9 @@ async def _run(arguments: argparse.Namespace) -> None:
     arguments.console = console
     if console.name is not None:
         print(f"rc3ds: using {console.name!r} at {console.address}", file=sys.stderr)
+    if arguments.command == "studio":
+        await _studio(arguments)
+        return
     if arguments.command == "pair":
         opening = Connection.open(console.address, console.port)
     else:

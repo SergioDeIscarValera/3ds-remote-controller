@@ -270,7 +270,8 @@ $("this").onclick = ({ target }) => whileBusy(target, "Profiling…", profile({}
 
 const down = new Set();
 let touch = null;
-let number = Date.now();
+let number = 0;
+const page = crypto.getRandomValues(new Uint32Array(2)).join("-");
 
 function sendInput() {
   let keys = 0;
@@ -283,8 +284,8 @@ function sendInput() {
   }
   const reach = across && up ? Math.SQRT1_2 : 1;
   const circle = [across, up].map((way) => Math.round(way * reach * CIRCLE_RADIUS));
-  number = Math.max(number + 1, Date.now());
-  ask("input", { number, keys, touch, circle });
+  number += 1;
+  ask("input", { page, number, keys, touch, circle });
 }
 
 $("screens").onkeydown = (event) => {

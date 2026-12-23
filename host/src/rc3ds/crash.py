@@ -83,7 +83,10 @@ def stack_words(report: CrashReportResponse) -> tuple[int, ...]:
     return tuple(word for (word,) in struct.iter_unpack("<I", report.stack[:whole]))
 
 
-def describe(report: CrashReportResponse, symbols: Symbols | None = None) -> str:
+def describe(
+    report: CrashReportResponse, symbols: Symbols | None = None, *, stack: bool = True
+) -> str:
+    """What happened and where, with the words on the stack unless they are not wanted."""
     lines = [_KINDS.get(report.kind, report.kind.name.lower())]
     if report.kind in _HAS_FAULT_ADDRESS:
         lines.append(f"fault address {report.fault_address:#010x}, status {report.status:#x}")
@@ -101,7 +104,8 @@ def describe(report: CrashReportResponse, symbols: Symbols | None = None) -> str
     if symbols is not None:
         lines.extend(_source_lines(report, symbols))
         lines.append("")
-    lines.extend(_stack_lines(report))
+    if stack:
+        lines.extend(_stack_lines(report))
     return "\n".join(lines)
 
 
