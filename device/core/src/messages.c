@@ -603,8 +603,9 @@ const rc3ds_layout RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_GO_ON, 
 
 static const rc3ds_field SCREEN_CHANGES_REQUEST_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_screen_changes_request, since)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screen_changes_request, at_leisure)},
 };
-const rc3ds_layout RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT = {RC3DS_TYPE_SCREEN_CHANGES, 1, SCREEN_CHANGES_REQUEST_FIELDS};
+const rc3ds_layout RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT = {RC3DS_TYPE_SCREEN_CHANGES, 2, SCREEN_CHANGES_REQUEST_FIELDS};
 
 static const rc3ds_field SCREEN_CHANGES_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U32, offsetof(rc3ds_screen_changes_response, picture)},

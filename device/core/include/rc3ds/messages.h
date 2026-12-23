@@ -579,6 +579,7 @@ typedef struct {
 
 typedef struct {
     uint32_t since;
+    uint8_t at_leisure;
 } rc3ds_screen_changes_request;
 
 typedef struct {

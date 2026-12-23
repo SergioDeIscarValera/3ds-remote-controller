@@ -138,10 +138,15 @@ def _put_stripes(
         pixels[stripe * size : stripe * size + len(part)] = part
 
 
-async def read_changes(connection: Connection, since: int) -> tuple[ScreenChangesResponse, bytes]:
-    """What changed on both screens since that picture, 0 for none, and the block that holds it."""
+async def read_changes(
+    connection: Connection, since: int, *, at_leisure: bool = False
+) -> tuple[ScreenChangesResponse, bytes]:
+    """What changed on both screens since that picture, 0 for none, and the block that holds it.
+    At leisure, a game makes the picture in the time that it leaves over, and a frame may be half
+    drawn on it."""
+    wanted = ScreenChangesRequest(since, int(at_leisure))
     async with connection.picture:
-        changes = await connection.request(ScreenChangesRequest(since), ScreenChangesResponse)
+        changes = await connection.request(wanted, ScreenChangesResponse)
         rest = await read_block(connection, len(changes.data), changes.size)
     return changes, changes.data + rest
 

@@ -36,10 +36,12 @@ from rc3ds.protocol.messages import (
     InputStatusResponse,
     MetricsReadResponse,
     Role,
+    ScreenChangesRequest,
+    ScreenChangesResponse,
     ScreenshotEncoding,
 )
 from rc3ds.screens import Image, png
-from rc3ds.screenshot import Mirror, Screenshot
+from rc3ds.screenshot import Mirror, Screenshot, read_changes
 from tests.test_cia import build_cia
 from tests.test_symbols import ARM_BL, arm, fake_places, write_elf
 
@@ -551,6 +553,38 @@ async def test_a_game_that_reads_no_input_is_reported(
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
             await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+async def test_a_picture_at_leisure_keeps_no_other_request_waiting(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.pause()
+        exact, exact_block = await read_changes(connection, 0)
+        answered: list[str] = []
+
+        async def look() -> tuple[ScreenChangesResponse, bytes]:
+            seen = await read_changes(connection, 0, at_leisure=True)
+            answered.append("picture")
+            return seen
+
+        async def ask() -> None:
+            await probe.frame_control()
+            answered.append("status")
+
+        (changes, block), _ = await asyncio.gather(look(), ask())
+
+        assert answered == ["status", "picture"]
+        assert (changes.picture, block) == (exact.picture, exact_block)
+
+
+async def test_a_host_that_leaves_before_its_picture_is_made_harms_nobody(probe_port: int) -> None:
+    for _ in range(5):
+        async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+            wanted = ScreenChangesRequest(0, 1)
+            connection.post(wanted, ScreenChangesResponse).cancel()
+
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        assert (await Mirror().look(connection)).between_frames
 
 
 @pytest.mark.parametrize("held", [True, False])

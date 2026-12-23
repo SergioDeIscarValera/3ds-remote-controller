@@ -64,4 +64,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config);
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe);
 
+/* Answers all that was put off: the host leaves. */
+void rc3ds_probe_host_leaves(rc3ds_probe *probe);
+
 #endif

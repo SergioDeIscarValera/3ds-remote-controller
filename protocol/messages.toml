@@ -410,10 +410,14 @@ response = [
 # Those of each screen, side by side, are encoded as a screen of their own is in
 # lz4_delta. data starts that block, of size bytes; read the rest with
 # screenshot_read. Its other fields are those of screenshot.
+# at_leisure has a game make it in the time that it leaves over, for who looks on and must
+# not slow it down. A frame may be half drawn on it, and requests sent after it may be
+# answered first.
 [operations.screen_changes]
 type = 158
 request = [
     { name = "since", type = "u32" },
+    { name = "at_leisure", type = "u8" },
 ]
 response = [
     { name = "picture", type = "u32" },

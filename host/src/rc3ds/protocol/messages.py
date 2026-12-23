@@ -1169,9 +1169,13 @@ class StopsGoOnResponse(Message):
 
 class ScreenChangesRequest(Message):
     TYPE: ClassVar[int] = 158
-    FIELDS: ClassVar[tuple[Field, ...]] = (Field("since", FieldType.U32),)
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("since", FieldType.U32),
+        Field("at_leisure", FieldType.U8),
+    )
 
     since: int
+    at_leisure: int
 
 
 class ScreenChangesResponse(Message):

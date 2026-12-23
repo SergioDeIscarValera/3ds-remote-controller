@@ -255,3 +255,8 @@ bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
 {
     return atomic_load(&probe->stop_requested);
 }
+
+void rc3ds_probe_host_leaves(rc3ds_probe *probe)
+{
+    rc3ds_screenshot_service_finish(&probe->screenshots);
+}

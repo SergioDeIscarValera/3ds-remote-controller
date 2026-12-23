@@ -20,6 +20,11 @@ typedef struct {
     int looks;
 } fake_screens;
 
+static struct {
+    void (*work)(void *context);
+    void *context;
+} put_off;
+
 typedef struct {
     rc3ds_log log;
     fake_screens screens;
@@ -63,9 +68,9 @@ static void draw_fake_screens(uint8_t pixels[SCREEN_BYTES])
         pixels[index] = (uint8_t)(0xA0 + index);
 }
 
-static uint32_t show_fake_screens(void *context, rc3ds_screens_reader read, void *reader)
+static uint32_t show(fake_screens *screens, rc3ds_screens_reader read, void *reader,
+                     bool between_frames)
 {
-    fake_screens *screens = context;
     screens->looks++;
     if (screens->result != 0)
         return screens->result;
@@ -73,9 +78,33 @@ static uint32_t show_fake_screens(void *context, rc3ds_screens_reader read, void
     read(reader, &(rc3ds_screens){
                      .top = {screens->pixels, 6, 2, 2, RC3DS_PIXEL_FORMAT_BGR8},
                      .bottom = {screens->pixels + 12, 4, 2, 2, RC3DS_PIXEL_FORMAT_RGB565},
-                     .between_frames = true,
+                     .between_frames = between_frames,
                  });
     return 0;
+}
+
+static uint32_t show_fake_screens(void *context, rc3ds_screens_reader read, void *reader)
+{
+    return show(context, read, reader, true);
+}
+
+static uint32_t glance_at_fake_screens(void *context, rc3ds_screens_reader read, void *reader)
+{
+    return show(context, read, reader, false);
+}
+
+static void put_work_off(void (*work)(void *context), void *context)
+{
+    put_off.work = work;
+    put_off.context = context;
+}
+
+static void do_the_work_left(void)
+{
+    void (*work)(void *context) = put_off.work;
+    put_off.work = NULL;
+    if (work != NULL)
+        work(put_off.context);
 }
 
 static void read_fake_memory(void *context, rc3ds_memory_status_response *out)
@@ -97,7 +126,9 @@ static void count_take_over(void *context)
 
 static void start(fixture *test)
 {
+    static const rc3ds_spare_time spare = {put_work_off, do_the_work_left};
     memset(test, 0, sizeof *test);
+    put_off.work = NULL;
     rc3ds_log_init(&test->log);
     rc3ds_input_init(&test->input, (rc3ds_lock){NULL, NULL, NULL});
     rc3ds_crash_init(&test->crash);
@@ -105,7 +136,7 @@ static void start(fixture *test)
     rc3ds_pacer_init(&test->pacer);
     rc3ds_probe_config probe = {
         .log = &test->log,
-        .screens = {show_fake_screens, &test->screens, malloc},
+        .screens = {show_fake_screens, &test->screens, malloc, glance_at_fake_screens, &spare},
         .input = &test->input,
         .crash = &test->crash,
         .metrics = &test->metrics,
@@ -331,6 +362,73 @@ static void the_changes_of_the_screens_come_with_the_picture_they_lead_to(void)
 
     rc3ds_screen_changes_response next = take_changes(&test, first.picture);
     CHECK(next.picture != 0 && next.stripes.data[0] == 3);
+}
+
+static void ask_at_leisure(fixture *test)
+{
+    rc3ds_screen_changes_request request = {.at_leisure = 1};
+    exchange(test, RC3DS_TYPE_SCREEN_CHANGES, &RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT, &request);
+    CHECK(test->written.size == 0 && test->screens.looks == 0);
+}
+
+/* The reply that was written first since the last request. */
+static rc3ds_frame_header first_reply(const fixture *test)
+{
+    rc3ds_frame_header reply = {0};
+    rc3ds_frame_header_decode(test->written.bytes, &reply);
+    return reply;
+}
+
+static void a_picture_at_leisure_is_answered_once_the_game_has_time_for_it(void)
+{
+    static fixture test;
+    start(&test);
+
+    ask_at_leisure(&test);
+    rc3ds_frame_header other = exchange(&test, RC3DS_TYPE_CRASH_REPORT, NULL, NULL);
+    CHECK(other.type == RC3DS_TYPE_CRASH_REPORT && test.screens.looks == 0);
+    test.written.size = 0;
+    do_the_work_left();
+
+    rc3ds_screen_changes_response response = {0};
+    rc3ds_frame_header reply = first_reply(&test);
+    CHECK(reply.type == RC3DS_TYPE_SCREEN_CHANGES && test.screens.looks == 1);
+    CHECK(decode_reply(&test, &reply, &RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT, &response));
+    CHECK(response.picture != 0 && response.between_frames == 0 && response.stripes.data[0] == 3);
+}
+
+static void a_picture_in_the_making_is_answered_before_the_next_is_taken(void)
+{
+    static fixture test;
+    start(&test);
+
+    ask_at_leisure(&test);
+    rc3ds_frame_header reply = take_screenshot(&test, RC3DS_SCREENSHOT_ENCODING_RAW);
+    CHECK(reply.type == RC3DS_TYPE_SCREEN_CHANGES && test.screens.looks == 2);
+}
+
+static void a_host_that_leaves_has_no_work_left_behind(void)
+{
+    static fixture test;
+    start(&test);
+
+    ask_at_leisure(&test);
+    rc3ds_probe_host_leaves(&test.probe);
+
+    CHECK(put_off.work == NULL && test.screens.looks == 1);
+}
+
+static void a_picture_at_leisure_that_fails_tells_why(void)
+{
+    static fixture test;
+    start(&test);
+    test.screens.result = 0xC8804478u;
+
+    ask_at_leisure(&test);
+    do_the_work_left();
+
+    rc3ds_frame_header reply = first_reply(&test);
+    CHECK(error_code_of(&test, &reply) == RC3DS_ERROR_CODE_OPERATION_FAILED);
 }
 
 static void an_unknown_encoding_is_refused_before_reading_the_screens(void)
@@ -629,6 +727,10 @@ int main(void)
     RUN(nothing_is_served_before_a_screenshot_or_after_a_failed_one);
     RUN(an_lz4_delta_screenshot_decodes_to_the_screens);
     RUN(the_changes_of_the_screens_come_with_the_picture_they_lead_to);
+    RUN(a_picture_at_leisure_is_answered_once_the_game_has_time_for_it);
+    RUN(a_picture_in_the_making_is_answered_before_the_next_is_taken);
+    RUN(a_host_that_leaves_has_no_work_left_behind);
+    RUN(a_picture_at_leisure_that_fails_tells_why);
     RUN(an_unknown_encoding_is_refused_before_reading_the_screens);
     RUN(played_input_shows_in_the_status_until_the_game_scans_it);
     RUN(input_that_cannot_play_is_refused_with_the_reason);

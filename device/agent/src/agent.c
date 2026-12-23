@@ -214,9 +214,10 @@ void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
     agent->install = (rc3ds_install){0};
     rc3ds_file_service_init(&agent->files, files);
     rc3ds_pairing_init(&agent->pairing, platform, files);
-    rc3ds_screenshot_service_init(
-        &agent->screenshots,
-        (rc3ds_screen_source){platform->show_screens, platform->context, malloc});
+    rc3ds_screenshot_service_init(&agent->screenshots,
+                                  (rc3ds_screen_source){.show = platform->show_screens,
+                                                        .context = platform->context,
+                                                        .allocate = malloc});
     rc3ds_route *next = agent->routes;
     memcpy(next, routes, sizeof routes);
     next += RC3DS_AGENT_OWN_ROUTE_COUNT;
