@@ -4,8 +4,8 @@
 
 #include <string.h>
 
-static void send_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
-                       const rc3ds_layout *layout, const void *message)
+static void write_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
+                        const rc3ds_layout *layout, const void *message)
 {
     uint8_t *frame = server->config.outgoing;
     size_t payload_length = 0;
@@ -33,6 +33,14 @@ static void send_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
     if (!server->config.write(server->config.write_context, frame,
                               RC3DS_FRAME_HEADER_SIZE + wire_length))
         server->closed = true;
+}
+
+static void send_frame(rc3ds_server *server, uint16_t type, uint32_t request_id,
+                       const rc3ds_layout *layout, const void *message)
+{
+    rc3ds_lock_take(&server->config.answering);
+    write_frame(server, type, request_id, layout, message);
+    rc3ds_lock_give(&server->config.answering);
 }
 
 static void send_error(rc3ds_server *server, uint32_t request_id, uint16_t code,

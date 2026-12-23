@@ -93,6 +93,7 @@ static void accept_client(rc3ds_endpoint *endpoint)
         .route_count = endpoint->config.route_count,
         .write = write_all,
         .write_context = &endpoint->client,
+        .answering = endpoint->config.answering,
         .incoming = endpoint->incoming,
         .outgoing = endpoint->outgoing,
     };
@@ -114,9 +115,9 @@ static void drop_client(rc3ds_endpoint *endpoint)
 {
     struct linger reset = {.l_onoff = 1, .l_linger = 0};
 
-    rc3ds_server_end(&endpoint->server);
     if (endpoint->config.connection_closed != NULL)
         endpoint->config.connection_closed(endpoint->config.context);
+    rc3ds_server_end(&endpoint->server);
     setsockopt(endpoint->client, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
     shutdown(endpoint->client, SHUT_RDWR);
     close_socket(&endpoint->client);
