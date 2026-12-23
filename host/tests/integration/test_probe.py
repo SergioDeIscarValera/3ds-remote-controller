@@ -1,8 +1,10 @@
 import asyncio
 import re
+import signal
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 from itertools import pairwise
@@ -205,6 +207,26 @@ def test_logs_follow_prints_until_the_game_ends(
     assert exit_codes == [0]
     assert "tick 3\n" in captured.out
     assert "the game ended" in captured.err
+
+
+@pytest.mark.parametrize("told", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_command_that_is_told_to_end_does_so_in_order(
+    probe_port: int, told: signal.Signals
+) -> None:
+    following = subprocess.Popen(
+        [sys.executable, "-m", "rc3ds.cli", "--host", f"127.0.0.1:{probe_port}", "logs", "-f"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+    assert following.stdout is not None
+    assert following.stdout.readline() == "probe simulator ready\n"
+    following.send_signal(told)
+
+    _, complaint = following.communicate(timeout=10)
+    assert following.returncode == cli.INTERRUPTED
+    assert complaint == ""
 
 
 def test_logs_refuses_the_agent(simulator_port: int, capsys: pytest.CaptureFixture[str]) -> None:

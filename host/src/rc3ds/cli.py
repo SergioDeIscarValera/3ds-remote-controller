@@ -4,8 +4,10 @@ import argparse
 import asyncio
 import codecs
 import posixpath
+import signal
 import socket
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from importlib.metadata import version
@@ -81,6 +83,7 @@ _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
+INTERRUPTED = 130
 
 Command = Callable[[Connection, argparse.Namespace], Awaitable[None]]
 
@@ -1368,11 +1371,28 @@ async def _run(arguments: argparse.Namespace) -> None:
         await command(connection, arguments)
 
 
+async def _run_until_told(arguments: argparse.Namespace) -> None:
+    """Has a command that is told to end, or whose terminal is closed, leave the game in order
+    first, as Ctrl-C does."""
+    task = asyncio.current_task()
+    if (
+        task is not None
+        and sys.platform != "win32"
+        and threading.current_thread() is threading.main_thread()
+    ):
+        for told in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(told) is signal.SIG_DFL:
+                asyncio.get_running_loop().add_signal_handler(told, task.cancel)
+    await _run(arguments)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     try:
-        asyncio.run(_run(arguments))
+        asyncio.run(_run_until_told(arguments))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        return INTERRUPTED
     except (
         RemoteError,
         ConnectionLostError,
