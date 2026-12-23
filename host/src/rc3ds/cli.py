@@ -1205,8 +1205,7 @@ def _parser() -> argparse.ArgumentParser:
         description=(
             "A game that crashes waits 30 s for this before it returns to the agent; "
             "rc3ds stop ends the wait sooner. With the game's ELF, the crash and the calls "
-            f"that led to it are shown as source lines, through {symbols.ADDR2LINE} from "
-            f"${symbols.ADDR2LINE_VARIABLE}, $DEVKITARM/bin or PATH."
+            "that led to it are shown as source lines."
         ),
     )
     crashed.add_argument(

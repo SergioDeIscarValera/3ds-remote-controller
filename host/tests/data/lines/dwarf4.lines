@@ -1,0 +1,260 @@
+0x00100000
+counted
+??:?
+0x00100004
+counted
+??:?
+0x00100008
+game::Ball::step()
+/game/game.cpp:15 (discriminator 1)
+game::Ball::step()
+/game/game.cpp:25 (discriminator 1)
+0x0010000c
+game::Ball::step()
+/game/game.cpp:25
+0x00100010
+game::Ball::step()
+/game/game.cpp:15 (discriminator 1)
+game::Ball::step()
+/game/game.cpp:25 (discriminator 1)
+0x00100014
+halved(int)
+/game/math.h:3
+game::Ball::step()
+/game/game.cpp:15
+game::Ball::step()
+/game/game.cpp:25
+0x00100018
+game::Ball::step()
+/game/game.cpp:15 (discriminator 1)
+game::Ball::step()
+/game/game.cpp:25 (discriminator 1)
+0x0010001c
+game::Ball::step()
+/game/game.cpp:25 (discriminator 1)
+0x00100020
+game::Ball::step()
+/game/game.cpp:25 (discriminator 1)
+0x00100024
+game::Ball::step()
+/game/game.cpp:26
+0x00100028
+game::Ball::step()
+/game/game.cpp:25 (discriminator 1)
+0x0010002c
+game::Ball::bounce()
+/game/game.cpp:33 (discriminator 1)
+game::Ball::step()
+/game/game.cpp:27 (discriminator 1)
+0x00100030
+game::Ball::bounce()
+/game/game.cpp:32
+game::Ball::step()
+/game/game.cpp:27
+0x00100034
+game::Ball::bounce()
+/game/game.cpp:32
+game::Ball::step()
+/game/game.cpp:27
+0x00100038
+game::Ball::bounce()
+/game/game.cpp:33 (discriminator 1)
+game::Ball::step()
+/game/game.cpp:27 (discriminator 1)
+0x0010003c
+game::Ball::step()
+/game/game.cpp:28
+0x00100040
+game::Ball::step()
+/game/game.cpp:28
+0x00100044
+game::lose(int)
+/game/game.cpp:41 (discriminator 1)
+0x00100048
+game::lose(int)
+/game/game.cpp:41 (discriminator 1)
+0x0010004c
+game::lose(int)
+/game/game.cpp:41 (discriminator 1)
+0x00100050
+game::lose(int)
+/game/game.cpp:41 (discriminator 1)
+0x00100054
+game::lose(int)
+/game/game.cpp:41 (discriminator 1)
+0x00100058
+game::lose(int)
+/game/game.cpp:41 (discriminator 1)
+0x0010005c
+game::lose(int)
+/game/game.cpp:42
+0x00100060
+game::lose(int)
+/game/game.cpp:42
+0x00100064
+game::play(game::Ball*, int)
+/game/game.cpp:45
+0x00100068
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 2)
+0x0010006c
+game::play(game::Ball*, int)
+/game/game.cpp:46
+0x00100070
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 2)
+0x00100074
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 2)
+0x00100078
+game::play(game::Ball*, int)
+/game/game.cpp:48
+0x0010007c
+game::play(game::Ball*, int)
+/game/game.cpp:49
+0x00100080
+game::play(game::Ball*, int)
+/game/game.cpp:49
+0x00100084
+game::play(game::Ball*, int)
+/game/game.cpp:50
+0x00100088
+halved(int)
+/game/math.h:3
+operator()
+/game/game.cpp:47
+game::play(game::Ball*, int)
+/game/game.cpp:50
+0x0010008c
+game::play(game::Ball*, int)
+/game/game.cpp:47 (discriminator 1)
+game::play(game::Ball*, int)
+/game/game.cpp:50 (discriminator 1)
+0x00100090
+operator()
+/game/game.cpp:47 (discriminator 1)
+game::play(game::Ball*, int)
+/game/game.cpp:50 (discriminator 1)
+0x00100094
+game::play(game::Ball*, int)
+/game/game.cpp:51 (discriminator 1)
+0x00100098
+operator()
+/game/game.cpp:47 (discriminator 1)
+game::play(game::Ball*, int)
+/game/game.cpp:50 (discriminator 1)
+0x0010009c
+game::play(game::Ball*, int)
+/game/game.cpp:51 (discriminator 1)
+0x001000a0
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 1)
+0x001000a4
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 2)
+0x001000a8
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 2)
+0x001000ac
+game::play(game::Ball*, int)
+/game/game.cpp:48 (discriminator 2)
+0x001000b0
+game::play(game::Ball*, int)
+/game/game.cpp:57
+0x001000b4
+game::play(game::Ball*, int)
+/game/game.cpp:57
+0x001000b8
+game::play(game::Ball*, int)
+/game/game.cpp:52
+0x001000bc
+clamped(int, int)
+/game/math.h:8
+game::Ball::bounce()
+/game/game.cpp:33
+game::play(game::Ball*, int)
+/game/game.cpp:53
+0x001000c0
+game::Ball::bounce()
+/game/game.cpp:32
+game::play(game::Ball*, int)
+/game/game.cpp:53
+0x001000c4
+clamped(int, int)
+/game/math.h:8
+game::Ball::bounce()
+/game/game.cpp:33
+game::play(game::Ball*, int)
+/game/game.cpp:53
+0x001000c8
+clamped(int, int)
+/game/math.h:8
+game::Ball::bounce()
+/game/game.cpp:33
+game::play(game::Ball*, int)
+/game/game.cpp:53
+0x001000cc
+game::Ball::bounce()
+/game/game.cpp:32
+game::play(game::Ball*, int)
+/game/game.cpp:53
+0x001000d0
+game::Ball::bounce()
+/game/game.cpp:32
+game::play(game::Ball*, int)
+/game/game.cpp:53
+0x001000d4
+game::Ball::bounce()
+/game/game.cpp:33 (discriminator 1)
+game::play(game::Ball*, int)
+/game/game.cpp:53 (discriminator 1)
+0x001000d8
+game::Ball::bounce()
+/game/game.cpp:33 (discriminator 1)
+game::play(game::Ball*, int)
+/game/game.cpp:53 (discriminator 1)
+0x001000dc
+main
+/game/game.cpp:71
+0x001000e0
+main
+/game/game.cpp:71
+0x001000e4
+main
+/game/game.cpp:71
+0x001000e8
+main
+/game/game.cpp:74
+0x001000ec
+main
+/game/game.cpp:74
+0x001000f0
+main
+/game/game.cpp:74
+0x001000f4
+main
+/game/game.cpp:74 (discriminator 1)
+0x001000f8
+main
+/game/game.cpp:74 (discriminator 2)
+0x001000fc
+main
+/game/game.cpp:73 (discriminator 2)
+0x00100100
+main
+/game/game.cpp:74 (discriminator 2)
+0x00100104
+main
+/game/game.cpp:74 (discriminator 2)
+0x00100108
+main
+/game/game.cpp:73 (discriminator 2)
+0x0010010c
+main
+/game/game.cpp:73 (discriminator 2)
+0x00100110
+main
+/game/game.cpp:73 (discriminator 2)
+0x00100114
+main
+/game/game.cpp:73 (discriminator 2)

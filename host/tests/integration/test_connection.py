@@ -1,7 +1,6 @@
 import asyncio
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
 from typing import ClassVar
 
 import pytest
@@ -25,7 +24,6 @@ Script = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
 StubFactory = Callable[[Script], Awaitable[int]]
 
 
-@dataclass(frozen=True, slots=True)
 class UnknownRequest(Message):
     TYPE: ClassVar[int] = 999
     FIELDS: ClassVar[tuple[Field, ...]] = ()

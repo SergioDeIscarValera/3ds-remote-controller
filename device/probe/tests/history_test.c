@@ -8,7 +8,7 @@
 #define ROOM_PAGES 80u
 
 static _Alignas(4096) uint8_t memory[MEMORY_PAGES * PAGE];
-static uint8_t room[ROOM_PAGES * (PAGE + 4) + PAGE];
+static uint8_t room[ROOM_PAGES * RC3DS_HISTORY_PAGE_ROOM + PAGE];
 static rc3ds_history history;
 
 static const rc3ds_memory_map NOTHING = {NULL, 0};
@@ -22,7 +22,7 @@ static rc3ds_memory_map all_of_it(void)
 static void start(uint32_t pages)
 {
     memset(memory, 0, sizeof memory);
-    rc3ds_history_init(&history, room, pages * (PAGE + 4) + PAGE);
+    rc3ds_history_init(&history, room, pages * RC3DS_HISTORY_PAGE_ROOM + PAGE);
 }
 
 static void fill(uint32_t page, uint8_t value)

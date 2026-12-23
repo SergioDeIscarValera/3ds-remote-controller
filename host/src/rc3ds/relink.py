@@ -20,7 +20,7 @@ import zlib
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 from rc3ds import arm
 from rc3ds.image import OFFSET_TABLE, Image, Item, Key, Kind, Mode, Relocation
@@ -179,6 +179,12 @@ class Shapes:
         return ("data", (data.rstrip(b"\0"), references))
 
 
+@lru_cache(maxsize=4)
+def _shapes_of(image: Image) -> Shapes:
+    """Those of the build loaded last serve again to tell what the next one changes."""
+    return Shapes(image)
+
+
 def _keys(shape: Shape) -> Iterator[Key]:
     for _, reference in shape[1]:
         if isinstance(reference[0], Key):
@@ -211,10 +217,10 @@ class Relink:
         self.started = started
         self.new = new
         self.running = running or Running()
-        self.new_shapes = Shapes(new)
-        self._started_shapes = Shapes(started)
+        self.new_shapes = _shapes_of(new)
+        self._started_shapes = _shapes_of(started)
         self._loaded = loaded or started
-        self._loaded_shapes = Shapes(self._loaded) if loaded else self._started_shapes
+        self._loaded_shapes = _shapes_of(self._loaded)
 
     def started_item(self, item: Item) -> Item | None:
         """The same function, constant or variable in the build the game started from."""

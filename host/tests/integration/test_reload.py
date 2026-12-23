@@ -180,10 +180,7 @@ async def test_code_in_the_arena_is_found_in_the_elf_it_came_from(probe: Probe) 
     assert reloader.run.locate(0x00100004) == (game("first").digest, 0x00100004)
 
 
-async def test_a_crash_in_reloaded_code_is_found_in_its_source(
-    probe: Probe, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
+async def test_a_crash_in_reloaded_code_is_found_in_its_source(probe: Probe) -> None:
     assert await running_code.of(probe, GAME) is None
     reloader = await attach(probe)
     await reloader.load(SECOND)
@@ -195,21 +192,11 @@ async def test_a_crash_in_reloaded_code_is_found_in_its_source(
 
     assert code is not None
     places = code.places([placed.address, main.address])
-    assert places[placed.address][0].file == str(Builds(GAME).find(second.digest))
-    assert places[main.address][0].file == str(Builds(GAME).find(game("first").digest))
+    assert places[placed.address] == symbols.locate(second.path, [twice.address])[twice.address]
+    assert places[placed.address][0].function == "twice"
+    assert places[main.address][-1].function == "main"
     assert code.follows_call(return_address_in(main))
     assert not code.follows_call(placed.address + 4)
-
-
-def fake_addr2line(directory: Path) -> Path:
-    """Answers that every address is on line 1 of the ELF itself."""
-    program = directory / "addr2line"
-    program.write_text(
-        '#!/bin/sh\nwhile [ "$1" != "-e" ]; do shift; done\nelf="$2"\nshift 2\n'
-        'for address in "$@"; do printf "%s\\nsomewhere\\n%s:1\\n" "$address" "$elf"; done\n'
-    )
-    program.chmod(0o755)
-    return program
 
 
 def test_the_command_says_what_changed(probe_port: int, capsys: pytest.CaptureFixture[str]) -> None:

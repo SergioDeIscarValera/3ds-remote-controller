@@ -8,6 +8,7 @@ from itertools import count
 from types import TracebackType
 from typing import Protocol, Self, TypeVar
 
+from rc3ds import radio
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, TAG_SIZE, FrameHeader, FrameKind
@@ -63,7 +64,13 @@ class Connection:
                 reader, writer = await asyncio.open_connection(host, port)
         except TimeoutError:
             raise TimeoutError(f"{host} did not accept a connection within {timeout:g} s") from None
-        return cls(reader, writer)
+        connection = cls(reader, writer)
+        connection._keep_the_radio_awake()
+        return connection
+
+    def _keep_the_radio_awake(self) -> None:
+        keeping = asyncio.create_task(radio.keep_awake(self.peer_address))
+        self._receiving.add_done_callback(lambda _: keeping.cancel())
 
     @property
     def peer_address(self) -> str:

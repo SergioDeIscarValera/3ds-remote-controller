@@ -17,6 +17,7 @@ from pathlib import Path, PurePath
 
 from rc3ds import arm, calls, profiler, recording, registers, symbols
 from rc3ds.calls import Change
+from rc3ds.cpp_names import readable
 from rc3ds.image import Image, Key, Mode
 from rc3ds.probe import Probe
 from rc3ds.profiler import Name, Profile
@@ -227,7 +228,7 @@ def _called(build: Image, site: int) -> str | None:
     if not arm.is_a_branch(instruction):
         return "a function pointer"
     function = build.item_at(arm.branch_target(site, instruction))
-    return None if function is None else function.key.name.removeprefix(profiler.WRAPPED)
+    return None if function is None else readable(function.key.name.removeprefix(profiler.WRAPPED))
 
 
 def describe(blame: Blame) -> str:

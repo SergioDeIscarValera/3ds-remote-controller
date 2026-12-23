@@ -1,12 +1,10 @@
-import stat
 import struct
-import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
 
-from rc3ds import symbols
-from rc3ds.symbols import Elf, Place, SymbolsError, describe_places, find_addr2line, locate
+from rc3ds.symbols import Elf, Place, SymbolsError, describe_places, locate
 
 CODE = 0x00100000
 ARM_BL = 0xEB000000
@@ -18,10 +16,8 @@ THUMB_BL = (0xF000, 0xF800)
 THUMB_BLX_IMMEDIATE = (0xF000, 0xE800)
 THUMB_BLX_REGISTER = 0x4798
 THUMB_NOP = 0xBF00
-INLINED = 0x00100777
-"""The fake addr2line answers this address with a function inlined into another."""
-UNKNOWN = 0x00100999
-"""The fake addr2line knows nothing about this address."""
+LINES = Path(__file__).parent / "data" / "lines"
+"""Builds with what addr2line of binutils 2.45 tells of each of their instructions."""
 
 _PT_LOAD = 1
 _READ_EXECUTE = 5
@@ -93,31 +89,12 @@ def write_elf(path: Path, instructions: dict[int, bytes]) -> Path:
     return path
 
 
-def fake_addr2line(directory: Path) -> Path:
-    """Answers each address as function_<address> at /src/game.c:<low 12 bits>, in -a form."""
-    program = directory / "fake-addr2line"
-    program.write_text(
-        f"""#!{sys.executable}
-import sys
-arguments = sys.argv[1:]
-if arguments[:5] != ["-a", "-f", "-i", "-C", "-e"]:
-    sys.exit("unexpected options " + " ".join(arguments))
-for text in arguments[6:]:
-    address = int(text, 16)
-    print(f"0x{{address:08x}}")
-    if address == {UNKNOWN}:
-        print("??")
-        print("??:0")
-        continue
-    print(f"function_{{address:x}}")
-    print(f"/src/game.c:{{address & 0xFFF}} (discriminator 1)")
-    if address == {INLINED}:
-        print("caller")
-        print("/src/main.c:12")
-"""
-    )
-    program.chmod(program.stat().st_mode | stat.S_IXUSR)
-    return program
+def fake_places(elf: Path, addresses: Iterable[int]) -> dict[int, tuple[Place, ...]]:
+    """Every address as function_<address> at /src/game.c:<low 12 bits>."""
+    return {
+        address: (Place(f"function_{address:x}", "/src/game.c", address & 0xFFF),)
+        for address in addresses
+    }
 
 
 def test_only_executable_loaded_segments_are_code(tmp_path: Path) -> None:
@@ -204,99 +181,75 @@ def test_an_address_after_anything_else_is_not(tmp_path: Path, address: int) -> 
     assert not elf.follows_call(address)
 
 
-def test_addresses_are_located_with_inlined_calls_and_unknowns(tmp_path: Path) -> None:
-    elf = write_elf(tmp_path / "game.elf", {})
-    program = str(fake_addr2line(tmp_path))
+def told_by_addr2line(build: str) -> dict[int, list[str]]:
+    """The lines of every instruction, innermost first."""
+    told: dict[int, list[str]] = {}
+    for line in (LINES / f"{build}.lines").read_text().splitlines():
+        if line.startswith("0x"):
+            lines = told[int(line, 16)] = []
+        elif ":" in line and (line.startswith("/") or line.startswith("??")):
+            lines.append(line.split(" (discriminator")[0])
+    return told
 
-    places = locate(elf, [CODE + 0x10, INLINED, UNKNOWN, CODE + 0x10], program)
 
-    assert places == {
-        CODE + 0x10: (Place("function_100010", "/src/game.c", 0x10),),
-        INLINED: (
-            Place("function_100777", "/src/game.c", 0x777),
-            Place("caller", "/src/main.c", 12),
-        ),
-        UNKNOWN: (Place(None, None, None),),
+@pytest.mark.parametrize("build", ["dwarf5", "dwarf4"])
+def test_every_instruction_comes_from_the_lines_that_addr2line_tells(build: str) -> None:
+    told = told_by_addr2line(build)
+
+    places = locate(LINES / f"{build}.elf", told)
+
+    assert len(told) > 60
+    for address, lines in told.items():
+        found = [
+            "??:?" if each.line is None else f"{each.file}:{each.line}" for each in places[address]
+        ]
+        assert found == lines, hex(address)
+
+
+def test_an_inlined_call_adds_the_function_that_makes_it() -> None:
+    elf = LINES / "dwarf5.elf"
+    halved = next(at for at, lines in told_by_addr2line("dwarf5").items() if len(lines) == 3)
+
+    assert locate(elf, [halved, halved])[halved] == (
+        Place("halved", "/game/math.h", 3),
+        Place("game::nudged", "/game/game.cpp", 15),
+        Place("game::Ball::step", "/game/game.cpp", 25),
+    )
+
+
+def test_a_function_without_lines_still_has_its_name() -> None:
+    elf = LINES / "dwarf5.elf"
+
+    assert locate(elf, [CODE, 0x00900000]) == {
+        CODE: (Place("counted", None, None),),
+        0x00900000: (Place(None, None, None),),
     }
 
 
-def test_no_addresses_need_no_addr2line(tmp_path: Path) -> None:
-    assert locate(tmp_path / "game.elf", [], str(tmp_path / "missing")) == {}
+def test_an_elf_without_debugging_information_gives_no_places(tmp_path: Path) -> None:
+    elf = write_elf(tmp_path / "game.elf", {})
+
+    assert locate(elf, [CODE]) == {CODE: (Place(None, None, None),)}
 
 
-def test_a_missing_addr2line_is_reported(tmp_path: Path) -> None:
-    with pytest.raises(SymbolsError, match="cannot run"):
-        locate(tmp_path / "game.elf", [CODE], str(tmp_path / "missing"))
+def test_no_addresses_need_no_elf(tmp_path: Path) -> None:
+    assert locate(tmp_path / "missing.elf", []) == {}
 
 
-def test_a_failing_addr2line_is_reported(tmp_path: Path) -> None:
-    program = tmp_path / "failing"
-    program.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('no such file')\n")
-    program.chmod(0o755)
+def test_debugging_information_cut_short_is_refused(tmp_path: Path) -> None:
+    data = bytearray((LINES / "dwarf5.elf").read_bytes())
+    headers = struct.unpack_from("<I", data, 32)[0]
+    count, names = struct.unpack_from("<HH", data, 48)
+    strings = struct.unpack_from("<I", data, headers + 40 * names + 16)[0]
+    for header in range(headers, headers + 40 * count, 40):
+        name = strings + struct.unpack_from("<I", data, header)[0]
+        if data[name:].startswith(b".debug_line\0"):
+            struct.pack_into("<I", data, header + 20, 40)
+    cut = tmp_path / "game.elf"
+    cut.write_bytes(data)
 
-    with pytest.raises(SymbolsError, match="failed: no such file"):
-        locate(tmp_path / "game.elf", [CODE], str(program))
-
-
-def test_an_answer_short_of_the_addresses_is_refused(tmp_path: Path) -> None:
-    program = tmp_path / "short"
-    program.write_text(f"#!{sys.executable}\nprint('0x00100000')\nprint('main')\nprint('a.c:1')\n")
-    program.chmod(0o755)
-
-    with pytest.raises(SymbolsError, match="did not answer for every address"):
-        locate(tmp_path / "game.elf", [CODE, CODE + 4], str(program))
-
-
-def test_an_answer_without_an_address_first_is_refused(tmp_path: Path) -> None:
-    program = tmp_path / "bare"
-    program.write_text(f"#!{sys.executable}\nprint('main')\nprint('a.c:1')\n")
-    program.chmod(0o755)
-
-    with pytest.raises(SymbolsError, match="cannot read addr2line's answer"):
-        locate(tmp_path / "game.elf", [CODE], str(program))
-
-
-def test_addr2line_comes_from_the_variable_first(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, "/opt/addr2line")
-    monkeypatch.setenv("DEVKITARM", str(tmp_path))
-
-    assert find_addr2line() == "/opt/addr2line"
-
-
-def test_addr2line_comes_from_devkitarm_next(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    program = tmp_path / "bin" / symbols.ADDR2LINE
-    program.parent.mkdir()
-    program.write_text("")
-    monkeypatch.delenv(symbols.ADDR2LINE_VARIABLE, raising=False)
-    monkeypatch.setenv("DEVKITARM", str(tmp_path))
-
-    assert find_addr2line() == str(program)
-
-
-def test_addr2line_comes_from_path_last(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    program = tmp_path / symbols.ADDR2LINE
-    program.write_text("")
-    program.chmod(0o755)
-    monkeypatch.delenv(symbols.ADDR2LINE_VARIABLE, raising=False)
-    monkeypatch.setenv("DEVKITARM", str(tmp_path / "missing"))
-    monkeypatch.setenv("PATH", str(tmp_path))
-
-    assert find_addr2line() == str(program)
-
-
-def test_without_addr2line_the_error_says_how_to_get_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv(symbols.ADDR2LINE_VARIABLE, raising=False)
-    monkeypatch.delenv("DEVKITARM", raising=False)
-    monkeypatch.setenv("PATH", str(tmp_path))
-
-    with pytest.raises(SymbolsError, match="install devkitARM"):
-        find_addr2line()
+    with pytest.raises(SymbolsError, match="cannot read"):
+        locate(cut, [CODE + 0x10])
 
 
 @pytest.mark.parametrize(
