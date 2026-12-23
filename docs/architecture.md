@@ -263,6 +263,22 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | After a reload | The frames before it run with the new code, as in any replay. The lines told are those of the new code |
 | What cannot be marked | Nothing may come between `ldrex` and `strex`. A function that has them is told by its name and by the calls around the change |
 
+### Debugging
+
+`rc3ds gdb` speaks GDB's remote protocol on the host, to a `gdb` from devkitARM that knows nothing of the console. The processor's debug hardware is not used and the kernel is not asked to debug the process: the game stops because it calls the probe, and goes back because it is recorded.
+
+| Concern | How |
+|---|---|
+| A place to stop | The instruction there becomes a branch to a stub that the host wrote. The stub asks the probe, which keeps the game's thread waiting, or lets it run the instruction that the branch took the place of. Such a place costs nothing until the game comes by it |
+| A step forwards | The host reads the instruction, works out where it leads from the registers, and has the game stop there. A few requests go in one batch, and the probe answers once the game has stopped |
+| A position | The frame, and how many times the game came by an address since the frame started. The frame runs the same way every time, so the game can be taken to any position again |
+| A step back | The probe goes to the start of the frame and runs it again, with the places that may come right before noted: the last one passed is where the step back ends. Where only one instruction can come before, the host knows it without that |
+| `reverse-continue` | The same with the breakpoints as places, in this frame, then in the frames from one kept moment to the next, further and further back |
+| `watch` | The probe compares what is watched, up to 8 ranges and 256 bytes, wherever the game comes by a place and at the start of each frame. When a change is seen the first time, the parts of `rc3ds blame` find the instruction that made it. It becomes a place, as does what follows it, so from then on the game runs at full speed and stops exactly there |
+| `watch`, backwards | The recording finds the last frame that changed the range, and a replay of that frame the last change in it |
+| A crash | The frame that crashed runs again up to the instruction that crashes, and the game waits before it. Its registers and variables are those of the crash, and the game is still alive |
+| When it leaves | The branches come out and the game runs on. If the host is gone without a word, the probe lets go of the game by itself |
+
 ### Limits
 
 - A reload does not follow C++ exceptions through the code it replaced, and objects on the heap keep the layout they had.
@@ -273,6 +289,10 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 - The end of a sound buffer comes from the DSP at its own time. A game that decides by it may stray in a replay.
 - A game that crashed on another thread than its main one can only be stopped.
 - A profile sees the main thread only. A function that the compiler built into its caller counts as part of it.
+- A debugger stops the main thread only, and the game's other threads run on while it is stopped. So does the console: the HOME button waits until the game goes on.
+- It cannot stop between `ldrex` and `strex`, in Thumb code, or in a game whose functions were reloaded: install and launch that build to debug it. A step over a call to a function that it cannot stop in runs all of it.
+- `$pc` and `$sp` cannot be written.
+- `watch` tells of a change by another thread or the system at the start of the next frame. Going back, a frame that changes a value and changes it back again is not seen.
 - Blame sees the main thread only too. It says so when nothing there made the change: another thread did, or the system. A write by a library function that the game calls is told as the line of the call.
 
 ### Status
@@ -376,6 +396,7 @@ Few task-level tools, each returning a short structured result:
 | `record_game`, `rewind_game`, `replay_game` | Record the game, take it back to a frame, a time ago or a variable's last change, and play it again |
 | `profile_game` | Which functions took the time of the next frames, or of the slowest one recorded, and who called them |
 | `blame_variable` | Which lines last changed a variable of the recorded game, from which value to which, and who called them |
+| `debug_game` | What GDB prints for a list of its commands, which may go backwards. Only commands that look at the game or move it are taken, as GDB could run any program of the host |
 | `screenshot` | Both screens, or one, as an image, optionally also saved to a file |
 | `input` | A timed sequence of buttons, circle pad and touch, optionally followed by a screenshot |
 | `logs` | Buffered output since a cursor |

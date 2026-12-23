@@ -38,8 +38,9 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 - **Frame stepping.** Launch a game paused, queue input, step it 70 frames: the same state and the same screenshot, byte for byte, on every run.
 - **Performance budgets.** Frame, CPU and GPU times and memory, with percentiles and the longest frames. `--assert 'frame.p95<=16.8ms'` turns them into an exit status for CI.
 - **A profiler for the frame that already happened.** `rc3ds profile` shows which functions of the running game take its time, without another build. With `--slowest`, a recorded game goes back to its worst frame, runs it again under the profiler, and returns to where it was.
+- **A debugger that walks backwards.** `rc3ds gdb` lets the `gdb` of devkitARM, unchanged, debug the game on the console and go back in it. From a null pointer on an Old 3DS XL, `watch` and `reverse-continue` stopped at the instruction that had cleared it, 2.5 s after `gdb` started.
 - **Git blame for a variable.** `rc3ds blame player.health` names the line of the source that changed it last, with the value before and after and who called it. It works on the optimized build that runs, without a breakpoint set beforehand, and after a crash.
-- **Crashes with source lines. Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
+- **Crashes with source lines.** Data aborts, failed asserts and `abort()` come back with the registers, symbolicated against your ELF. The console returns to the agent on its own 30 s later.
 - **Any variable, by its name.** `rc3ds peek 'enemies[2].health'` reads it and `rc3ds poke lives 99` sets it, with nothing added to the game.
 - **The game's own values.** `rc3ds_watch_i32("score", &score)` in the game, `rc3ds state score` on the host. Built without the probe, the calls compile to nothing.
 - **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI; agents run them with the `run_test` tool.
@@ -176,6 +177,28 @@ the game is back at frame 364
 ```
 
 `rc3ds blame` goes back in a recorded game to the last frame that changed a variable, or a member of one, runs that frame again while it watches the variable, and returns the game to where it was. It tells every write of that frame in its order. The compiler moves the writes of an optimized build away from their lines, as it did here: the line that worked out the value is then shown too.
+
+### Step through it, backwards too
+
+```sh
+uv run rc3ds gdb
+arm-none-eabi-gdb game.elf -ex "target remote :3333"
+```
+
+```
+Program received signal SIGSEGV, Segmentation fault.
+land (each=0x13d944 <the_world+648>) at world.c:22
+22          each->dy *= *lowest;
+(gdb) watch lowest
+Hardware watchpoint 1: lowest
+(gdb) reverse-continue
+Old value = (float *) 0x0
+New value = (float *) 0x13b00c <ground>
+land (each=0x13d79c <the_world+224>) at world.c:24
+24              lowest = NULL;
+```
+
+`rc3ds gdb` stops the running game, or takes one that crashed back to the instruction that did it, and waits for a debugger. Breakpoints, steps, `finish`, `watch`, the registers and the variables work as with any program, and so do the commands that go back: `reverse-continue`, `reverse-next`, `reverse-step` and `reverse-finish`. Only the part of the game that is recorded can be gone back to, so record it before what you look for happens. When the debugger leaves, the game runs on. It is the game's optimized build that runs; [the architecture](docs/architecture.md#debugging) tells how it works, and [what it cannot do](docs/architecture.md#limits).
 
 ### Test it
 
