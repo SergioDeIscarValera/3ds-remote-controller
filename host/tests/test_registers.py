@@ -75,6 +75,7 @@ def cpu() -> Uc:
 def changed(cpu: Uc, instruction: int, chance: random.Random) -> set[int]:
     """The registers that differ after an instruction, over some rounds."""
     cpu.mem_write(AT, struct.pack("<I", instruction))
+    cpu.ctl_flush_tb()
     known = [*CORE, *SINGLES]
     numbers = [*range(15), *range(registers.FIRST_SINGLE, registers.FIRST_SINGLE + 32)]
     found: set[int] = set()

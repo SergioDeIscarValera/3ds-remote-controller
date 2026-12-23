@@ -7,6 +7,7 @@ A change no longer costs an install. A new build goes into the game while it run
 ### Probe
 
 - Replaces a running game's functions and constants between two frames. The game keeps its state.
+- Stops the game's main thread before an instruction, or after one that changes some of its memory, and lets it go on.
 - Runs the game's `main` again in the same process.
 - Goes on from the start of the frame that crashed, once the host has put a fix in.
 - Records the game: its memory every 30 frames, by the pages that changed, and the time and input of every frame. Any recorded frame can be gone back to and played again, bit for bit, with its sound.
@@ -23,12 +24,13 @@ A change no longer costs an install. A new build goes into the game while it run
 - `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
 - `rc3ds profile` shows which functions of the running game take its time, without another build. `--slowest` and `--at` profile a frame that the recorded game already ran.
 - `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.
+- `rc3ds gdb` serves GDB's remote protocol, so the `gdb` of devkitARM debugs the running game: breakpoints, steps, `watch`, and all of them backwards in a recorded game, also from a crash.
 - `rc3ds test --in-place` starts scenarios in the game that runs instead of launching it again.
 - `python -m rc3ds.bench --edited GAME.elf` measures all of it.
 
 ### Plugin
 
-- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game`, `profile_game` and `blame_variable`. The skills work with them first and install last.
+- New tools: `run_game`, `reload_game`, `read_variables`, `set_variable`, `record_game`, `rewind_game`, `replay_game`, `profile_game`, `blame_variable` and `debug_game`. The skills work with them first and install last.
 
 ### Examples
 

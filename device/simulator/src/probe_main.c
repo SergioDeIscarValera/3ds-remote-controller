@@ -3,6 +3,7 @@
 #include "arguments.h"
 #include "game_memory.h"
 #include "game_recording.h"
+#include "game_stops.h"
 #include "game_trace.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
@@ -250,6 +251,7 @@ int main(int argc, char **argv)
         .live = live,
         .recording = open_recording(&live, &values, &input, &pacer, &crashes),
         .profile = game_trace_open(&live),
+        .stops = game_stops_open(),
     };
     start_over(&pacer, false, &values);
     rc3ds_probe_init(&probe, &probe_config);

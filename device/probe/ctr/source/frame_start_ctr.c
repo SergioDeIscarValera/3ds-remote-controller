@@ -5,7 +5,10 @@
 
    A main loop's frame is a few hundred bytes. One that keeps more on its stack
    goes back without its old contents, which only matters to values the compiler
-   had moved within the frame. */
+   had moved within the frame.
+
+   The registers that a call does not preserve hold nothing for the loop, but a debugger
+   shows them. They are cleared, so a frame starts the same each time it runs. */
 #include "frame_start_ctr.h"
 
 #include <3ds.h>
@@ -22,7 +25,9 @@ typedef struct {
     u32 fpscr;
 } preserved_registers;
 
+_Static_assert(offsetof(preserved_registers, lr) == 36, "the assembly loads it from there");
 _Static_assert(offsetof(preserved_registers, d8_to_d15) == 40, "the assembly stores in this order");
+_Static_assert(offsetof(preserved_registers, fpscr) == 104, "the assembly loads it from there");
 
 _Static_assert(sizeof(preserved_registers) == CTR_FRAME_REGISTERS_SIZE, "a moment holds them all");
 
@@ -37,6 +42,30 @@ static struct {
     u8 bytes[KEPT_STACK];
 } stack;
 
+__attribute__((naked, used)) static void run_the_loop_and_return(void)
+{
+    __asm__ volatile("bl ctr_main_loop\n"
+                     "ldr r1, =ctr_frame_start\n"
+                     "ldr lr, [r1, #36]\n"
+                     "ldr r2, [r1, #104]\n"
+                     "vmsr fpscr, r2\n"
+                     "mov r1, #0\n"
+                     "mov r2, #0\n"
+                     "mov r3, #0\n"
+                     "mov r12, #0\n"
+                     "vmov d0, r1, r2\n"
+                     "vmov d1, r1, r2\n"
+                     "vmov d2, r1, r2\n"
+                     "vmov d3, r1, r2\n"
+                     "vmov d4, r1, r2\n"
+                     "vmov d5, r1, r2\n"
+                     "vmov d6, r1, r2\n"
+                     "vmov d7, r1, r2\n"
+                     "cmp r1, r2\n"
+                     "bx lr\n"
+                     ".ltorg\n");
+}
+
 __attribute__((naked)) bool __wrap_aptMainLoop(void)
 {
     __asm__ volatile("ldr r0, =ctr_frame_start\n"
@@ -46,7 +75,7 @@ __attribute__((naked)) bool __wrap_aptMainLoop(void)
                      "vstmia r0!, {d8-d15}\n"
                      "vmrs r1, fpscr\n"
                      "str r1, [r0]\n"
-                     "b ctr_main_loop\n"
+                     "b run_the_loop_and_return\n"
                      ".ltorg\n");
 }
 
@@ -59,7 +88,7 @@ __attribute__((naked, noreturn)) static void restore_and_start(void)
                      "vldmia r0!, {d8-d15}\n"
                      "ldr r1, [r0]\n"
                      "vmsr fpscr, r1\n"
-                     "b ctr_main_loop\n"
+                     "b run_the_loop_and_return\n"
                      ".ltorg\n");
 }
 

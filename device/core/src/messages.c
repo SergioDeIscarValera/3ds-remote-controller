@@ -56,6 +56,12 @@ static const rc3ds_field TRACE_EVENT_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_TRACE_EVENT_LAYOUT = {0, 2, TRACE_EVENT_FIELDS};
 
+static const rc3ds_field STOP_LEG_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stop_leg, place)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stop_leg, passes)},
+};
+const rc3ds_layout RC3DS_STOP_LEG_LAYOUT = {0, 2, STOP_LEG_FIELDS};
+
 static const rc3ds_field ERROR_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U16, offsetof(rc3ds_error_response, code)},
     {RC3DS_FIELD_U32, offsetof(rc3ds_error_response, platform_result)},
@@ -558,6 +564,43 @@ const rc3ds_layout RC3DS_RECORDING_KEEP_REQUEST_LAYOUT = {RC3DS_TYPE_RECORDING_K
 
 const rc3ds_layout RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT = {RC3DS_TYPE_RECORDING_KEEP, 0, NULL};
 
+static const rc3ds_field STOPS_SET_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, path)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, legs)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, wanted)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, watched)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_request, watched_count)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_stops_set_request, stops_at_wanted)},
+};
+const rc3ds_layout RC3DS_STOPS_SET_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_SET, 6, STOPS_SET_REQUEST_FIELDS};
+
+static const rc3ds_field STOPS_SET_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_response, here)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_set_response, registers)},
+};
+const rc3ds_layout RC3DS_STOPS_SET_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_SET, 2, STOPS_SET_RESPONSE_FIELDS};
+
+static const rc3ds_field STOPS_STATUS_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_request, wait_ms)},
+};
+const rc3ds_layout RC3DS_STOPS_STATUS_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_STATUS, 1, STOPS_STATUS_REQUEST_FIELDS};
+
+static const rc3ds_field STOPS_STATUS_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_stops_status_response, stopped)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, place)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, frame)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, passes)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, before_place)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, before_frame)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, before_passes)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_response, changed)},
+};
+const rc3ds_layout RC3DS_STOPS_STATUS_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_STATUS, 8, STOPS_STATUS_RESPONSE_FIELDS};
+
+const rc3ds_layout RC3DS_STOPS_GO_ON_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_GO_ON, 0, NULL};
+
+const rc3ds_layout RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_GO_ON, 0, NULL};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -566,6 +609,7 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_MEMORY_COPY_LAYOUT,
     &RC3DS_ADDRESS_RANGE_LAYOUT,
     &RC3DS_TRACE_EVENT_LAYOUT,
+    &RC3DS_STOP_LEG_LAYOUT,
     &RC3DS_ERROR_RESPONSE_LAYOUT,
     &RC3DS_HELLO_REQUEST_LAYOUT,
     &RC3DS_HELLO_RESPONSE_LAYOUT,
@@ -665,4 +709,10 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_SLOWEST_FRAME_RESPONSE_LAYOUT,
     &RC3DS_RECORDING_KEEP_REQUEST_LAYOUT,
     &RC3DS_RECORDING_KEEP_RESPONSE_LAYOUT,
+    &RC3DS_STOPS_SET_REQUEST_LAYOUT,
+    &RC3DS_STOPS_SET_RESPONSE_LAYOUT,
+    &RC3DS_STOPS_STATUS_REQUEST_LAYOUT,
+    &RC3DS_STOPS_STATUS_RESPONSE_LAYOUT,
+    &RC3DS_STOPS_GO_ON_REQUEST_LAYOUT,
+    &RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT,
 };

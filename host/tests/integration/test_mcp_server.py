@@ -39,6 +39,7 @@ TOOLS = {
     "rewind_game",
     "profile_game",
     "blame_variable",
+    "debug_game",
     "replay_game",
 }
 

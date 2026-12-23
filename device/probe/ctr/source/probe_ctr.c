@@ -61,6 +61,7 @@
 #include "room_ctr.h"
 #include "screens_ctr.h"
 #include "sockets_ctr.h"
+#include "stops_ctr.h"
 #include "trace_ctr.h"
 
 #include <3ds.h>
@@ -239,6 +240,12 @@ static size_t read_console_name(void)
     return length;
 }
 
+static void connection_closed(void *context)
+{
+    (void)context;
+    ctr_stops_host_left();
+}
+
 static bool open_endpoint(void)
 {
     rc3ds_endpoint_config config = {
@@ -256,6 +263,7 @@ static bool open_endpoint(void)
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {probe.name, (uint32_t)read_console_name()},
         .now_ms = now_ms,
+        .connection_closed = connection_closed,
     };
     ctr_sockets_are_the_probes(true);
     bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);
@@ -345,6 +353,7 @@ static void start(void)
         .live = ctr_live_port(draw_run()),
         .recording = ctr_recording_port(&probe.pacer),
         .profile = ctr_profile_port(),
+        .stops = ctr_stops_port(&probe.pacer, leave_after_crash),
     };
     ctr_frame_jobs_init();
     rc3ds_pacer_init(&probe.pacer);
@@ -402,6 +411,7 @@ bool ctr_main_loop(void)
     ctr_trace_frame_ends();
     ctr_clock_enter_probe();
     ctr_recording_frame(rc3ds_pacer_started(&probe.pacer));
+    ctr_stops_frame(rc3ds_pacer_started(&probe.pacer));
     ctr_frame_start_keep_stack();
     ctr_metrics_frame(ctr_recording_ended());
     rc3ds_state_frame(rc3ds_game_state());

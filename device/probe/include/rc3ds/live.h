@@ -10,6 +10,7 @@
 
 #define RC3DS_LIVE_ROUTE_COUNT 8
 #define RC3DS_MEMORY_COPY_SIZE 12u
+#define RC3DS_ADDRESS_RANGE_SIZE 8u
 
 typedef enum {
     RC3DS_LIVE_DONE,
@@ -70,6 +71,9 @@ void rc3ds_live_routes(rc3ds_live *live, rc3ds_route *routes);
 /* Finds a list that the host left in the game's memory. An empty one may be anywhere. */
 bool rc3ds_live_find_list(const rc3ds_live *live, uint32_t address, uint32_t count, uint32_t size,
                           const void **list);
+
+/* The range at index of a list of address_range records. */
+rc3ds_address_range rc3ds_live_range_at(const uint8_t *ranges, uint32_t index);
 
 /* One copy of a patch or restart; index counts from 0 to rc3ds_live_copy_count. */
 uint32_t rc3ds_live_copy_count(rc3ds_span copies);

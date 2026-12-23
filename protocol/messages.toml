@@ -731,6 +731,7 @@ response = [
     { name = "hook_outside", type = "u32" },
     { name = "mark", type = "u32" },
 ]
+
 # count events are in the list, and lost more found no place there.
 [operations.profile_stop]
 type = 152
@@ -739,3 +740,71 @@ response = [
     { name = "count", type = "u32" },
     { name = "lost", type = "u32" },
 ]
+
+# How many times the game comes by a place before the next leg of a path counts.
+[records.stop_leg]
+fields = [
+    { name = "place", type = "u32" },
+    { name = "passes", type = "u32" },
+]
+
+# Tells where the game, which must be held, stopped or crashed, stops next: in the middle of a frame,
+# with its main thread waiting there. A place is an instruction that the host put a jump in
+# place of. The code it leads to pushes r0 and lr and calls the one at here with the number of
+# the place in r0, from 1 to 256. That returns once the game goes on, and changes no register
+# but those two.
+#
+# path is the address of a list of legs stop_leg records: the game stops at the end of the
+# last. Without a path it stops at the first of the places 1 to wanted that it comes by, if
+# stops_at_wanted is not 0. All is counted from this moment on.
+#
+# watched is the address of a list of watched_count address_range records, at most 8 of 256
+# bytes together. The probe looks at them wherever the game comes by a place and as each frame
+# starts. With stops_at_wanted the game stops there once they changed, or is held at the start
+# of the frame.
+#
+# While the game is stopped its registers are at registers: r0 to r15, cpsr, d0 to d15 and
+# fpscr. The game goes on with what the host writes there, but for sp and pc, and pc is 0. It
+# goes on by itself, and stops no more, once the connection ends.
+[operations.stops_set]
+type = 155
+request = [
+    { name = "path", type = "u32" },
+    { name = "legs", type = "u32" },
+    { name = "wanted", type = "u32" },
+    { name = "watched", type = "u32" },
+    { name = "watched_count", type = "u32" },
+    { name = "stops_at_wanted", type = "u8" },
+]
+response = [
+    { name = "here", type = "u32" },
+    { name = "registers", type = "u32" },
+]
+
+# Where the game is stopped: at a place, in a frame, for the passes-th time in that frame. The
+# before ones tell the last of the places 1 to wanted that it came by, but for the one it is
+# stopped at; before_place is 0 when there was none. A change of what is watched counts as one
+# more: it was made after the last place of any that the game came by, which they then tell.
+# changed is the number of the range that changed last, from 1, and 0 when none did. A game that runs is given up to wait_ms
+# to stop before the reply, and never more than 100.
+[operations.stops_status]
+type = 156
+request = [
+    { name = "wait_ms", type = "u32" },
+]
+response = [
+    { name = "stopped", type = "u8" },
+    { name = "place", type = "u32" },
+    { name = "frame", type = "u32" },
+    { name = "passes", type = "u32" },
+    { name = "before_place", type = "u32" },
+    { name = "before_frame", type = "u32" },
+    { name = "before_passes", type = "u32" },
+    { name = "changed", type = "u32" },
+]
+
+# Lets a stopped game go on from where it is.
+[operations.stops_go_on]
+type = 157
+request = []
+response = []

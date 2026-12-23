@@ -30,6 +30,11 @@ void ctr_clock_leave_probe(void)
     game_clock.playing = true;
 }
 
+bool ctr_clock_in_the_game(void)
+{
+    return game_clock.playing;
+}
+
 void ctr_clock_skip(u64 ticks)
 {
     game_clock.behind += ticks;

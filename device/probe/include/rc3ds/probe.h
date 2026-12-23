@@ -13,12 +13,14 @@
 #include "rc3ds/screenshot_service.h"
 #include "rc3ds/server.h"
 #include "rc3ds/state.h"
+#include "rc3ds/stops.h"
 
 #include <stdatomic.h>
 #include <stdbool.h>
 
 #define RC3DS_PROBE_ROUTE_COUNT                                                                    \
-    (12 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT)
+    (12 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT +       \
+     RC3DS_STOPS_ROUTE_COUNT)
 
 /* Reads the game's memory now, from the host's thread. */
 typedef struct {
@@ -38,6 +40,7 @@ typedef struct {
     rc3ds_live_port live;
     rc3ds_recording_port recording;
     rc3ds_profile_port profile;
+    rc3ds_stops_port stops;
 } rc3ds_probe_config;
 
 /* What a game that links the probe serves, apart from hello and ping. Requests
@@ -49,6 +52,7 @@ typedef struct {
     rc3ds_live live;
     rc3ds_recording recording;
     rc3ds_profile profile;
+    rc3ds_stops_service stops;
     uint8_t text[RC3DS_LOG_CAPACITY];
     rc3ds_frame_sample frames[RC3DS_METRICS_FRAMES];
     rc3ds_state_copy state;

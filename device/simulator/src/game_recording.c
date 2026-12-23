@@ -119,7 +119,7 @@ static bool take_exceptions(const rc3ds_recording_order *order)
 {
     recording.except_count = 0;
     for (uint32_t index = 0; index < order->except_count; index++) {
-        rc3ds_address_range range = rc3ds_recording_range_at(order->except, index);
+        rc3ds_address_range range = rc3ds_live_range_at(order->except, index);
         const rc3ds_live_port *live = recording.game.live;
         const uint8_t *reached = live->reach(live->context, range.address, range.size);
         if (reached == NULL || range.size == 0)

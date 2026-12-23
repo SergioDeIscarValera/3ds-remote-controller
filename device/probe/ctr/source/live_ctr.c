@@ -8,6 +8,7 @@
 #include "recording_ctr.h"
 #include "restart_ctr.h"
 #include "room_ctr.h"
+#include "stops_ctr.h"
 
 #include <3ds.h>
 
@@ -150,7 +151,7 @@ static rc3ds_live_result patch(void *context, rc3ds_span copies)
     if (!reaches_all(copies))
         return RC3DS_LIVE_UNREACHABLE;
     patch_job job = {.copies = copies};
-    if (rc3ds_crash_happened(ctr_crash()))
+    if (ctr_main_thread_is_parked())
         apply(&job);
     else if (!ctr_frame_job_run(apply, &job, FRAME_TIMEOUT_NS))
         return RC3DS_LIVE_NO_FRAME;

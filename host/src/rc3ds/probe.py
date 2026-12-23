@@ -63,6 +63,12 @@ from rc3ds.protocol.messages import (
     SlowestFrameResponse,
     StateReadRequest,
     StateReadResponse,
+    StopsGoOnRequest,
+    StopsGoOnResponse,
+    StopsSetRequest,
+    StopsSetResponse,
+    StopsStatusRequest,
+    StopsStatusResponse,
 )
 from rc3ds.screenshot import Screenshot
 
@@ -250,7 +256,7 @@ class Probe:
     async def read_memory(self, address: int, size: int) -> bytes:
         parts = await asyncio.gather(
             *(
-                self._connection.request(MemoryReadRequest(at, length), MemoryReadResponse)
+                self._connection.post(MemoryReadRequest(at, length), MemoryReadResponse)
                 for at, length in _parts(address, size, MOST_BYTES_A_READ)
             )
         )
@@ -260,7 +266,7 @@ class Probe:
         """Writes memory that the game itself may write, at once, whatever it is doing."""
         await asyncio.gather(
             *(
-                self._connection.request(
+                self._connection.post(
                     MemoryWriteRequest(at, data[at - address : at - address + length]),
                     MemoryWriteResponse,
                 )
@@ -315,10 +321,15 @@ class Probe:
         that is an earlier one, and the recording's status then tells which of the frames
         replayed changed what lies there.
         """
-        request = RecordingGoRequest(frame, 0, *watch)
-        moment = (await self._connection.request(request, RecordingGoResponse)).moment
+        moment = await self.send_to_frame(frame, watch)
         await self._until_held(await self.frame_control(), stall_seconds)
         return moment
+
+    async def send_to_frame(self, frame: int, watch: tuple[int, int] = (0, 0)) -> int:
+        """What go_to_frame does, without waiting: the game is there already when this returns
+        that very frame."""
+        request = RecordingGoRequest(frame, 0, *watch)
+        return (await self._connection.request(request, RecordingGoResponse)).moment
 
     async def loop_frames(self, first: int, until: int) -> None:
         """Has the game replay the frames from first up to until, not included, again and
@@ -343,6 +354,18 @@ class Probe:
 
     async def stop_profile(self) -> ProfileStopResponse:
         return await self._connection.request(ProfileStopRequest(), ProfileStopResponse)
+
+    async def set_stops(self, request: StopsSetRequest) -> StopsSetResponse:
+        """Tells where a game that is held or stopped stops next."""
+        return await self._connection.request(request, StopsSetResponse)
+
+    async def stops_status(self, wait_ms: int = 0) -> StopsStatusResponse:
+        """Where the game is stopped, once it is or that time has passed."""
+        return await self._connection.request(StopsStatusRequest(wait_ms), StopsStatusResponse)
+
+    async def go_on(self) -> None:
+        """Lets a game that is stopped in the middle of a frame go on."""
+        await self._connection.request(StopsGoOnRequest(), StopsGoOnResponse)
 
     async def screenshot(
         self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA

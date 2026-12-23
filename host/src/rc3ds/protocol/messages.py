@@ -173,6 +173,17 @@ class TraceEvent(Record):
 
 
 @dataclass(frozen=True, slots=True)
+class StopLeg(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("place", FieldType.U32),
+        Field("passes", FieldType.U32),
+    )
+
+    place: int
+    passes: int
+
+
+@dataclass(frozen=True, slots=True)
 class ErrorResponse(Message):
     TYPE: ClassVar[int] = 0
     FIELDS: ClassVar[tuple[Field, ...]] = (
@@ -1191,4 +1202,80 @@ class RecordingKeepRequest(Message):
 @dataclass(frozen=True, slots=True)
 class RecordingKeepResponse(Message):
     TYPE: ClassVar[int] = 154
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class StopsSetRequest(Message):
+    TYPE: ClassVar[int] = 155
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("path", FieldType.U32),
+        Field("legs", FieldType.U32),
+        Field("wanted", FieldType.U32),
+        Field("watched", FieldType.U32),
+        Field("watched_count", FieldType.U32),
+        Field("stops_at_wanted", FieldType.U8),
+    )
+
+    path: int
+    legs: int
+    wanted: int
+    watched: int
+    watched_count: int
+    stops_at_wanted: int
+
+
+@dataclass(frozen=True, slots=True)
+class StopsSetResponse(Message):
+    TYPE: ClassVar[int] = 155
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("here", FieldType.U32),
+        Field("registers", FieldType.U32),
+    )
+
+    here: int
+    registers: int
+
+
+@dataclass(frozen=True, slots=True)
+class StopsStatusRequest(Message):
+    TYPE: ClassVar[int] = 156
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("wait_ms", FieldType.U32),)
+
+    wait_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class StopsStatusResponse(Message):
+    TYPE: ClassVar[int] = 156
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("stopped", FieldType.U8),
+        Field("place", FieldType.U32),
+        Field("frame", FieldType.U32),
+        Field("passes", FieldType.U32),
+        Field("before_place", FieldType.U32),
+        Field("before_frame", FieldType.U32),
+        Field("before_passes", FieldType.U32),
+        Field("changed", FieldType.U32),
+    )
+
+    stopped: int
+    place: int
+    frame: int
+    passes: int
+    before_place: int
+    before_frame: int
+    before_passes: int
+    changed: int
+
+
+@dataclass(frozen=True, slots=True)
+class StopsGoOnRequest(Message):
+    TYPE: ClassVar[int] = 157
+    FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class StopsGoOnResponse(Message):
+    TYPE: ClassVar[int] = 157
     FIELDS: ClassVar[tuple[Field, ...]] = ()

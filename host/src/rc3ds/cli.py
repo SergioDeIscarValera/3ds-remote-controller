@@ -17,14 +17,17 @@ from rc3ds import (
     bootstrap,
     cia,
     crash,
+    debugger,
     deploy,
     discovery,
+    gdb_server,
     golden,
     junit,
     metrics,
     pairing,
     profile_report,
     profiler,
+    program,
     recording,
     reload,
     runner,
@@ -469,6 +472,23 @@ async def _blame(connection: Connection, arguments: argparse.Namespace) -> None:
         Probe(connection), hello.title_id, arguments.variable, known=arguments.elf
     )
     print(blame.describe(found))
+
+
+async def _gdb(connection: Connection, arguments: argparse.Namespace) -> None:
+    hello = await _require_probe(connection)
+    attached = await debugger.Debugger.attach(
+        Probe(connection), hello.title_id, known=arguments.elf
+    )
+
+    def ready(port: int) -> None:
+        elf = attached[0].program.path
+        print(
+            f"the game is stopped; debug it with\n  arm-none-eabi-gdb {elf} "
+            f'-ex "target remote :{port}"',
+            flush=True,
+        )
+
+    await gdb_server.serve(*attached, arguments.port, ready)
 
 
 async def _crash(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -1160,6 +1180,25 @@ def _parser() -> argparse.ArgumentParser:
     blaming.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
     blaming.set_defaults(run=_blame)
 
+    debugging = commands.add_parser(
+        "gdb",
+        help="debug the running game with GDB, forwards and backwards",
+        description=(
+            "Stops the game, records it from there unless it is recorded already, and waits for "
+            "a GDB or an editor that uses one to connect. Besides breakpoints and steps it may "
+            "go backwards, with reverse-continue, reverse-next and reverse-step, also from a "
+            "crash. When it leaves, the game runs on."
+        ),
+    )
+    debugging.add_argument(
+        "--port",
+        type=int,
+        default=gdb_server.DEFAULT_PORT,
+        help="port of this host that GDB connects to (default: %(default)s)",
+    )
+    debugging.add_argument("--elf", type=Path, metavar="GAME.elf", help=elf_help)
+    debugging.set_defaults(run=_gdb)
+
     crashed = commands.add_parser(
         "crash",
         help="show how the running game crashed, if it did",
@@ -1268,6 +1307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         RecordingError,
         profiler.ProfileError,
         blame.BlameError,
+        program.DebuggerError,
         OSError,
     ) as error:
         print(f"rc3ds: {str(error) or type(error).__name__}", file=sys.stderr)

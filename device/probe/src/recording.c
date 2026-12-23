@@ -7,15 +7,6 @@ void rc3ds_recording_init(rc3ds_recording *recording, const rc3ds_recording_port
     recording->live = live;
 }
 
-rc3ds_address_range rc3ds_recording_range_at(const uint8_t *ranges, uint32_t index)
-{
-    rc3ds_address_range range = {0};
-    rc3ds_message_decode(&RC3DS_ADDRESS_RANGE_LAYOUT,
-                         ranges + (size_t)index * RC3DS_ADDRESS_RANGE_SIZE,
-                         RC3DS_ADDRESS_RANGE_SIZE, &range);
-    return range;
-}
-
 static void refuse(const rc3ds_request *request, rc3ds_recording_result result)
 {
     switch (result) {

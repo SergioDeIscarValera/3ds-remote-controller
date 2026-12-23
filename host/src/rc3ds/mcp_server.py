@@ -23,6 +23,7 @@ from rc3ds import (
     crash,
     deploy,
     discovery,
+    gdb_script,
     metrics,
     pairing,
     profile_report,
@@ -42,8 +43,10 @@ from rc3ds.agent import Agent
 from rc3ds.blame import BlameError
 from rc3ds.builds import keep_build
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.debugger import Debugger
 from rc3ds.deploy import CANNOT_START_OVER
 from rc3ds.device import luma_version, model_name
+from rc3ds.gdb_script import GdbScriptError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
 from rc3ds.probe import (
     HELD_INPUT,
@@ -53,17 +56,21 @@ from rc3ds.probe import (
     Probe,
 )
 from rc3ds.profiler import ProfileError
+from rc3ds.program import DebuggerError
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import EntryKind, HelloResponse, MemoryStatusResponse, Role
 from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
 from rc3ds.reload import Reloader
 from rc3ds.screenshot import Screen
 from rc3ds.target import TargetError
+from rc3ds.toolchain import ToolchainError
 from rc3ds.variables import VariableError, Variables
 
 CLIENT_NAME = "rc3ds-mcp"
 LOG_LIMIT = 256 * 1024
 METRICS_MAX_SECONDS = 15.0
+MOST_COMMANDS = 100
+MOST_DEBUG_SECONDS = 300.0
 _BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
 INSTRUCTIONS = """\
 Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
@@ -96,9 +103,20 @@ to the one that last changed a variable, and replay_game or step_frames run the
 same frames again with the same input. A reload_game in between shows whether a
 fix holds. profile_game times the functions of the frames to come, or of a recorded
 one: at="slowest" shows what made the worst frame slow. blame_variable names the
-line of the source that last changed a variable, which finds who broke it."""
+line of the source that last changed a variable, which finds who broke it. debug_game
+runs GDB commands on the game, which go backwards too: from a crash, "watch pointer" and
+"reverse-continue" stop where the pointer was last set."""
 
-_REFUSED = (*CANNOT_START_OVER, VariableError, RecordingError, ProfileError, BlameError)
+_REFUSED = (
+    *CANNOT_START_OVER,
+    VariableError,
+    RecordingError,
+    ProfileError,
+    BlameError,
+    DebuggerError,
+    GdbScriptError,
+    ToolchainError,
+)
 
 Host = Annotated[
     str | None,
@@ -1138,6 +1156,37 @@ async def blame_variable(
     """
     async with _game(host) as (probe, hello):
         return blame.describe(await blame.blame(probe, hello.title_id, variable))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+async def debug_game(
+    commands: Annotated[
+        list[str],
+        Field(
+            min_length=1,
+            max_length=MOST_COMMANDS,
+            description="GDB commands that look at the game or move it, such as bt, info locals, "
+            "print player, break update, continue, next, step, finish, watch lives, and "
+            "reverse-continue, reverse-next, reverse-step, reverse-finish",
+        ),
+    ],
+    seconds: Annotated[
+        float, Field(gt=0, le=MOST_DEBUG_SECONDS, description="for all the commands")
+    ] = 60.0,
+    host: Host = None,
+) -> str:
+    """Debug the running or crashed game with GDB, one command after another, and tell what each
+    printed. The game can go backwards: from a crash, ["bt", "watch player.target",
+    "reverse-continue", "bt", "info locals"] shows where the pointer behind it was set.
+
+    Stops the game where it is, or before the instruction that crashed it. Needs record_game
+    before the bug happens, to go back to it, and the arm-none-eabi-gdb of devkitARM. The game
+    runs on afterwards, so a further call starts from where it is by then.
+    """
+    async with _game(host) as (probe, hello):
+        gdb_script.check(commands)
+        stopped = await Debugger.attach(probe, hello.title_id)
+        return await gdb_script.run(*stopped, commands, seconds=seconds)
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))

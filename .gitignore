@@ -3,6 +3,7 @@ build/
 !host/tests/data/reload/*.elf
 !host/tests/data/variables/*.elf
 !host/tests/data/process/*.elf
+!host/tests/data/debug/*.elf
 *.3dsx
 *.smdh
 *.cia
