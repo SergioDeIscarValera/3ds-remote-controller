@@ -669,6 +669,10 @@ Sealing 16 KB takes 2.6 ms, and the thread that serves goes before the game's ma
 
 Encoding the times of 1,024 frames took 2.6 ms more, field by field through a 64-bit value, and 1.7 ms since a scalar is copied as it lies in memory. Without that, the frame times were still late in 9.0% of the frames at 14.7 ms. The medians of the last column change more from run to run than between them, as the console's Wi-Fi does: its round trip went from 13 to 900 ms that evening.
 
+A game that leaves nothing over, with frames of 3 s, gives 32 KB of memory in 166 to 217 ms, where an idle one takes 72 to 147: the seal goes ahead after 100 ms.
+
+With pictures at leisure, a file of 200 KB each way, 64 KB of memory, frame times and listings all asked for at once, a game that works for 12.8 ms had 84 of its 8,376 frames late, 1%, and 179 of 2,914 with each reply sealed at once, 6%. While a picture is being made, the other replies are still sealed at once.
+
 ### Writing the game's code
 
 The first way was to make a page of the game's code writable with `svcControlProcessMemory`, write to it, and take the permission back. It works in the emulator, which does not implement that call, and hung the console:
