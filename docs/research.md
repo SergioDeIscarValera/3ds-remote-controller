@@ -654,6 +654,20 @@ Half of the first version was the host at work, comparing and linking in Python.
 | A game that streams sound through ndsp, taken back and looped | Azahar | the buffers go on in turn |
 | A screenshot of the running game | console | the game's heap holds as much after it as before |
 
+### The compiler's flags
+
+On 2026-12-23, on the Old 3DS XL. `probe.mk` compiles a game with flags that make its functions replaceable. One game holds the same C++ source compiled three ways: 300 soldiers in a `std::vector`, each looking for the nearest enemy among an eighth of the others, through short methods that the header defines. It times each in turn, on every frame, and checks that the three armies end the same:
+
+| Flags | Time a frame, mean of 1,364 | Code | Calls left in it |
+|---|---|---|---|
+| `RC3DS_RELOAD := no` | 1.774 ms | 1,116 bytes | 9 |
+| 0.4.0 and 0.5.0: `-flive-patching=inline-only-static` | 5.023 ms | 2,500 bytes | 79 |
+| Now, in C++: `-flive-patching=inline-clone`, with cloning off | 1.772 ms | 1,140 bytes | 9 |
+
+GCC takes a method that a class defines for one that other files may call, so with the first setting it merges none. The second merges what is short, and still assumes nothing about a function that a reload may replace. The price is that a short function of the file that `main` is in may become part of `main`, which a reload cannot replace while it runs. In C that happens to `static` functions only, which is why C keeps the first setting.
+
+A whole game in C was built both ways too: its simulation of 300 soldiers takes 3.577 ms with the flags and 3.582 ms without, means of 30 frames.
+
 ### Watching a game
 
 The example game with a loop added that takes a given time in each frame, 6 s of each, on 2026-12-23. The studio is open with one page, which asks for up to 30 pictures a second. A frame is late when it misses a refresh of the display. At first the game's thread compared the screens between two frames, and the probe's thread, which goes before it, packed and sent the picture. Now a thread that goes after all others [does all of it](architecture.md#probe).
