@@ -3,20 +3,15 @@
 
 #include "rc3ds/screens.h"
 
-#include <stddef.h>
+#include <3ds.h>
 #include <stdint.h>
 
-/* A copy of both screens, in a buffer that is as large as the largest copy made. allocate
-   gives memory that is kept for good. */
-typedef struct {
-    void *(*allocate)(size_t size);
-    rc3ds_screenshot taken;
-    uint8_t *pixels;
-    size_t capacity;
-} rc3ds_screen_copy;
+/* Calls read once with what the display shows now, and between_frames as the caller knows it.
+   Returns zero, or the system's result when the screens could not be read. */
+uint32_t rc3ds_show_screens(rc3ds_screens_reader read, void *reader, bool between_frames);
 
-/* Copies both screens as the display shows them now into copy->taken, raw and
-   without padding. Returns zero, or the system's result when they could not be read. */
-uint32_t rc3ds_copy_screens(rc3ds_screen_copy *copy);
+/* The same with these framebuffers, which the display need not show yet. */
+uint32_t rc3ds_show_framebuffers(const GSPGPU_CaptureInfo *framebuffers, rc3ds_screens_reader read,
+                                 void *reader, bool between_frames);
 
 #endif

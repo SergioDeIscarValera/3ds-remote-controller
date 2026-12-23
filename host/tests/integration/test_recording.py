@@ -90,6 +90,16 @@ async def test_the_game_goes_back_and_plays_the_same_again(probe: Probe) -> None
     assert (await probe.recording_status()).mode is RecorderMode.REPLAYS
 
 
+async def test_the_values_watched_tell_the_frame_that_the_game_went_back_to(probe: Probe) -> None:
+    await record_from_the_first_frame(probe)
+    await probe.step(30)
+
+    held = await recording.rewind(probe, frames=12)
+    assert (await probe.read_state()).frame == held.frame
+    await probe.step(5)
+    assert (await probe.read_state()).frame == held.frame + 5
+
+
 async def test_an_excursion_comes_back_to_the_very_frame_and_plays_none_again(
     probe: Probe,
 ) -> None:

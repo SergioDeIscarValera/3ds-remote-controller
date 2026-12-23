@@ -61,6 +61,11 @@ static rc3ds_recorder_order start_frame(void)
     return rc3ds_recorder_frame(&recording.recorder, rc3ds_pacer_started(recording.game.pacer));
 }
 
+bool game_recording_started(void)
+{
+    return recording.started;
+}
+
 uint32_t game_recording_records(void)
 {
     return recording.started ? rc3ds_recorder_records(&recording.recorder) : RC3DS_RECORDER_NOWHERE;

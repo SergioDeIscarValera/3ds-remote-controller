@@ -135,10 +135,10 @@ static rc3ds_platform_result title_launch(void *context, uint64_t title_id, uint
     return RC3DS_PLATFORM_OK;
 }
 
-static uint32_t capture_screens(void *context, rc3ds_screenshot *out)
+static uint32_t show_screens(void *context, rc3ds_screens_reader read, void *reader)
 {
     posix_platform_state *state = context;
-    return agent_screens_capture(state->screens, out);
+    return agent_screens_show(state->screens, read, reader);
 }
 
 rc3ds_platform posix_platform(posix_platform_state *state)
@@ -154,6 +154,6 @@ rc3ds_platform posix_platform(posix_platform_state *state)
         .install_abort = install_abort,
         .title_delete = title_delete,
         .title_launch = title_launch,
-        .capture_screens = capture_screens,
+        .show_screens = show_screens,
     };
 }

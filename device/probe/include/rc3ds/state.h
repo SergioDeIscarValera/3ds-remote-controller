@@ -44,7 +44,6 @@ typedef struct {
 typedef struct {
     rc3ds_state_watch watches[RC3DS_STATE_VALUES];
     uint32_t count;
-    uint32_t frames;
     rc3ds_state_copy copies[RC3DS_STATE_COPIES];
     atomic_uint published;
     atomic_uint reading;
@@ -57,10 +56,11 @@ typedef struct {
 rc3ds_state_result rc3ds_state_watch_value(rc3ds_state *state, const char *name, uint8_t kind,
                                            const void *source, size_t text_capacity);
 
-/* A frame starts: every watched value is copied, and the copy is published. */
-void rc3ds_state_frame(rc3ds_state *state);
+/* A frame starts after ended others: every watched value is copied, and the copy is
+   published. */
+void rc3ds_state_frame(rc3ds_state *state, uint32_t ended);
 
-/* Watches nothing again and counts frames from 0, for a game that starts over. */
+/* Watches nothing again, for a game that starts over. */
 void rc3ds_state_forget(rc3ds_state *state);
 
 /* The latest copy, empty at frame 0 before the first; false when the writer

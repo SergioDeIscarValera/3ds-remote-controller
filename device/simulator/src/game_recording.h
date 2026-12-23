@@ -23,6 +23,8 @@ typedef struct {
    come in any order. */
 rc3ds_recording_port game_recording_open(const recorded_game *game);
 
+bool game_recording_started(void);
+
 /* The number of the frame that is being recorded, or RC3DS_RECORDER_NOWHERE. */
 uint32_t game_recording_records(void);
 

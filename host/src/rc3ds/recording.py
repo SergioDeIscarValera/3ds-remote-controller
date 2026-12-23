@@ -107,7 +107,7 @@ async def rewind(probe: Probe, *, frames: int = 0, to: int | None = None) -> Hel
     """Holds the game at the start of a recorded frame, or of the nearest when that one is
     not: the one so many frames before the frame it is in, or the one named."""
     began = time.perf_counter()
-    status = await _recorded(probe)
+    status = await recorded(probe)
     now = (await probe.frame_control()).frame
     wanted = now - frames if to is None else to
     return await _go(probe, min(max(wanted, status.first), status.last), now, began)
@@ -120,7 +120,7 @@ async def excursion(probe: Probe) -> AsyncIterator[int]:
 
     That frame is kept as it is. Played again from an earlier one it could come out another:
     code reloaded in between now holds for the frames before it too."""
-    await _recorded(probe)
+    await recorded(probe)
     crashed = await probe.crash_report() is not None
     free = not crashed and await probe.runs_freely()
     now = (await (probe.frame_control() if crashed else probe.pause())).frame
@@ -138,7 +138,7 @@ async def excursion(probe: Probe) -> AsyncIterator[int]:
 async def find_change(probe: Probe, variables: Watched, expression: str) -> Change:
     """Goes back to the last frame that changed a variable, before the frame the game is in."""
     began = time.perf_counter()
-    status = await _recorded(probe)
+    status = await recorded(probe)
     crashed = await probe.crash_report() is not None
     if not crashed:
         await probe.pause()
@@ -168,7 +168,7 @@ async def find_change(probe: Probe, variables: Watched, expression: str) -> Chan
 async def replay(probe: Probe) -> Replayed:
     """Plays the rest of the recording again, at the speed of the game, up to and with the
     frame that was the last, where the game may crash again."""
-    status = await _recorded(probe)
+    status = await recorded(probe)
     left = status.last + 1 - (await probe.frame_control()).frame
     progress = await probe.frame_control(FrameAction.STEP, left)
     crashed = False
@@ -184,7 +184,7 @@ async def replay(probe: Probe) -> Replayed:
 async def loop(probe: Probe, frames: int) -> Held:
     """Has the game replay the frames that lead to the one it is in, again and again."""
     began = time.perf_counter()
-    status = await _recorded(probe)
+    status = await recorded(probe)
     now = min((await probe.frame_control()).frame, status.last)
     first = max(now - frames, status.first)
     if first >= now:
@@ -193,7 +193,8 @@ async def loop(probe: Probe, frames: int) -> Held:
     return Held(first, now, status.last, time.perf_counter() - began)
 
 
-async def _recorded(probe: Probe) -> RecordingStatusResponse:
+async def recorded(probe: Probe) -> RecordingStatusResponse:
+    """What there is of the recording, or RecordingError when there is none."""
     status = await probe.recording_status()
     if status.mode is RecorderMode.OFF:
         raise RecordingError("the game is not being recorded; start recording it first")

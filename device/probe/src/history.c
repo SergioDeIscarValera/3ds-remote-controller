@@ -1,5 +1,7 @@
 #include "rc3ds/history.h"
 
+#include "rc3ds/cache_lines.h"
+
 #include <string.h>
 
 #define PAGE_SIZE RC3DS_HISTORY_PAGE_SIZE
@@ -114,7 +116,7 @@ void rc3ds_history_init(rc3ds_history *history, uint8_t *room, uint32_t size)
         count = HIGHEST_PAGE_COUNT;
     history->pages = room + to_boundary;
     history->digests = (uint64_t *)(void *)page_at(history, count);
-    history->digest_of_zeros = rc3ds_page_digest(zeros);
+    history->digest_of_zeros = rc3ds_lines_digest(zeros, PAGE_SIZE);
     history->uses = (uint16_t *)(void *)(history->digests + count);
     history->spare = history->uses + count;
     history->page_count = count;
@@ -186,7 +188,7 @@ typedef struct {
 
 static content read_block(const block *piece)
 {
-    return (content){*piece, is_whole(piece) ? rc3ds_page_digest(piece->start) : 0};
+    return (content){*piece, is_whole(piece) ? rc3ds_lines_digest(piece->start, PAGE_SIZE) : 0};
 }
 
 static const uint8_t *kept_bytes(const rc3ds_history *history, uint16_t reference)
@@ -205,7 +207,7 @@ static bool holds(const rc3ds_history *history, const content *now, uint16_t ref
 static void copy(uint8_t *to, const uint8_t *from, uint32_t size)
 {
     if (size == PAGE_SIZE)
-        rc3ds_page_copy(to, from);
+        rc3ds_lines_copy(to, from, PAGE_SIZE);
     else
         memcpy(to, from, size);
 }
@@ -431,7 +433,7 @@ static bool rewrite_block(rc3ds_history *history, const rc3ds_moment *moment, ui
     else
         memcpy(kept, source, size);
     if (is_whole(piece))
-        history->digests[*reference] = rc3ds_page_digest(page_at(history, *reference));
+        history->digests[*reference] = rc3ds_lines_digest(page_at(history, *reference), PAGE_SIZE);
     return true;
 }
 

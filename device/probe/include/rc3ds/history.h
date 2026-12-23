@@ -1,13 +1,11 @@
 #ifndef RC3DS_HISTORY_H
 #define RC3DS_HISTORY_H
 
-#include "rc3ds/pages.h"
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define RC3DS_HISTORY_PAGE_SIZE RC3DS_PAGE_SIZE
+#define RC3DS_HISTORY_PAGE_SIZE 4096u
 /* What a page takes of the room, with what is noted about it. */
 #define RC3DS_HISTORY_PAGE_ROOM (RC3DS_HISTORY_PAGE_SIZE + 12u)
 #define RC3DS_HISTORY_MOMENTS 64u

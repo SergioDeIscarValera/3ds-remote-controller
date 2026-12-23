@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from rc3ds import discovery, screenshot
+from rc3ds import discovery
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
@@ -41,13 +41,12 @@ from rc3ds.protocol.messages import (
     PathDeleteRequest,
     PathDeleteResponse,
     Role,
-    ScreenshotEncoding,
     TitleDeleteRequest,
     TitleDeleteResponse,
     TitleLaunchRequest,
     TitleLaunchResponse,
 )
-from rc3ds.screenshot import Screenshot
+from rc3ds.screenshot import Mirror, Screenshot
 
 INSTALL_CHUNK_SIZE = MAX_PAYLOAD
 FILE_WRITE_CHUNK_SIZE = MAX_PAYLOAD
@@ -92,12 +91,11 @@ class Agent:
     async def device_info(self) -> DeviceInfoResponse:
         return await self._connection.request(DeviceInfoRequest(), DeviceInfoResponse)
 
-    async def screenshot(
-        self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
-    ) -> Screenshot:
-        """Both screens as the agent shows them now."""
+    async def screenshot(self, mirror: Mirror | None = None) -> Screenshot:
+        """Both screens as the agent shows them now. A mirror spares it what did not change since
+        the one before that it was given to."""
         try:
-            return await screenshot.take(self._connection, encoding)
+            return await (mirror or Mirror()).look(self._connection)
         except RemoteError as error:
             if error.code is not ErrorCode.UNKNOWN_TYPE:
                 raise

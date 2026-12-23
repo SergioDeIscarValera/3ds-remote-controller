@@ -4,7 +4,6 @@ import asyncio
 import time
 from collections.abc import Iterator, Sequence
 
-from rc3ds import screenshot
 from rc3ds.connection import Connection
 from rc3ds.protocol.messages import (
     CrashKind,
@@ -58,7 +57,6 @@ from rc3ds.protocol.messages import (
     RecordingStatusResponse,
     RecordingStopRequest,
     RecordingStopResponse,
-    ScreenshotEncoding,
     SlowestFrameRequest,
     SlowestFrameResponse,
     StateReadRequest,
@@ -70,7 +68,7 @@ from rc3ds.protocol.messages import (
     StopsStatusRequest,
     StopsStatusResponse,
 )
-from rc3ds.screenshot import Screenshot
+from rc3ds.screenshot import Mirror, Screenshot
 
 REFRESH_SECONDS = 1 / 60
 INPUT_POLL_SECONDS = (0.005, 0.25)
@@ -85,6 +83,8 @@ MAIN_LOOP_SECONDS = 10.0
 RUNS_FREELY = 0xFFFFFFFF
 """to_run while the game runs without a step to finish."""
 MOST_FRAMES_A_STEP = RUNS_FREELY - 1
+MOST_FRAMES_BEFORE_A_PICTURE = 60
+"""The longest step whose end the console waits for before it reads the screens."""
 MOST_BYTES_A_READ = 65536
 MOST_BYTES_A_WRITE = MOST_BYTES_A_READ - 4
 HELD_INPUT = "the game is paused, so they play on the frames it steps"
@@ -159,6 +159,18 @@ class Probe:
         return await self._until_held(
             await self.frame_control(FrameAction.STEP, frames), stall_seconds
         )
+
+    async def step_and_look(self, frames: int, mirror: Mirror) -> Screenshot:
+        """Runs frames frames from where the game is held, and gives what both screens show
+        after the last of them. The console takes both orders at once unless the step is long."""
+        if frames > MOST_FRAMES_BEFORE_A_PICTURE:
+            await self.step(frames)
+            return await self.screenshot(mirror)
+        stepping = self._connection.post(
+            FrameControlRequest(FrameAction.STEP, frames), FrameControlResponse
+        )
+        shot, _ = await asyncio.gather(self.screenshot(mirror), stepping)
+        return shot
 
     async def wait_for_main_loop(self, timeout: float = MAIN_LOOP_SECONDS) -> None:
         """Returns once the game has run its first frame, where it copies the values it
@@ -367,11 +379,10 @@ class Probe:
         """Lets a game that is stopped in the middle of a frame go on."""
         await self._connection.request(StopsGoOnRequest(), StopsGoOnResponse)
 
-    async def screenshot(
-        self, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
-    ) -> Screenshot:
-        """Both screens as they show now."""
-        return await screenshot.take(self._connection, encoding)
+    async def screenshot(self, mirror: Mirror | None = None) -> Screenshot:
+        """Both screens as they show now. A mirror spares it what did not change since the one
+        before that it was given to."""
+        return await (mirror or Mirror()).look(self._connection)
 
 
 def _parts(address: int, size: int, most: int) -> Iterator[tuple[int, int]]:

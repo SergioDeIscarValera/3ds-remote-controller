@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define RC3DS_PACER_FREE UINT32_MAX
+#define RC3DS_PACER_SHORT_STEP 60
 
 /* Whether the game runs freely, holds at the start of its next frame, or runs
    a number of frames and then holds. The game's main thread starts frames and
@@ -37,6 +38,10 @@ void rc3ds_pacer_pause(rc3ds_pacer *pacer);
 /* Runs frames frames from where the game is, then holds; frames is 1 to
    RC3DS_PACER_FREE - 1. */
 void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames);
+
+/* True while the game has 1 to RC3DS_PACER_SHORT_STEP of the frames that it was told to run
+   still to start. One with more of them runs on, and nobody can wait for its last. */
+bool rc3ds_pacer_ends_a_step(rc3ds_pacer *pacer);
 
 /* The number of the next frame to start. */
 uint32_t rc3ds_pacer_started(rc3ds_pacer *pacer);

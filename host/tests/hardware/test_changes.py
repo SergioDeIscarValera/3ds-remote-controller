@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from rc3ds import deploy, metrics, recording, session, target
+from rc3ds import deploy, film, metrics, recording, session, target
 from rc3ds.image import Key
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
 from rc3ds.reload import Reloader
+from rc3ds.screenshot import Mirror
 from rc3ds.variables import Variables
 from tests.hardware.games import Edit, build, title_of
 
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.hardware
 CLIENT = "rc3ds hardware"
 CRASH_SECONDS = 5.0
 RECORDED_SECONDS = 3.0
+FILMED_FRAMES = 30
 BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
 """Reads no frames: sending many takes time from the frame that runs."""
 EVENTS_OF_A_PROGRAM = 32
@@ -166,6 +168,28 @@ async def test_recorded_frames_come_out_the_same_again(game: Probe) -> None:
     await game.resume()
 
 
+async def test_a_film_has_the_same_frames_again(game: Probe, tmp_path: Path) -> None:
+    await recording.start(game, await title_of(game))
+    await asyncio.sleep(FILMED_FRAMES / 60 + 0.5)
+    first = (await game.pause()).frame - FILMED_FRAMES
+    films = [tmp_path / "one.png", tmp_path / "other.png"]
+
+    for path in films:
+        done = await film.film(game, path, frames=FILMED_FRAMES, first=first)
+        assert (done.stretch.first, len(done.stretch)) == (first, FILMED_FRAMES)
+
+    assert films[0].read_bytes() == films[1].read_bytes()
+    await game.resume()
+
+
+async def test_a_picture_asked_for_with_a_step_is_of_the_frame_that_ran(game: Probe) -> None:
+    mirror = Mirror()
+    await game.pause()
+    for _ in range(5):
+        assert await game.step_and_look(1, mirror) == await game.screenshot()
+    await game.resume()
+
+
 async def test_the_game_goes_back_out_of_a_crash(game: Probe, first: Path, crashes: Path) -> None:
     reloader = await Reloader.attach(game, await title_of(game))
     await reloader.load(crashes)
@@ -176,6 +200,7 @@ async def test_the_game_goes_back_out_of_a_crash(game: Probe, first: Path, crash
 
     held = await recording.rewind(game, frames=20)
     assert held.frame == crashed - 20
+    assert (await game.read_state()).frame == held.frame
     assert await game.crash_report() is None
     again = await recording.replay(game)
     assert (again.frame, again.crashed) == (crashed, True)

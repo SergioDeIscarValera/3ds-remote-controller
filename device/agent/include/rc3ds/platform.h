@@ -40,8 +40,8 @@ typedef struct {
        those of rc3ds/launch.h: a paused title that links the probe holds at the start of
        its first frame. */
     rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id, uint8_t flags);
-    /* Both screens as they show now, as a screen source captures them. */
-    uint32_t (*capture_screens)(void *context, rc3ds_screenshot *out);
+    /* Shows both screens as they are now, as a screen source does. */
+    uint32_t (*show_screens)(void *context, rc3ds_screens_reader read, void *reader);
 } rc3ds_platform;
 
 #endif

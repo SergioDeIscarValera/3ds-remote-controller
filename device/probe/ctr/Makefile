@@ -41,7 +41,7 @@ clean:
 	rm -rf build lib
 
 # The order of its source is the one that never waits for a word to arrive from memory.
-build/pages.o: CFLAGS += -fno-tree-ter -fno-schedule-insns -fno-schedule-insns2
+build/cache_lines.o: CFLAGS += -fno-tree-ter -fno-schedule-insns -fno-schedule-insns2
 
 # It runs as a function is entered, with arguments in the floating point registers, and calls
 # no memcpy, which may be hooked itself.

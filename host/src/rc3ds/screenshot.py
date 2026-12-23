@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
 from rc3ds import lz4
-from rc3ds.connection import Connection
+from rc3ds.connection import Connection, RemoteError
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import MAX_PAYLOAD
 from rc3ds.protocol.messages import (
+    ErrorCode,
     PixelFormat,
+    ScreenChangesRequest,
+    ScreenChangesResponse,
     ScreenshotEncoding,
     ScreenshotReadRequest,
     ScreenshotReadResponse,
@@ -20,6 +24,8 @@ from rc3ds.protocol.messages import (
 from rc3ds.screens import Image, pixel_size, screen_image, stack, undo_difference
 
 SCREENSHOT_CHUNK_SIZE = MAX_PAYLOAD
+STRIPE_WIDTH = 8
+_NO_PICTURE = 0
 
 Screen = Literal["both", "top", "bottom"]
 
@@ -40,46 +46,137 @@ class Screenshot:
         return stack(self.top, self.bottom)
 
 
-async def take(
+@dataclass(frozen=True, slots=True)
+class _Layout:
+    """How a screen is stored: column by column, each from the bottom up."""
+
+    pixel_format: PixelFormat
+    width: int
+    height: int
+
+    @property
+    def stripe_size(self) -> int:
+        return STRIPE_WIDTH * self.height * pixel_size(self.pixel_format)
+
+    @property
+    def stripes(self) -> int:
+        return -(-self.width // STRIPE_WIDTH)
+
+    @property
+    def size(self) -> int:
+        return self.width * self.height * pixel_size(self.pixel_format)
+
+    def image(self, pixels: bytes) -> Image:
+        return screen_image(pixels, self.pixel_format, self.width, self.height)
+
+
+class Mirror:
+    """What both screens of a console show, of which it asks only for what changed."""
+
+    def __init__(self) -> None:
+        self._picture = _NO_PICTURE
+        self._layouts: tuple[_Layout, ...] = ()
+        self._pixels: tuple[bytearray, ...] = ()
+
+    async def look(self, connection: Connection) -> Screenshot:
+        """Both screens as they show now."""
+        try:
+            changes = await connection.request(
+                ScreenChangesRequest(self._picture), ScreenChangesResponse
+            )
+        except RemoteError as error:
+            if error.code is not ErrorCode.UNKNOWN_TYPE:
+                raise
+            return await take_whole(connection)
+        block = changes.data + await _read(connection, len(changes.data), changes.size)
+        self._picture = _NO_PICTURE
+        self._lay_out(changes)
+        self._put(_changed(changes.stripes), block)
+        self._picture = changes.picture
+        top, bottom = (
+            layout.image(bytes(pixels))
+            for layout, pixels in zip(self._layouts, self._pixels, strict=True)
+        )
+        return Screenshot(top, bottom, bool(changes.between_frames))
+
+    def _lay_out(self, changes: ScreenChangesResponse) -> None:
+        layouts = (
+            _Layout(changes.top_format, changes.top_width, changes.height),
+            _Layout(changes.bottom_format, changes.bottom_width, changes.height),
+        )
+        if layouts != self._layouts:
+            self._layouts = layouts
+            self._pixels = tuple(bytearray(layout.size) for layout in layouts)
+
+    def _put(self, stripes: list[int], block: bytes) -> None:
+        """Puts the stripes that the block holds in their places."""
+        top, bottom = self._layouts
+        of_top = [stripe for stripe in stripes if stripe < top.stripes]
+        of_bottom = [stripe - top.stripes for stripe in stripes[len(of_top) :]]
+        if of_bottom and of_bottom[-1] >= bottom.stripes:
+            raise ProtocolError(f"the screens have no stripe {stripes[-1]}")
+        top_size, bottom_size = _room(of_top, top), _room(of_bottom, bottom)
+        differences = lz4.decompress(block, top_size + bottom_size)
+        _put_stripes(self._pixels[0], top, of_top, differences[:top_size])
+        _put_stripes(self._pixels[1], bottom, of_bottom, differences[top_size:])
+
+
+def _changed(mask: bytes) -> list[int]:
+    return [index for index in range(8 * len(mask)) if mask[index // 8] >> index % 8 & 1]
+
+
+def _room(stripes: list[int], layout: _Layout) -> int:
+    """How many bytes these stripes take; the last of a screen may be narrower."""
+    size = layout.stripe_size
+    return sum(min(size, layout.size - stripe * size) for stripe in stripes)
+
+
+def _put_stripes(
+    pixels: bytearray, layout: _Layout, stripes: list[int], differences: bytes
+) -> None:
+    content = undo_difference(differences, pixel_size(layout.pixel_format))
+    size = layout.stripe_size
+    for index, stripe in enumerate(stripes):
+        part = content[index * size : (index + 1) * size]
+        pixels[stripe * size : stripe * size + len(part)] = part
+
+
+async def take_whole(
     connection: Connection, encoding: ScreenshotEncoding = ScreenshotEncoding.LZ4_DELTA
 ) -> Screenshot:
-    """Both screens as they show now."""
-    layout = await connection.request(ScreenshotRequest(encoding), ScreenshotResponse)
-    if layout.encoding is not encoding:
-        raise ProtocolError(f"asked for {encoding.name}, received {layout.encoding.name}")
-    top_size = _screen_size(layout.top_format, layout.top_width, layout.height)
-    bottom_size = _screen_size(layout.bottom_format, layout.bottom_width, layout.height)
+    """Both screens as they show now, the way that every build of the agent knows."""
+    shown = await connection.request(ScreenshotRequest(encoding), ScreenshotResponse)
+    if shown.encoding is not encoding:
+        raise ProtocolError(f"asked for {encoding.name}, received {shown.encoding.name}")
+    top = _Layout(shown.top_format, shown.top_width, shown.height)
+    bottom = _Layout(shown.bottom_format, shown.bottom_width, shown.height)
+    pixels = await _read(connection, 0, shown.size)
+    if encoding is ScreenshotEncoding.LZ4_DELTA:
+        differences = lz4.decompress(pixels, top.size + bottom.size)
+        pixels = undo_difference(
+            differences[: top.size], pixel_size(top.pixel_format)
+        ) + undo_difference(differences[top.size :], pixel_size(bottom.pixel_format))
+    elif len(pixels) != top.size + bottom.size:
+        raise ProtocolError(f"a screenshot of {len(pixels)} bytes does not match its screens")
+    return Screenshot(
+        top.image(pixels[: top.size]),
+        bottom.image(pixels[top.size :]),
+        bool(shown.between_frames),
+    )
+
+
+async def _read(connection: Connection, start: int, size: int) -> bytes:
+    """The rest of what the console serves, from start on."""
     parts: list[bytes] = []
     await connection.pipeline(
-        (
-            ScreenshotReadRequest(offset, SCREENSHOT_CHUNK_SIZE)
-            for offset in range(0, layout.size, SCREENSHOT_CHUNK_SIZE)
-        ),
-        ScreenshotReadResponse,
-        lambda chunk: parts.append(chunk.data),
+        _reads(start, size), ScreenshotReadResponse, lambda chunk: parts.append(chunk.data)
     )
     received = b"".join(parts)
-    if len(received) != layout.size:
-        raise ProtocolError(f"expected {layout.size} bytes, received {len(received)}")
-    pixels = _decode(received, encoding, top_size + bottom_size)
-    top, bottom = pixels[:top_size], pixels[top_size:]
-    if encoding is ScreenshotEncoding.LZ4_DELTA:
-        top = undo_difference(top, pixel_size(layout.top_format))
-        bottom = undo_difference(bottom, pixel_size(layout.bottom_format))
-    return Screenshot(
-        screen_image(top, layout.top_format, layout.top_width, layout.height),
-        screen_image(bottom, layout.bottom_format, layout.bottom_width, layout.height),
-        bool(layout.between_frames),
-    )
-
-
-def _decode(received: bytes, encoding: ScreenshotEncoding, size: int) -> bytes:
-    if encoding is ScreenshotEncoding.LZ4_DELTA:
-        return lz4.decompress(received, size)
-    if len(received) != size:
-        raise ProtocolError(f"a screenshot of {len(received)} bytes does not match its screens")
+    if len(received) != size - start:
+        raise ProtocolError(f"expected {size - start} bytes, received {len(received)}")
     return received
 
 
-def _screen_size(pixel_format: PixelFormat, width: int, height: int) -> int:
-    return width * height * pixel_size(pixel_format)
+def _reads(start: int, size: int) -> Iterator[ScreenshotReadRequest]:
+    for offset in range(start, size, SCREENSHOT_CHUNK_SIZE):
+        yield ScreenshotReadRequest(offset, SCREENSHOT_CHUNK_SIZE)

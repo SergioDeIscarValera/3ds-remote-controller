@@ -91,6 +91,22 @@ Console: Old 3DS XL, system 11.17.0-50E, Luma3DS 13.4, on Wi-Fi behind a repeate
 
 One run per cell, so differences above 16 KiB are within noise.
 
+### The end of a reply
+
+Measured on 2026-12-23 with a game that reads its own memory for the host, median of 12 replies of each size, same console and network. A reply that did not fit in one TCP segment took some 50 ms more than one that did: the console's stack holds the last, incomplete segment back until the host acknowledges the ones before it, and the host waits 40 ms before it acknowledges a segment on its own. `TCP_NODELAY` on the console's socket ends it:
+
+| Reply | Before | With `TCP_NODELAY` |
+|---|---|---|
+| 1,000 bytes | 7 ms | 7 ms |
+| 1,400 bytes | 56 ms | 10 ms |
+| 1,500 bytes | 59 ms | 9 ms |
+| 2,000 bytes | 58 ms | 15 ms |
+| 24,000 bytes | 103 ms | 64 ms |
+| 48,000 bytes | 170 ms | 115 ms |
+| 65,000 bytes | 193 ms | 155 ms |
+
+The socket buffers are 8 KiB by default. `SO_SNDBUF` is refused on an accepted socket. A listener asked for 64 KiB each way did not open: the service's memory, 128 KiB in the probe, did not hold it.
+
 ### Installing a CIA
 
 Time on the console from the first byte to `AM_FinishCiaInstall` returning, with a 128 KiB write buffer.
