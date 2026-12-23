@@ -170,7 +170,7 @@ The [spike](research.md#metrics) checked each source on the console. CPU time fo
 Pull requests, each validated on the console:
 
 1. Spike, on the `spike/metrics` branch: done, see [research.md](research.md#metrics)
-2. Frame and CPU time: a ring of the last 1024 frames, `metrics_read`, and `rc3ds metrics` with percentiles, the longest frames and the frames over 16.7 ms
+2. Frame and CPU time: a ring of the last 1024 frames, `metrics_read`, and `rc3ds metrics` with percentiles, the longest frames and the late ones. The probe counts the refreshes of the screen that the game waits for in a frame, by `gspWaitForVBlank` or at the pace of `C3D_FrameRate`, and those that went by since it waited last: a frame is late when more went by, so a game at 30 fps has two for each
 3. GPU time and memory
 4. Budget assertions: `rc3ds metrics --assert` fails when a percentile or a memory figure is over its limit, for scripts and CI
 5. The `metrics` MCP tool, and documentation
