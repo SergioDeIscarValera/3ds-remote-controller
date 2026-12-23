@@ -268,7 +268,7 @@ class Desk:
             whole = any(viewer.wants_everything for viewer in self._viewers)
             since = _NO_PICTURE if whole else picture
             try:
-                changes, block = await read_changes(connection, since)
+                changes, block = await read_changes(connection, since, at_leisure=True)
             except RemoteError as error:
                 if error.code is not ErrorCode.UNKNOWN_TYPE:
                     raise
