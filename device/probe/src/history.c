@@ -9,6 +9,8 @@
 
 enum { ZEROS = 0xFFFE, LEFT_OUT = 0xFFFF };
 
+static const _Alignas(uint64_t) uint8_t zeros[PAGE_SIZE];
+
 /* The part of a range that lies in one page of the memory. */
 typedef struct {
     uint8_t *start;
@@ -107,12 +109,13 @@ void rc3ds_history_init(rc3ds_history *history, uint8_t *room, uint32_t size)
 {
     uint32_t to_boundary = (PAGE_SIZE - offset_in_page(room)) % PAGE_SIZE;
     uint32_t usable = size > to_boundary ? size - to_boundary : 0;
-    uint32_t page_and_books = PAGE_SIZE + 2 * (uint32_t)sizeof(uint16_t);
-    uint32_t count = usable / page_and_books;
+    uint32_t count = usable / RC3DS_HISTORY_PAGE_ROOM;
     if (count > HIGHEST_PAGE_COUNT)
         count = HIGHEST_PAGE_COUNT;
     history->pages = room + to_boundary;
-    history->uses = (uint16_t *)(void *)page_at(history, count);
+    history->digests = (uint64_t *)(void *)page_at(history, count);
+    history->digest_of_zeros = rc3ds_page_digest(zeros);
+    history->uses = (uint16_t *)(void *)(history->digests + count);
     history->spare = history->uses + count;
     history->page_count = count;
     history->spare_count = count;
@@ -175,29 +178,36 @@ static bool is_whole(const block *piece)
     return piece->size == PAGE_SIZE;
 }
 
-/* A whole page of memory and a kept one both start at a page boundary. */
-static bool same_page(const uint8_t *left, const uint8_t *right)
+/* Tells what a block of the memory holds. The digest is only that of a whole page. */
+typedef struct {
+    block piece;
+    uint64_t digest;
+} content;
+
+static content read_block(const block *piece)
 {
-    const uint32_t *a = (const uint32_t *)(const void *)left;
-    const uint32_t *b = (const uint32_t *)(const void *)right;
-    for (uint32_t word = 0; word < PAGE_SIZE / sizeof *a; word += 4) {
-        if (((a[word] ^ b[word]) | (a[word + 1] ^ b[word + 1]) | (a[word + 2] ^ b[word + 2]) |
-             (a[word + 3] ^ b[word + 3])) != 0)
-            return false;
-    }
-    return true;
+    return (content){*piece, is_whole(piece) ? rc3ds_page_digest(piece->start) : 0};
 }
 
-static bool same(const block *piece, const uint8_t *kept)
+static const uint8_t *kept_bytes(const rc3ds_history *history, uint16_t reference)
 {
-    return is_whole(piece) ? same_page(piece->start, kept)
-                           : memcmp(piece->start, kept, piece->size) == 0;
+    return reference == ZEROS ? zeros : page_at(history, reference);
 }
 
-static bool only_zeros(const block *piece)
+static bool holds(const rc3ds_history *history, const content *now, uint16_t reference)
 {
-    static const uint8_t zeros[PAGE_SIZE] __attribute__((aligned(sizeof(uint32_t))));
-    return same(piece, zeros);
+    if (!is_whole(&now->piece))
+        return memcmp(now->piece.start, kept_bytes(history, reference), now->piece.size) == 0;
+    return now->digest ==
+           (reference == ZEROS ? history->digest_of_zeros : history->digests[reference]);
+}
+
+static void copy(uint8_t *to, const uint8_t *from, uint32_t size)
+{
+    if (size == PAGE_SIZE)
+        rc3ds_page_copy(to, from);
+    else
+        memcpy(to, from, size);
 }
 
 /* The first range of the map that ends after the address. */
@@ -241,18 +251,20 @@ static uint16_t kept_before(const rc3ds_history *history, const rc3ds_moment *be
 static bool keep_block(rc3ds_history *history, const rc3ds_moment *before, const block *piece,
                        uint16_t old, uint16_t *kept)
 {
-    if (old < HIGHEST_PAGE_COUNT && same(piece, page_at(history, old))) {
+    content now = read_block(piece);
+    if (old < HIGHEST_PAGE_COUNT && holds(history, &now, old)) {
         history->uses[old]++;
         *kept = old;
         return true;
     }
-    if (only_zeros(piece)) {
+    if (holds(history, &now, ZEROS)) {
         *kept = ZEROS;
         return true;
     }
     if (!take_page_or_make_room(history, before, kept))
         return false;
-    memcpy(page_at(history, *kept), piece->start, piece->size);
+    history->digests[*kept] = now.digest;
+    copy(page_at(history, *kept), piece->start, piece->size);
     return true;
 }
 
@@ -332,14 +344,6 @@ rc3ds_moment *rc3ds_history_keep(rc3ds_history *history, uint32_t frame, rc3ds_m
     return moment;
 }
 
-static void put_back(const block *piece, const uint8_t *kept)
-{
-    if (kept == NULL)
-        memset(piece->start, 0, piece->size);
-    else
-        memcpy(piece->start, kept, piece->size);
-}
-
 /* Puts back what lies between the exceptions. */
 static void put_back_around(const block *piece, const uint8_t *kept, rc3ds_memory_map except)
 {
@@ -353,8 +357,7 @@ static void put_back_around(const block *piece, const uint8_t *kept, rc3ds_memor
             next = stop + except.ranges[index].size;
         }
         if (stop > at)
-            put_back(&(block){at, (uint32_t)(stop - at)},
-                     kept == NULL ? NULL : kept + (at - piece->start));
+            copy(at, kept + (at - piece->start), (uint32_t)(stop - at));
         at = next;
     }
 }
@@ -369,10 +372,9 @@ void rc3ds_history_restore(const rc3ds_history *history, const rc3ds_moment *mom
         go_past(&walk, &piece);
         if (reference == LEFT_OUT)
             continue;
-        const uint8_t *kept = reference == ZEROS ? NULL : page_at(history, reference);
-        if (kept == NULL ? only_zeros(&piece) : same(&piece, kept))
-            continue;
-        put_back_around(&piece, kept, except);
+        content now = read_block(&piece);
+        if (!holds(history, &now, reference))
+            put_back_around(&piece, kept_bytes(history, reference), except);
     }
 }
 
@@ -412,7 +414,7 @@ static bool give_page(rc3ds_history *history, const rc3ds_moment *moment, uint16
 }
 
 static bool rewrite_block(rc3ds_history *history, const rc3ds_moment *moment, uint32_t index,
-                          uint32_t offset, const uint8_t *source, uint32_t size)
+                          const block *piece, uint32_t offset, const uint8_t *source, uint32_t size)
 {
     uint16_t *reference = reference_at(history, moment, index);
     if (*reference == LEFT_OUT || (*reference == ZEROS && source == NULL))
@@ -428,6 +430,8 @@ static bool rewrite_block(rc3ds_history *history, const rc3ds_moment *moment, ui
         memset(kept, 0, size);
     else
         memcpy(kept, source, size);
+    if (is_whole(piece))
+        history->digests[*reference] = rc3ds_page_digest(page_at(history, *reference));
     return true;
 }
 
@@ -443,7 +447,7 @@ static void rewrite_moment(rc3ds_history *history, const rc3ds_moment *moment,
             uint32_t offset = (uint32_t)(target + done - piece.start);
             step = piece.size - offset;
             uint32_t length = step < left ? step : left;
-            if (!rewrite_block(history, moment, index, offset,
+            if (!rewrite_block(history, moment, index, &piece, offset,
                                source == NULL ? NULL : source + done, length))
                 return;
         }

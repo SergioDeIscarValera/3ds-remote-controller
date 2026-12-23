@@ -1,11 +1,15 @@
 #ifndef RC3DS_HISTORY_H
 #define RC3DS_HISTORY_H
 
+#include "rc3ds/pages.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define RC3DS_HISTORY_PAGE_SIZE 4096u
+#define RC3DS_HISTORY_PAGE_SIZE RC3DS_PAGE_SIZE
+/* What a page takes of the room, with what is noted about it. */
+#define RC3DS_HISTORY_PAGE_ROOM (RC3DS_HISTORY_PAGE_SIZE + 12u)
 #define RC3DS_HISTORY_MOMENTS 64u
 #define RC3DS_HISTORY_RANGES 16u
 #define RC3DS_HISTORY_TABLES 16u
@@ -35,10 +39,13 @@ typedef struct {
 } rc3ds_moment;
 
 /* Moments of a game's memory. Each keeps only the pages that differ from those of the
-   moment before, so many fit where one whole copy would. When the room runs out, old
+   moment before, so many fit where one whole copy would. The digest of a page tells whether
+   the memory still holds the same, so what is kept is not read again. When the room runs out, old
    moments go first, one in between others before the first of them all. */
 typedef struct {
     uint8_t *pages;
+    uint64_t *digests;
+    uint64_t digest_of_zeros;
     uint16_t *uses;
     uint16_t *spare;
     uint32_t page_count;
