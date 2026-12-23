@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import struct
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePath
@@ -90,11 +90,7 @@ async def blame(
         profile = partial(
             profiler.profile, probe, title_id, frames=1, at=frame, known=known, watch=watch
         )
-        done = await profile()
-        suspects = {key for each in _changes(done) if (key := _function_of(done, each))}
-        if suspects:
-            closer = await profile(mark=suspects)
-            done = closer if _ends_alike(closer, done) else done
+        done = await _look_closely(profile)
         contents = [content, *(each.content for each in _changes(done))]
         steps = [
             tuple(await variables.differences(place, before, after))
@@ -109,6 +105,28 @@ async def blame(
         came_from=now,
         build=done.build.path,
     )
+
+
+async def writers(
+    probe: Probe, title_id: int, frame: int, watch: tuple[int, int], *, known: Path | None = None
+) -> set[int]:
+    """The stores and the calls with which a recorded frame changes the memory whose address and
+    size watch gives, by their addresses in the build. Not all may be known."""
+    done = await _look_closely(
+        partial(profiler.profile, probe, title_id, frames=1, at=frame, known=known, watch=watch)
+    )
+    return {site for change in _changes(done) if (site := _site(done, change)) is not None}
+
+
+async def _look_closely(profile: Callable[..., Awaitable[Profile]]) -> Profile:
+    """Profiles twice: the second time with all marked that the functions write which changed
+    what is watched the first."""
+    done = await profile()
+    suspects = {key for each in _changes(done) if (key := _function_of(done, each))}
+    if not suspects:
+        return done
+    closer = await profile(mark=suspects)
+    return closer if _ends_alike(closer, done) else done
 
 
 def _changes(profile: Profile) -> list[Change]:
