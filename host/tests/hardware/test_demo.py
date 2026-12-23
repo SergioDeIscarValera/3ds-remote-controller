@@ -13,20 +13,12 @@ from rc3ds.probe import Probe
 from rc3ds.protocol.messages import CrashKind, Role
 from rc3ds.runner import Runner, describe
 from tests.hardware.conftest import DEMO_CIA, DEMO_SCENARIOS
+from tests.hardware.games import back_to_the_agent
 
 pytestmark = pytest.mark.hardware
 
 DEMO = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
-
-
-async def back_to_the_agent(console: target.Target) -> None:
-    """Stops a game left running, so each test starts from the agent."""
-    async with await session.connect(console.address, console.port, "rc3ds hardware") as connection:
-        if (await connection.hello("rc3ds hardware")).role is Role.AGENT:
-            return
-        await Probe(connection).stop()
-    assert await discovery.wait_for(console.address, Role.AGENT) is not None
 
 
 @pytest.fixture(scope="module")

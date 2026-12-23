@@ -2,8 +2,6 @@
 variables, starting over, and going back in a recording, out of a crash too."""
 
 import asyncio
-import shutil
-import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -15,12 +13,10 @@ from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
 from rc3ds.reload import Reloader
 from rc3ds.variables import Variables
-from tests.hardware.conftest import EXAMPLES
+from tests.hardware.games import Edit, build, title_of
 
 pytestmark = pytest.mark.hardware
 
-REPOSITORY = EXAMPLES.parents[1]
-GAME = "examples/hot-reload"
 CLIENT = "rc3ds hardware"
 CRASH_SECONDS = 5.0
 RECORDED_SECONDS = 3.0
@@ -29,27 +25,11 @@ BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
 EVENTS_OF_A_PROGRAM = 32
 """How many the console's kernel gives to one."""
 
-Edit = tuple[str, str]
 HEAVIER: Edit = ("#define GRAVITY 0.08f", "#define GRAVITY 0.4f")
 CRASHES_ON_SELECT: Edit = (
     "    the_world.frames++;",
     "    the_world.frames++;\n    if (hidKeysHeld() & KEY_SELECT)\n        *(volatile int *)4 = 0;",
 )
-
-
-def build(directory: Path, *edits: Edit) -> Path:
-    """The game with edits made to its world.c, built in a tree of its own."""
-    game = directory / GAME
-    shutil.copytree(REPOSITORY / GAME, game, ignore=shutil.ignore_patterns("build", "rc3ds-*"))
-    (directory / "device").symlink_to(REPOSITORY / "device")
-    (directory / "examples" / "probe-demo").symlink_to(EXAMPLES)
-    world = game / "source" / "world.c"
-    for old, new in edits:
-        text = world.read_text()
-        assert text.count(old) == 1
-        world.write_text(text.replace(old, new))
-    subprocess.run(["make", "-s", "-C", str(game), "cia"], check=True, stdout=subprocess.DEVNULL)
-    return game / "rc3ds-hot-reload.elf"
 
 
 @pytest.fixture(scope="module")
@@ -77,10 +57,6 @@ async def game(console: target.Target, first: Path) -> AsyncIterator[Probe]:
         probe = Probe(connection, client_name=CLIENT)
         await probe.wait_for_main_loop()
         yield probe
-
-
-async def title_of(probe: Probe) -> int:
-    return (await probe.hello()).title_id
 
 
 async def variables_of(probe: Probe) -> Variables:
