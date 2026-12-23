@@ -155,9 +155,11 @@ async def _held(probe: Probe, at: int | None) -> AsyncIterator[tuple[int, int | 
     if await probe.crash_report() is not None:
         raise ProfileError("the game has crashed; profile a recorded frame, or start it over")
     free = await probe.runs_freely()
-    yield (await probe.pause()).frame, None
-    if free and await probe.crash_report() is None:
-        await probe.resume()
+    try:
+        yield (await probe.pause()).frame, None
+    finally:
+        if free and await probe.crash_report() is None:
+            await probe.resume()
 
 
 async def _check_recorded(probe: Probe, frame: int) -> None:

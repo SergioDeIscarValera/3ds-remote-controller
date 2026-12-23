@@ -149,6 +149,19 @@ async def test_the_slowest_frame_is_one_of_those_recorded(probe: Probe) -> None:
     assert status.first <= slowest <= (await probe.recording_status()).last
 
 
+async def test_a_game_that_ran_runs_on_after_a_profile_that_failed(
+    probe: Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refuse(*_: object) -> None:
+        raise ProfileError("no room")
+
+    monkeypatch.setattr(Probe, "start_profile", refuse)
+    with pytest.raises(ProfileError, match="no room"):
+        await profiler.profile(probe, GAME, known=ELF)
+
+    assert await probe.runs_freely()
+
+
 async def test_what_was_not_recorded_cannot_be_profiled(probe: Probe) -> None:
     with pytest.raises(ProfileError, match="not being recorded"):
         await profiler.slowest_frame(probe)

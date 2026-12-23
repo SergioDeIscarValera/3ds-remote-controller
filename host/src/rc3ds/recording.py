@@ -141,8 +141,8 @@ async def _excursion(probe: Probe) -> AsyncIterator[int]:
         yield now
     finally:
         await rewind(probe, to=now)
-    if free:
-        await probe.resume()
+        if free:
+            await probe.resume()
 
 
 @in_turn
