@@ -24,6 +24,8 @@ GAME = "examples/hot-reload"
 CLIENT = "rc3ds hardware"
 CRASH_SECONDS = 5.0
 RECORDED_SECONDS = 3.0
+BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
+"""Reads no frames: sending many takes time from the frame that runs."""
 EVENTS_OF_A_PROGRAM = 32
 """How many the console's kernel gives to one."""
 
@@ -210,10 +212,10 @@ async def test_the_game_goes_back_out_of_a_crash(game: Probe, first: Path, crash
 
 async def test_a_recorded_game_keeps_its_pace(game: Probe) -> None:
     await recording.start(game, await title_of(game))
-    cursor = (await game.read_metrics()).next
+    answers_the_host = (await game.read_metrics(BEYOND_THE_LAST_FRAME)).next
     await asyncio.sleep(RECORDED_SECONDS)
 
-    read = await game.read_metrics(cursor)
+    read = await game.read_metrics(answers_the_host + 1)
 
     summary = metrics.summarize(read.start, read.frames)
     assert summary is not None
