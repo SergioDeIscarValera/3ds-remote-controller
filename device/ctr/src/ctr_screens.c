@@ -2,8 +2,6 @@
 
 #include "rc3ds/ctr_memory.h"
 
-#include <3ds.h>
-
 #define HEIGHT 240
 #define TOP_WIDTH 400
 #define WIDE_TOP_WIDTH 800
@@ -33,21 +31,26 @@ static bool refresh(const rc3ds_screen *screen)
     return true;
 }
 
-uint32_t rc3ds_show_screens(rc3ds_screens_reader read, void *reader, bool between_frames)
+uint32_t rc3ds_show_framebuffers(const GSPGPU_CaptureInfo *framebuffers, rc3ds_screens_reader read,
+                                 void *reader, bool between_frames)
 {
-    GSPGPU_CaptureInfo display;
-    Result result = GSPGPU_ImportDisplayCaptureInfo(&display);
-    if (R_FAILED(result))
-        return (uint32_t)result;
-
     uint16_t top_width = gfxIsWide() ? WIDE_TOP_WIDTH : TOP_WIDTH;
     rc3ds_screens shown = {
-        .top = described(&display.screencapture[GFX_TOP], top_width),
-        .bottom = described(&display.screencapture[GFX_BOTTOM], BOTTOM_WIDTH),
+        .top = described(&framebuffers->screencapture[GFX_TOP], top_width),
+        .bottom = described(&framebuffers->screencapture[GFX_BOTTOM], BOTTOM_WIDTH),
         .between_frames = between_frames,
     };
     if (!refresh(&shown.top) || !refresh(&shown.bottom))
         return (uint32_t)SCREEN_NOT_MAPPED;
     read(reader, &shown);
     return 0;
+}
+
+uint32_t rc3ds_show_screens(rc3ds_screens_reader read, void *reader, bool between_frames)
+{
+    GSPGPU_CaptureInfo displayed;
+    Result result = GSPGPU_ImportDisplayCaptureInfo(&displayed);
+    if (R_FAILED(result))
+        return (uint32_t)result;
+    return rc3ds_show_framebuffers(&displayed, read, reader, between_frames);
 }
