@@ -22,6 +22,7 @@ from rc3ds.image import Image, Key, Mode
 from rc3ds.probe import Probe
 from rc3ds.profiler import Name, Profile
 from rc3ds.symbols import Place
+from rc3ds.turns import in_turn
 from rc3ds.variables import Difference, Variables
 
 MOST_SIZE = 256
@@ -71,6 +72,7 @@ class Blame:
     """The ELF of the build that runs."""
 
 
+@in_turn
 async def blame(
     probe: Probe, title_id: int, expression: str, *, known: Path | None = None
 ) -> Blame:

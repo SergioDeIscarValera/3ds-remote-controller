@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from rc3ds import recording, session
+from rc3ds import film, recording, session
 from rc3ds.builds import Builds
 from rc3ds.probe import Probe
 from rc3ds.reload import Reloader, load_run
@@ -70,6 +70,26 @@ async def test_nobody_moves_a_game_that_another_took_back(programs: tuple[Probe,
         assert (await other.frame_control()).frame == there.frame
 
     assert (await waits).frame == now - 1
+
+
+async def test_a_film_is_of_what_is_recorded_once_its_turn_comes(
+    programs: tuple[Probe, Probe], tmp_path: Path
+) -> None:
+    one, other = programs
+    await one.pause()
+    await recording.start(one, GAME, known=FIRST, interval=10, room=1 << 20)
+    await one.step(5)
+
+    async with turn(one.connection):
+        filming = asyncio.create_task(
+            film.film(other, tmp_path / "film.png", frames=3), context=Context()
+        )
+        await asyncio.sleep(0.05)
+        await one.step(20)
+        again = await recording.start(one, GAME, known=FIRST, interval=10, room=1 << 20)
+        await one.step(4)
+
+    assert (await filming).stretch.last == again.frame + 4
 
 
 async def test_nobody_runs_a_game_that_another_holds(programs: tuple[Probe, Probe]) -> None:

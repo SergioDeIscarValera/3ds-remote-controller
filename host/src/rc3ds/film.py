@@ -16,6 +16,7 @@ from rc3ds.probe import REFRESH_SECONDS, Probe
 from rc3ds.recording import RecordingError
 from rc3ds.screens import Image, below, beside
 from rc3ds.screenshot import Mirror, Screen, Screenshot
+from rc3ds.turns import in_turn
 
 DEFAULT_FRAMES = 300
 MOST_IN_A_STRIP = 24
@@ -51,6 +52,7 @@ class Strip:
     frames: tuple[int, ...]
 
 
+@in_turn
 async def film(
     probe: Probe,
     path: Path,
@@ -76,6 +78,7 @@ async def film(
     return Filmed(stretch, path, rate, time.perf_counter() - began)
 
 
+@in_turn
 async def strip(
     probe: Probe, *, screen: Screen, count: int, every: int, first: int | None = None
 ) -> Strip:
