@@ -1,11 +1,13 @@
 /* Stops the game in the middle of a frame, where the host put a jump to code that calls
    ctr_stop_here. The main thread waits there, so nothing changes until the host has read what
-   it wants, lets the game go on or takes it to another frame. */
+   it wants, lets the game go on or takes it to another frame.
+
+   The host may stop the game in a function that the probe uses too, such as memcpy. What the
+   probe does on the main thread is no part of the game, and never stops. */
 #include "stops_ctr.h"
 
 #include "clock_ctr.h"
 #include "crash_ctr.h"
-#include "frame_start_ctr.h"
 #include "metrics_ctr.h"
 #include "recording_ctr.h"
 #include "restart_ctr.h"
@@ -16,8 +18,8 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#define WAIT_POLL_NS 1000000LL
-#define STACK_OF_THE_JUMP 8u
+#define WAIT_POLL_NS 500000LL
+#define WAIT_POLLS_A_MS 2u
 
 /* What ctr_stop_here and the code that called it push. */
 typedef struct {
@@ -40,22 +42,12 @@ typedef struct {
     u32 fpscr;
 } game_registers;
 
-/* As a frame starts, in the order that frame_start_ctr.c keeps them. */
-typedef struct {
-    u32 r4_to_r11[8];
-    u32 sp;
-    u32 lr;
-    u32 d8_to_d15[16];
-    u32 fpscr;
-} frame_registers;
-
-_Static_assert(sizeof(frame_registers) <= CTR_FRAME_REGISTERS_SIZE, "it holds them all");
-
 static struct {
     rc3ds_stops stops;
     rc3ds_pacer *pacer;
     bool (*ends)(void);
     game_registers registers;
+    atomic_bool asked;
     atomic_bool stopped;
 } state;
 
@@ -115,7 +107,6 @@ static void leave_if_asked(void)
 static void wait(void)
 {
     u64 since = ctr_clock_now();
-    ctr_clock_enter_probe();
     ctr_metrics_held();
     atomic_store(&state.stopped, true);
     while (atomic_load(&state.stopped) && !state.ends()) {
@@ -124,16 +115,19 @@ static void wait(void)
     }
     atomic_store(&state.stopped, false);
     ctr_clock_skip(ctr_clock_now() - since);
-    ctr_clock_leave_probe();
 }
 
 __attribute__((used)) static void ctr_stop_pass(u32 place, pushed_registers *pushed)
 {
-    if (!ctr_on_the_main_thread() || !rc3ds_stops_pass(&state.stops, place))
+    if (!atomic_load(&state.asked) || !ctr_on_the_main_thread() || !ctr_clock_in_the_game())
         return;
-    show(pushed);
-    wait();
-    take_back(pushed);
+    ctr_clock_enter_probe();
+    if (rc3ds_stops_pass(&state.stops, place)) {
+        show(pushed);
+        wait();
+        take_back(pushed);
+    }
+    ctr_clock_leave_probe();
 }
 
 void ctr_stops_frame(uint32_t frame)
@@ -146,36 +140,25 @@ bool ctr_main_thread_is_parked(void)
     return atomic_load(&state.stopped) || rc3ds_crash_happened(ctr_crash());
 }
 
-static void show_the_start_of_the_frame(void)
-{
-    union {
-        frame_registers registers;
-        uint8_t bytes[CTR_FRAME_REGISTERS_SIZE];
-    } start;
-    game_registers *shown = &state.registers;
-    ctr_frame_start_get_registers(start.bytes);
-    memset(shown, 0, sizeof *shown);
-    memcpy(shown->r0_to_r12 + 4, start.registers.r4_to_r11, sizeof start.registers.r4_to_r11);
-    shown->sp = start.registers.sp;
-    shown->lr = start.registers.lr;
-    shown->pc = start.registers.lr;
-    memcpy(shown->d0_to_d15 + 16, start.registers.d8_to_d15, sizeof start.registers.d8_to_d15);
-    shown->fpscr = start.registers.fpscr;
-}
-
 static bool is_held(void)
 {
     rc3ds_pacer_status now = rc3ds_pacer_status_now(state.pacer);
     return now.held && now.to_run == 0;
 }
 
+static bool waits(void)
+{
+    return ctr_main_thread_is_parked() || is_held();
+}
+
 static rc3ds_stops_result set(void *context, const rc3ds_stops_order *order,
                               rc3ds_stops_set_response *response)
 {
     (void)context;
-    if (!atomic_load(&state.stopped) && !is_held())
+    if (!waits())
         return RC3DS_STOPS_BUSY;
     rc3ds_stops_set(&state.stops, order);
+    atomic_store(&state.asked, true);
     *response = (rc3ds_stops_set_response){
         .here = (uint32_t)ctr_stop_here,
         .registers = (uint32_t)&state.registers,
@@ -183,12 +166,12 @@ static rc3ds_stops_result set(void *context, const rc3ds_stops_order *order,
     return RC3DS_STOPS_DONE;
 }
 
-static rc3ds_stops_status_response status(void *context)
+static rc3ds_stops_status_response status(void *context, uint32_t wait_ms)
 {
     (void)context;
+    for (uint32_t polls = wait_ms * WAIT_POLLS_A_MS; polls > 0 && !waits(); polls--)
+        svcSleepThread(WAIT_POLL_NS);
     bool stopped = atomic_load(&state.stopped);
-    if (!stopped && is_held())
-        show_the_start_of_the_frame();
     const rc3ds_stops *stops = &state.stops;
     return (rc3ds_stops_status_response){
         .stopped = stopped,
@@ -205,6 +188,12 @@ static rc3ds_stops_result go_on(void *context)
 {
     (void)context;
     return atomic_exchange(&state.stopped, false) ? RC3DS_STOPS_DONE : RC3DS_STOPS_NOT_STOPPED;
+}
+
+void ctr_stops_host_left(void)
+{
+    atomic_store(&state.asked, false);
+    atomic_store(&state.stopped, false);
 }
 
 rc3ds_stops_port ctr_stops_port(rc3ds_pacer *pacer, bool (*ends)(void))

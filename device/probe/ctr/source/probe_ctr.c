@@ -240,6 +240,12 @@ static size_t read_console_name(void)
     return length;
 }
 
+static void connection_closed(void *context)
+{
+    (void)context;
+    ctr_stops_host_left();
+}
+
 static bool open_endpoint(void)
 {
     rc3ds_endpoint_config config = {
@@ -257,6 +263,7 @@ static bool open_endpoint(void)
         .route_count = RC3DS_PROBE_ROUTE_COUNT,
         .name = {probe.name, (uint32_t)read_console_name()},
         .now_ms = now_ms,
+        .connection_closed = connection_closed,
     };
     ctr_sockets_are_the_probes(true);
     bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);

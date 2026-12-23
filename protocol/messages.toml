@@ -747,7 +747,7 @@ fields = [
     { name = "passes", type = "u32" },
 ]
 
-# Tells where the game, which must be held or stopped, stops next: in the middle of a frame,
+# Tells where the game, which must be held, stopped or crashed, stops next: in the middle of a frame,
 # with its main thread waiting there. A place is an instruction that the host put a jump in
 # place of. The code it leads to pushes r0 and lr and calls the one at here with the number of
 # the place in r0, from 1 to 256. That returns once the game goes on, and changes no register
@@ -757,9 +757,9 @@ fields = [
 # last. Without a path it stops at the first of the places 1 to wanted that it comes by, if
 # stops_at_wanted is not 0. All is counted from this moment on.
 #
-# At registers the game's are kept while it is stopped or held: r0 to r15, cpsr, d0 to d15 and
-# fpscr. Those of a game that is stopped may be changed, but for sp and pc. pc is not known
-# then, and r0 to r3 and r12 are not when it is held.
+# While the game is stopped its registers are at registers: r0 to r15, cpsr, d0 to d15 and
+# fpscr. The game goes on with what the host writes there, but for sp and pc, and pc is 0. It
+# goes on by itself, and stops no more, once the connection ends.
 [operations.stops_set]
 type = 155
 request = [
@@ -775,10 +775,13 @@ response = [
 
 # Where the game is stopped: at a place, in a frame, for the passes-th time in that frame. The
 # before ones tell the last of the places 1 to wanted that it came by, but for the one it is
-# stopped at; before_place is 0 when there was none.
+# stopped at; before_place is 0 when there was none. A game that runs is given up to wait_ms
+# to stop before the reply, and never more than 100.
 [operations.stops_status]
 type = 156
-request = []
+request = [
+    { name = "wait_ms", type = "u32" },
+]
 response = [
     { name = "stopped", type = "u8" },
     { name = "place", type = "u32" },

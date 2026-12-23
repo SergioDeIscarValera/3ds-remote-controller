@@ -560,6 +560,10 @@ typedef struct {
 } rc3ds_stops_set_response;
 
 typedef struct {
+    uint32_t wait_ms;
+} rc3ds_stops_status_request;
+
+typedef struct {
     uint8_t stopped;
     uint32_t place;
     uint32_t frame;

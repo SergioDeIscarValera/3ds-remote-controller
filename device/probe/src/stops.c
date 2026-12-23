@@ -100,9 +100,12 @@ static void handle_set(void *context, const rc3ds_request *request)
 static void handle_status(void *context, const rc3ds_request *request)
 {
     const rc3ds_stops_service *service = context;
-    if (!rc3ds_request_decode(request, &RC3DS_STOPS_STATUS_REQUEST_LAYOUT, NULL))
+    rc3ds_stops_status_request wanted;
+    if (!rc3ds_request_decode(request, &RC3DS_STOPS_STATUS_REQUEST_LAYOUT, &wanted))
         return;
-    rc3ds_stops_status_response status = service->port.status(service->port.context);
+    uint32_t wait_ms =
+        wanted.wait_ms < RC3DS_STOPS_MOST_WAIT_MS ? wanted.wait_ms : RC3DS_STOPS_MOST_WAIT_MS;
+    rc3ds_stops_status_response status = service->port.status(service->port.context, wait_ms);
     rc3ds_request_reply(request, &RC3DS_STOPS_STATUS_RESPONSE_LAYOUT, &status);
 }
 

@@ -578,7 +578,10 @@ static const rc3ds_field STOPS_SET_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_STOPS_SET_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_SET, 2, STOPS_SET_RESPONSE_FIELDS};
 
-const rc3ds_layout RC3DS_STOPS_STATUS_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_STATUS, 0, NULL};
+static const rc3ds_field STOPS_STATUS_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_stops_status_request, wait_ms)},
+};
+const rc3ds_layout RC3DS_STOPS_STATUS_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_STATUS, 1, STOPS_STATUS_REQUEST_FIELDS};
 
 static const rc3ds_field STOPS_STATUS_RESPONSE_FIELDS[] = {
     {RC3DS_FIELD_U8, offsetof(rc3ds_stops_status_response, stopped)},

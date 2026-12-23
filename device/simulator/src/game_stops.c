@@ -9,9 +9,10 @@ static rc3ds_stops_result set(void *context, const rc3ds_stops_order *order,
     return RC3DS_STOPS_NO_CODE;
 }
 
-static rc3ds_stops_status_response status(void *context)
+static rc3ds_stops_status_response status(void *context, uint32_t wait_ms)
 {
     (void)context;
+    (void)wait_ms;
     return (rc3ds_stops_status_response){0};
 }
 

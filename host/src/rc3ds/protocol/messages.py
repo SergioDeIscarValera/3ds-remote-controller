@@ -1236,7 +1236,9 @@ class StopsSetResponse(Message):
 @dataclass(frozen=True, slots=True)
 class StopsStatusRequest(Message):
     TYPE: ClassVar[int] = 156
-    FIELDS: ClassVar[tuple[Field, ...]] = ()
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("wait_ms", FieldType.U32),)
+
+    wait_ms: int
 
 
 @dataclass(frozen=True, slots=True)

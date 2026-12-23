@@ -11,6 +11,7 @@
 #define RC3DS_STOPS_ROUTE_COUNT 3
 #define RC3DS_STOPS_MOST 256u
 #define RC3DS_STOP_LEG_SIZE 8u
+#define RC3DS_STOPS_MOST_WAIT_MS 100u
 
 /* The game came by a place, for so many times since the frame started. Places are numbered
    from 1, and place 0 is none. */
@@ -63,7 +64,8 @@ typedef struct {
     void *context;
     rc3ds_stops_result (*set)(void *context, const rc3ds_stops_order *order,
                               rc3ds_stops_set_response *response);
-    rc3ds_stops_status_response (*status)(void *context);
+    /* Gives a game that runs up to wait_ms to stop. */
+    rc3ds_stops_status_response (*status)(void *context, uint32_t wait_ms);
     rc3ds_stops_result (*go_on)(void *context);
 } rc3ds_stops_port;
 
