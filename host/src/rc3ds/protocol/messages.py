@@ -119,6 +119,24 @@ class FrameSample(Record):
     held: int
 
 
+class PacedFrame(Record):
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("frame_us", FieldType.U32),
+        Field("cpu_us", FieldType.U32),
+        Field("gpu_us", FieldType.U32),
+        Field("held", FieldType.U8),
+        Field("due", FieldType.U8),
+        Field("took", FieldType.U8),
+    )
+
+    frame_us: int
+    cpu_us: int
+    gpu_us: int
+    held: int
+    due: int
+    took: int
+
+
 class StateValue(Record):
     FIELDS: ClassVar[tuple[Field, ...]] = (
         Field("name", FieldType.TEXT),
@@ -1204,3 +1222,23 @@ class ScreenChangesResponse(Message):
     stripes: bytes
     size: int
     data: bytes
+
+
+class FramesReadRequest(Message):
+    TYPE: ClassVar[int] = 159
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("cursor", FieldType.U32),)
+
+    cursor: int
+
+
+class FramesReadResponse(Message):
+    TYPE: ClassVar[int] = 159
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("start", FieldType.U32),
+        Field("next", FieldType.U32),
+        Field("frames", FieldType.REST, record=PacedFrame),
+    )
+
+    start: int
+    next: int
+    frames: tuple[PacedFrame, ...]

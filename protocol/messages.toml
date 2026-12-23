@@ -85,6 +85,20 @@ fields = [
     { name = "held", type = "u8" },
 ]
 
+# A frame_sample that also tells whether it was late. due is how many refreshes of the screen
+# the game waited for in the frame, two at 30 fps, and took how many went by since it waited
+# last. The frame is late when it took more. Both are 0 when the game waited for none, and
+# go no further than 255.
+[records.paced_frame]
+fields = [
+    { name = "frame_us", type = "u32" },
+    { name = "cpu_us", type = "u32" },
+    { name = "gpu_us", type = "u32" },
+    { name = "held", type = "u8" },
+    { name = "due", type = "u8" },
+    { name = "took", type = "u8" },
+]
+
 # How the game holds a value it lets the host read.
 [enums.state_kind]
 i32 = 0
@@ -840,3 +854,15 @@ response = [
 type = 157
 request = []
 response = []
+
+# The frames that metrics_read tells of, with how each kept to the refreshes of the screen.
+[operations.frames_read]
+type = 159
+request = [
+    { name = "cursor", type = "u32" },
+]
+response = [
+    { name = "start", type = "u32" },
+    { name = "next", type = "u32" },
+    { name = "frames", type = "rest", record = "paced_frame" },
+]
