@@ -61,6 +61,7 @@ enum {
     RC3DS_TYPE_STOPS_SET = 155,
     RC3DS_TYPE_STOPS_STATUS = 156,
     RC3DS_TYPE_STOPS_GO_ON = 157,
+    RC3DS_TYPE_SCREEN_CHANGES = 158,
 };
 
 enum {
@@ -576,6 +577,23 @@ typedef struct {
     uint32_t changed;
 } rc3ds_stops_status_response;
 
+typedef struct {
+    uint32_t since;
+} rc3ds_screen_changes_request;
+
+typedef struct {
+    uint32_t picture;
+    uint8_t top_format;
+    uint16_t top_width;
+    uint8_t bottom_format;
+    uint16_t bottom_width;
+    uint16_t height;
+    uint8_t between_frames;
+    rc3ds_span stripes;
+    uint32_t size;
+    rc3ds_span data;
+} rc3ds_screen_changes_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT;
@@ -689,8 +707,10 @@ extern const rc3ds_layout RC3DS_STOPS_STATUS_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_STOPS_STATUS_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_STOPS_GO_ON_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 113
+#define RC3DS_LAYOUT_COUNT 115
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif

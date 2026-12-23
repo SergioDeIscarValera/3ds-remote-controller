@@ -343,7 +343,7 @@ static void start(void)
     bool randomness = start_randomness();
     rc3ds_probe_config config = {
         .log = &output.log,
-        .screens = {ctr_screens_capture, NULL, ctr_screens_allocate},
+        .screens = {ctr_screens_show, NULL, ctr_screens_allocate},
         .input = ctr_input(),
         .crash = ctr_crash(),
         .metrics = ctr_metrics(),

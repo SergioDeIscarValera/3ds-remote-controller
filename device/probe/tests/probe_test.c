@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 10, SAMPLE_SIZE = 13 };
+enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 20, SAMPLE_SIZE = 13 };
 
 typedef struct {
     uint8_t bytes[SINK_CAPACITY];
@@ -15,9 +15,9 @@ typedef struct {
 } sink;
 
 typedef struct {
-    uint8_t pixels[SCREEN_BYTES];
+    _Alignas(uint32_t) uint8_t pixels[SCREEN_BYTES];
     uint32_t result;
-    int captures;
+    int looks;
 } fake_screens;
 
 typedef struct {
@@ -41,7 +41,7 @@ static const rc3ds_screenshot_response SCREEN_LAYOUT = {
     .top_width = 2,
     .bottom_format = RC3DS_PIXEL_FORMAT_RGB565,
     .bottom_width = 2,
-    .height = 1,
+    .height = 2,
     .encoding = RC3DS_SCREENSHOT_ENCODING_RAW,
     .size = SCREEN_BYTES,
     .between_frames = 1,
@@ -63,15 +63,18 @@ static void draw_fake_screens(uint8_t pixels[SCREEN_BYTES])
         pixels[index] = (uint8_t)(0xA0 + index);
 }
 
-static uint32_t capture_fake_screens(void *context, rc3ds_screenshot *out)
+static uint32_t show_fake_screens(void *context, rc3ds_screens_reader read, void *reader)
 {
     fake_screens *screens = context;
-    screens->captures++;
+    screens->looks++;
     if (screens->result != 0)
         return screens->result;
     draw_fake_screens(screens->pixels);
-    out->layout = SCREEN_LAYOUT;
-    out->pixels = screens->pixels;
+    read(reader, &(rc3ds_screens){
+                     .top = {screens->pixels, 6, 2, 2, RC3DS_PIXEL_FORMAT_BGR8},
+                     .bottom = {screens->pixels + 12, 4, 2, 2, RC3DS_PIXEL_FORMAT_RGB565},
+                     .between_frames = true,
+                 });
     return 0;
 }
 
@@ -102,7 +105,7 @@ static void start(fixture *test)
     rc3ds_pacer_init(&test->pacer);
     rc3ds_probe_config probe = {
         .log = &test->log,
-        .screens = {capture_fake_screens, &test->screens, malloc},
+        .screens = {show_fake_screens, &test->screens, malloc},
         .input = &test->input,
         .crash = &test->crash,
         .metrics = &test->metrics,
@@ -243,7 +246,7 @@ static void a_screenshot_describes_the_screens_and_serves_their_bytes(void)
     rc3ds_span bytes = read_screenshot(&test, 3, 4, &reply);
     const uint8_t expected[] = {0xA3, 0xA4, 0xA5, 0xA6};
     CHECK(bytes.length == 4 && memcmp(bytes.data, expected, 4) == 0);
-    CHECK(test.screens.captures == 1);
+    CHECK(test.screens.looks == 1);
 }
 
 static void a_read_stops_at_the_end_of_the_screenshot(void)
@@ -253,7 +256,7 @@ static void a_read_stops_at_the_end_of_the_screenshot(void)
     start(&test);
     take_screenshot(&test, RC3DS_SCREENSHOT_ENCODING_RAW);
 
-    CHECK(read_screenshot(&test, 8, 100, &reply).length == 2);
+    CHECK(read_screenshot(&test, 18, 100, &reply).length == 2);
     CHECK(reply.type == RC3DS_TYPE_SCREENSHOT_READ);
     CHECK(read_screenshot(&test, SCREEN_BYTES, 100, &reply).length == 0);
     CHECK(reply.type == RC3DS_TYPE_SCREENSHOT_READ);
@@ -287,7 +290,7 @@ static void an_lz4_delta_screenshot_decodes_to_the_screens(void)
     rc3ds_screenshot_response layout = {0};
     rc3ds_frame_header reply;
     uint8_t pixels[SCREEN_BYTES];
-    uint8_t drawn[SCREEN_BYTES];
+    _Alignas(uint32_t) uint8_t drawn[SCREEN_BYTES];
     start(&test);
 
     reply = take_screenshot(&test, RC3DS_SCREENSHOT_ENCODING_LZ4_DELTA);
@@ -299,9 +302,35 @@ static void an_lz4_delta_screenshot_decodes_to_the_screens(void)
     CHECK(LZ4_decompress_safe((const char *)encoded.data, (char *)pixels, (int)encoded.length,
                               SCREEN_BYTES) == SCREEN_BYTES);
     draw_fake_screens(drawn);
-    rc3ds_pixels_difference(drawn, 6, 3);
-    rc3ds_pixels_difference(drawn + 6, 4, 2);
+    rc3ds_pixels_difference(drawn, drawn, 12, 3);
+    rc3ds_pixels_difference(drawn + 12, drawn + 12, 8, 2);
     CHECK(memcmp(pixels, drawn, SCREEN_BYTES) == 0);
+}
+
+static rc3ds_screen_changes_response take_changes(fixture *test, uint32_t since)
+{
+    rc3ds_screen_changes_request request = {.since = since};
+    rc3ds_screen_changes_response response = {0};
+    rc3ds_frame_header reply =
+        exchange(test, RC3DS_TYPE_SCREEN_CHANGES, &RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT, &request);
+    CHECK(reply.type == RC3DS_TYPE_SCREEN_CHANGES);
+    CHECK(decode_reply(test, &reply, &RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT, &response));
+    return response;
+}
+
+static void the_changes_of_the_screens_come_with_the_picture_they_lead_to(void)
+{
+    static fixture test;
+    start(&test);
+
+    rc3ds_screen_changes_response first = take_changes(&test, 0);
+    CHECK(first.picture != 0 && first.top_width == 2 && first.height == 2);
+    CHECK(first.between_frames == 1);
+    CHECK(first.stripes.length == 1 && first.stripes.data[0] == 3);
+    CHECK(first.size > 0 && first.size == first.data.length);
+
+    rc3ds_screen_changes_response next = take_changes(&test, first.picture);
+    CHECK(next.picture != 0 && next.stripes.data[0] == 3);
 }
 
 static void an_unknown_encoding_is_refused_before_reading_the_screens(void)
@@ -312,7 +341,7 @@ static void an_unknown_encoding_is_refused_before_reading_the_screens(void)
     rc3ds_frame_header reply = take_screenshot(&test, 2);
 
     CHECK(error_code_of(&test, &reply) == RC3DS_ERROR_CODE_INVALID_ARGUMENT);
-    CHECK(test.screens.captures == 0);
+    CHECK(test.screens.looks == 0);
 }
 
 static rc3ds_frame_header play_one_step(fixture *test, uint16_t frames, uint32_t extra_bytes)
@@ -599,6 +628,7 @@ int main(void)
     RUN(a_read_stops_at_the_end_of_the_screenshot);
     RUN(nothing_is_served_before_a_screenshot_or_after_a_failed_one);
     RUN(an_lz4_delta_screenshot_decodes_to_the_screens);
+    RUN(the_changes_of_the_screens_come_with_the_picture_they_lead_to);
     RUN(an_unknown_encoding_is_refused_before_reading_the_screens);
     RUN(played_input_shows_in_the_status_until_the_game_scans_it);
     RUN(input_that_cannot_play_is_refused_with_the_reason);

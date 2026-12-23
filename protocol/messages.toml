@@ -391,7 +391,8 @@ response = [
     { name = "between_frames", type = "u8" },
 ]
 
-# Bytes of the last screenshot from offset on, at most length of them.
+# Bytes of the last screenshot or of the last changes of the screens from offset on,
+# at most length of them.
 [operations.screenshot_read]
 type = 131
 request = [
@@ -399,6 +400,31 @@ request = [
     { name = "length", type = "u32" },
 ]
 response = [
+    { name = "data", type = "rest" },
+]
+
+# Takes a picture of both screens, and gives what changed since the picture that the
+# host has, or all of it when that is not the last one taken; 0 is none. A picture is
+# named after what it shows, so one that shows the same has the same name. The columns of both screens, the top one first, are cut into stripes of 8.
+# stripes has one bit for each, the lowest of each byte first, set when it is given.
+# Those of each screen, side by side, are encoded as a screen of their own is in
+# lz4_delta. data starts that block, of size bytes; read the rest with
+# screenshot_read. Its other fields are those of screenshot.
+[operations.screen_changes]
+type = 158
+request = [
+    { name = "since", type = "u32" },
+]
+response = [
+    { name = "picture", type = "u32" },
+    { name = "top_format", type = "u8", enum = "pixel_format" },
+    { name = "top_width", type = "u16" },
+    { name = "bottom_format", type = "u8", enum = "pixel_format" },
+    { name = "bottom_width", type = "u16" },
+    { name = "height", type = "u16" },
+    { name = "between_frames", type = "u8" },
+    { name = "stripes", type = "bytes" },
+    { name = "size", type = "u32" },
     { name = "data", type = "rest" },
 ]
 

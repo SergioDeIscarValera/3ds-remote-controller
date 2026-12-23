@@ -33,22 +33,17 @@ static void draw(uint8_t *pixels)
     }
 }
 
-uint32_t test_screens_capture(void *context, rc3ds_screenshot *out)
+uint32_t test_screens_show(void *context, rc3ds_screens_reader read, void *reader)
 {
     static uint8_t pixels[TOP_BYTES + BOTTOM_BYTES];
 
     (void)context;
     draw(pixels);
-    out->pixels = pixels;
-    out->layout = (rc3ds_screenshot_response){
-        .top_format = RC3DS_PIXEL_FORMAT_BGR8,
-        .top_width = TOP_WIDTH,
-        .bottom_format = RC3DS_PIXEL_FORMAT_RGB565,
-        .bottom_width = BOTTOM_WIDTH,
-        .height = HEIGHT,
-        .encoding = RC3DS_SCREENSHOT_ENCODING_RAW,
-        .size = TOP_BYTES + BOTTOM_BYTES,
-        .between_frames = 1,
-    };
+    read(reader, &(rc3ds_screens){
+                     .top = {pixels, HEIGHT * 3, TOP_WIDTH, HEIGHT, RC3DS_PIXEL_FORMAT_BGR8},
+                     .bottom = {pixels + TOP_BYTES, HEIGHT * 2, BOTTOM_WIDTH, HEIGHT,
+                                RC3DS_PIXEL_FORMAT_RGB565},
+                     .between_frames = true,
+                 });
     return 0;
 }

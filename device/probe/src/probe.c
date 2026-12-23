@@ -239,7 +239,9 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[9] = (rc3ds_route){RC3DS_TYPE_STATE_READ, handle_state_read, probe};
     probe->routes[10] = (rc3ds_route){RC3DS_TYPE_FRAME_CONTROL, handle_frame_control, probe};
     probe->routes[11] = (rc3ds_route){RC3DS_TYPE_SLOWEST_FRAME, handle_slowest_frame, probe};
-    rc3ds_route *next = &probe->routes[12];
+    probe->routes[12] = (rc3ds_route){RC3DS_TYPE_SCREEN_CHANGES,
+                                      rc3ds_screenshot_service_take_changes, &probe->screenshots};
+    rc3ds_route *next = &probe->routes[13];
     rc3ds_live_routes(&probe->live, next);
     next += RC3DS_LIVE_ROUTE_COUNT;
     rc3ds_recording_routes(&probe->recording, next);

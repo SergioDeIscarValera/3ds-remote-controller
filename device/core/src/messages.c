@@ -601,6 +601,25 @@ const rc3ds_layout RC3DS_STOPS_GO_ON_REQUEST_LAYOUT = {RC3DS_TYPE_STOPS_GO_ON, 0
 
 const rc3ds_layout RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT = {RC3DS_TYPE_STOPS_GO_ON, 0, NULL};
 
+static const rc3ds_field SCREEN_CHANGES_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_screen_changes_request, since)},
+};
+const rc3ds_layout RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT = {RC3DS_TYPE_SCREEN_CHANGES, 1, SCREEN_CHANGES_REQUEST_FIELDS};
+
+static const rc3ds_field SCREEN_CHANGES_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_screen_changes_response, picture)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screen_changes_response, top_format)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_screen_changes_response, top_width)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screen_changes_response, bottom_format)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_screen_changes_response, bottom_width)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_screen_changes_response, height)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_screen_changes_response, between_frames)},
+    {RC3DS_FIELD_BYTES, offsetof(rc3ds_screen_changes_response, stripes)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_screen_changes_response, size)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_screen_changes_response, data)},
+};
+const rc3ds_layout RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT = {RC3DS_TYPE_SCREEN_CHANGES, 10, SCREEN_CHANGES_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -715,4 +734,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_STOPS_STATUS_RESPONSE_LAYOUT,
     &RC3DS_STOPS_GO_ON_REQUEST_LAYOUT,
     &RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT,
+    &RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT,
+    &RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT,
 };

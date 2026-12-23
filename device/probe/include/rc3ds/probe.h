@@ -19,7 +19,7 @@
 #include <stdbool.h>
 
 #define RC3DS_PROBE_ROUTE_COUNT                                                                    \
-    (12 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT +       \
+    (13 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT +       \
      RC3DS_STOPS_ROUTE_COUNT)
 
 /* Reads the game's memory now, from the host's thread. */

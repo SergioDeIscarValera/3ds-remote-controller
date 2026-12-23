@@ -9,7 +9,7 @@ enum {
     BOTTOM_BYTES = BOTTOM_WIDTH * HEIGHT * PIXEL_SIZE,
 };
 
-uint32_t agent_screens_capture(agent_screens *screens, rc3ds_screenshot *out)
+uint32_t agent_screens_show(agent_screens *screens, rc3ds_screens_reader read, void *reader)
 {
     static uint8_t pixels[TOP_BYTES + BOTTOM_BYTES];
     rc3ds_canvas top = {pixels, TOP_WIDTH, HEIGHT};
@@ -22,16 +22,12 @@ uint32_t agent_screens_capture(agent_screens *screens, rc3ds_screenshot *out)
     screens->log.drawn = false;
     rc3ds_screen_log_draw(&screens->log, &bottom);
 
-    out->layout = (rc3ds_screenshot_response){
-        .top_format = RC3DS_PIXEL_FORMAT_BGR8,
-        .top_width = TOP_WIDTH,
-        .bottom_format = RC3DS_PIXEL_FORMAT_BGR8,
-        .bottom_width = BOTTOM_WIDTH,
-        .height = HEIGHT,
-        .encoding = RC3DS_SCREENSHOT_ENCODING_RAW,
-        .size = TOP_BYTES + BOTTOM_BYTES,
-        .between_frames = 1,
-    };
-    out->pixels = pixels;
+    const uint8_t format = RC3DS_PIXEL_FORMAT_BGR8;
+    const uint32_t pitch = HEIGHT * PIXEL_SIZE;
+    read(reader, &(rc3ds_screens){
+                     .top = {pixels, pitch, TOP_WIDTH, HEIGHT, format},
+                     .bottom = {pixels + TOP_BYTES, pitch, BOTTOM_WIDTH, HEIGHT, format},
+                     .between_frames = true,
+                 });
     return 0;
 }

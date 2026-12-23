@@ -9,7 +9,7 @@
 
 #include <stdbool.h>
 
-#define RC3DS_AGENT_OWN_ROUTE_COUNT 9
+#define RC3DS_AGENT_OWN_ROUTE_COUNT 10
 #define RC3DS_AGENT_ROUTE_COUNT                                                                    \
     (RC3DS_AGENT_OWN_ROUTE_COUNT + RC3DS_FILE_ROUTE_COUNT + RC3DS_PAIRING_ROUTE_COUNT)
 

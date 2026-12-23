@@ -8,6 +8,6 @@
    plus 0x80 for x of 256 or more; on the bottom screen, in RGB565, the
    5-bit red is x mod 32, the 6-bit green is y mod 64 and the 5-bit blue is
    x / 32. y counts from the top. */
-uint32_t test_screens_capture(void *context, rc3ds_screenshot *out);
+uint32_t test_screens_show(void *context, rc3ds_screens_reader read, void *reader);
 
 #endif

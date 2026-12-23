@@ -1165,3 +1165,37 @@ class StopsGoOnRequest(Message):
 class StopsGoOnResponse(Message):
     TYPE: ClassVar[int] = 157
     FIELDS: ClassVar[tuple[Field, ...]] = ()
+
+
+class ScreenChangesRequest(Message):
+    TYPE: ClassVar[int] = 158
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("since", FieldType.U32),)
+
+    since: int
+
+
+class ScreenChangesResponse(Message):
+    TYPE: ClassVar[int] = 158
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("picture", FieldType.U32),
+        Field("top_format", FieldType.U8, PixelFormat),
+        Field("top_width", FieldType.U16),
+        Field("bottom_format", FieldType.U8, PixelFormat),
+        Field("bottom_width", FieldType.U16),
+        Field("height", FieldType.U16),
+        Field("between_frames", FieldType.U8),
+        Field("stripes", FieldType.BYTES),
+        Field("size", FieldType.U32),
+        Field("data", FieldType.REST),
+    )
+
+    picture: int
+    top_format: PixelFormat
+    top_width: int
+    bottom_format: PixelFormat
+    bottom_width: int
+    height: int
+    between_frames: int
+    stripes: bytes
+    size: int
+    data: bytes

@@ -13,6 +13,6 @@ typedef struct {
     rc3ds_screen_log log;
 } agent_screens;
 
-uint32_t agent_screens_capture(agent_screens *screens, rc3ds_screenshot *out);
+uint32_t agent_screens_show(agent_screens *screens, rc3ds_screens_reader read, void *reader);
 
 #endif
