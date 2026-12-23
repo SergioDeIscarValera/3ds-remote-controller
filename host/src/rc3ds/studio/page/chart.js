@@ -22,6 +22,7 @@ export class Chart {
   constructor(canvas, tip, usual) {
     Object.assign(this, { canvas, tip, usual });
     this.frames = [];
+    this.wasHeld = false;
     this.picked = null;
     canvas.onpointermove = ({ offsetX }) => this.pick(this.frameAt(offsetX));
     canvas.onpointerleave = canvas.onblur = () => this.pick(null);
@@ -34,8 +35,13 @@ export class Chart {
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
+  // The frame after a held one only lasts until the next refresh, so it measures nothing either.
   add(frames) {
-    this.frames.push(...frames.filter((frame) => !frame[HELD]));
+    for (const frame of frames) {
+      const cut = this.wasHeld && frame[FRAME] < REFRESH_MS * 1000;
+      if (!frame[HELD] && !cut) this.frames.push(frame);
+      this.wasHeld = frame[HELD];
+    }
     this.frames.splice(0, this.frames.length - MOST_FRAMES);
     this.draw();
   }
