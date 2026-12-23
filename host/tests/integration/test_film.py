@@ -85,14 +85,15 @@ async def test_a_film_has_every_frame(probe: Probe, filmed: list[Image], tmp_pat
 
 
 @pytest.mark.parametrize("frames", [1, 60, 61, 200])
-async def test_a_picture_shows_the_last_frame_of_a_step(probe: Probe, frames: int) -> None:
+async def test_a_picture_shows_the_last_frame_of_the_step_before(probe: Probe, frames: int) -> None:
     await record(probe, 1)
     mirror = Mirror()
     before = count_on((await probe.screenshot(mirror)).top)
 
-    shot = await probe.step_and_look(frames, mirror)
+    first = mirror.develop(await probe.look_and_step(frames, mirror))
+    then = mirror.develop(await probe.look_and_step(0, mirror))
 
-    assert count_on(shot.top) == before + frames
+    assert (count_on(first.top), count_on(then.top)) == (before, before + frames)
 
 
 async def test_a_picture_does_not_wait_for_a_step_without_an_end(probe: Probe) -> None:

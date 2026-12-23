@@ -6,8 +6,10 @@ the network takes to bring one.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +17,7 @@ from rc3ds import metrics, movie, recording
 from rc3ds.probe import REFRESH_SECONDS, Probe
 from rc3ds.recording import RecordingError
 from rc3ds.screens import Image, below, beside
-from rc3ds.screenshot import Mirror, Screen, Screenshot
+from rc3ds.screenshot import Mirror, Negative, Screen, Screenshot
 from rc3ds.turns import in_turn
 
 DEFAULT_FRAMES = 300
@@ -112,12 +114,34 @@ async def _show(
 ) -> None:
     """Gives what the screens show at the start of each frame. The game is where it was
     afterwards."""
-    mirror = Mirror()
     async with recording.excursion(probe):
         await probe.go_to_frame(stretch.first)
-        on_shown(stretch.first, await probe.screenshot(mirror))
-        for frame in range(stretch.first + every, stretch.last + 1, every):
-            on_shown(frame, await probe.step_and_look(every, mirror))
+        frames = range(stretch.first, stretch.last + 1, every)
+        async with contextlib.aclosing(_shots(probe, frames)) as shots:
+            async for frame, shot in shots:
+                on_shown(frame, shot)
+
+
+async def _shots(probe: Probe, frames: range) -> AsyncGenerator[tuple[int, Screenshot], None]:
+    """The pictures of these frames, from the first, which the game holds at. The next is on
+    its way while the caller has one."""
+    mirror = Mirror()
+
+    def ask(frame: int) -> asyncio.Task[Negative]:
+        further = frames.step if frame != frames[-1] else 0
+        return asyncio.create_task(probe.look_and_step(further, mirror))
+
+    coming = ask(frames[0])
+    try:
+        for frame in frames:
+            negative = await coming
+            if frame != frames[-1]:
+                coming = ask(frame + frames.step)
+                await asyncio.sleep(0)
+            yield frame, mirror.develop(negative)
+    finally:
+        coming.cancel()
+        await asyncio.gather(coming, return_exceptions=True)
 
 
 async def _refreshes_a_frame(probe: Probe) -> int:

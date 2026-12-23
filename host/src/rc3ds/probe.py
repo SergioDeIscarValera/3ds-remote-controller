@@ -68,7 +68,7 @@ from rc3ds.protocol.messages import (
     StopsStatusRequest,
     StopsStatusResponse,
 )
-from rc3ds.screenshot import Mirror, Screenshot
+from rc3ds.screenshot import Mirror, Negative, Screenshot
 from rc3ds.turns import in_turn
 
 REFRESH_SECONDS = 1 / 60
@@ -167,17 +167,23 @@ class Probe:
         action = FrameAction.HURRY if hurry else FrameAction.STEP
         return await self._until_held(await self.frame_control(action, frames), stall_seconds)
 
-    async def step_and_look(self, frames: int, mirror: Mirror) -> Screenshot:
-        """Runs frames frames from where the game is held, and gives what both screens show
-        after the last of them. The console takes both orders at once unless the step is long."""
-        if frames > MOST_FRAMES_BEFORE_A_PICTURE:
-            await self.step(frames)
-            return await self.screenshot(mirror)
-        stepping = self._connection.post(
-            FrameControlRequest(FrameAction.STEP, frames), FrameControlResponse
-        )
-        shot, _ = await asyncio.gather(self.screenshot(mirror), stepping)
-        return shot
+    async def look_and_step(self, frames: int, mirror: Mirror) -> Negative:
+        """Takes a picture of both screens once the game holds, and has it run frames frames
+        more, in a hurry, while the picture comes. Without any, it only takes the picture."""
+        if not frames or frames > MOST_FRAMES_BEFORE_A_PICTURE:
+            negative = await mirror.take(self._connection)
+            if frames:
+                await self.step(frames, hurry=True)
+            return negative
+        steps: list[asyncio.Task[FrameControlResponse]] = []
+
+        def step() -> None:
+            order = FrameControlRequest(FrameAction.HURRY, frames)
+            steps.append(self._connection.post(order, FrameControlResponse))
+
+        negative = await mirror.take(self._connection, then=step)
+        await asyncio.gather(*steps)
+        return negative
 
     async def wait_for_main_loop(self, timeout: float = MAIN_LOOP_SECONDS) -> None:
         """Returns once the game has run its first frame, where it copies the values it
