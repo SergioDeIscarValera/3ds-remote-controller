@@ -31,6 +31,7 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 
 - **Deploys with nobody at the console.** An install overwrites the old build in place: 4.5 to 7.2 s for a small game. FBI and a QR code are needed once, for the agent itself; after that the agent updates itself, and its new build answers 2.9 s after the install.
 - **Changes a game while it runs.** `rc3ds reload` puts what changed in a new build into the running game in 0.19 s, where stopping, installing and launching it takes 11.8 s. The game keeps its state: same level, same score, new code. A game that crashed goes on from the frame that crashed, with the fix in.
+- **A studio in the browser.** `rc3ds studio game.elf` opens a page with both screens live, the time of every frame, the variables and the log. Drag a slider and the console goes to that frame; click a variable and learn which line changed it; play with the keyboard. An agent can work on the same console meanwhile, and you see what it does.
 - **Goes back in time.** `rc3ds record` keeps the game's last seconds, `rc3ds rewind` takes it back to any of those frames, 60 of them in 0.2 s, out of a crash too, and stepping from there plays them again bit for bit. `--to-change player.health` stops at the last frame that changed that variable.
 - **A film with every frame.** `rc3ds film jump.mp4` makes a video of the last seconds of a recorded game at its full rate, without a capture card: the game goes back and runs the frames again, each held until its picture has arrived.
 - **Both screens on demand.** The top and bottom screens as one PNG, back on the host in 79 to 309 ms for most scenes. With `--expect`, compared pixel by pixel with a golden image: on the console, one new line of text was flagged as exactly its 140 pixels, in 0.34 s.
@@ -137,6 +138,22 @@ uv run rc3ds poke lives 99
 ```
 
 `rc3ds run` starts a build from its beginning, in the process that runs, and installs it only when it has to. `rc3ds reload` replaces the functions, constants and texts that changed and leaves the variables as they are; `--watch` stays and does it after every build. What cannot change in place, such as the size of a structure, is refused with the reason, and nothing is touched. [`examples/hot-reload`](examples/hot-reload) is a game to try it on.
+
+### Watch it live
+
+```sh
+uv run rc3ds studio game.elf
+```
+
+It prints a link that opens the studio in a browser of the same computer. The page shows what the console shows, and works on the game:
+
+- Hold it, run it frame by frame, record it, and drag the slider to any recorded frame: the console follows. Play the last two seconds again and again, or save the last five as a video.
+- The CPU and GPU time of each frame, with the late ones marked, and which functions the slowest took its time in.
+- The variables by their names in the source. Open a structure, change a value, ask who changed it.
+- Keep it open and build: every new `game.elf` goes into the running game. When the game crashes, the page shows where; build the fix and it goes on from that frame.
+- Click the screens and play with the keyboard; the mouse is the stylus.
+
+The console serves one program at a time, and the studio shares its place: `rc3ds` commands and agents on the same computer go through it while it is open. The link holds a key, without which the page can do nothing. `--address 0.0.0.0` lets other computers open it, on a network that you trust; `ssh -L 33302:localhost:33302 HOST` does so on any other.
 
 ### Go back in it
 

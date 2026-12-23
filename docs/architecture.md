@@ -282,6 +282,19 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | A crash | The frame that crashed runs again up to the instruction that crashes, and the game waits before it. Its registers and variables are those of the crash, and the game is still alive |
 | When it leaves | The branches come out and the game runs on. If the host is gone without a word, the probe lets go of the game by itself |
 
+### The studio
+
+`rc3ds studio` serves a web page from the host. Its server, its page and what connects them are this project's own and add no dependency.
+
+| Concern | How |
+|---|---|
+| Live screens | The host asks for what changed on the screens up to 30 times a second and passes the console's own compressed stripes on. The page decompresses them, so the host spends next to nothing. A page that cannot keep up, or that opens later, gets a whole picture |
+| Scrubbing | The slider asks for the frame under it. While the console is on its way there, the places the slider passes are skipped but the last |
+| Orders | Each is one request, answered with what came of it or why it failed. What moves the game to another frame waits for whatever moves it already |
+| Who may use it | It listens on this host only, unless told otherwise. The link carries a random key after its `#`, which browsers send to no server; the page sends it with every request, and without it the server serves only the page's own files. So another site that is open in the browser can do nothing. The page runs no script but its own. Unlike what goes to the console, HTTP is not sealed: with `--address 0.0.0.0`, whoever listens on the network can take the key |
+| Sharing the console | The console serves one client at a time. The program that stays connected listens on a UNIX socket in a directory of the user, and `rc3ds` programs look there first. Their requests go to the console between its own, in their order. A picture is asked for and read whole before anyone asks for another, as the console keeps the rest of only one. If a program leaves an install, a file or breakpoints behind, the shared connection is closed and opened again, so that the console cleans up as it always does |
+| Taking turns | Programs that share a console could spoil each other's work: one hooks a function that another replaces, or rewinds a game that another films. What changes the game's code or its variables, holds it, lets it run or takes it to another frame first takes a lock on a file beside the socket, for as long as it works: a reload for a tenth of a second, a debugger for its whole session. Whoever waits longer than 15 s is told so |
+
 ### Limits
 
 - A reload does not follow C++ exceptions through the code it replaced, and objects on the heap keep the layout they had.
