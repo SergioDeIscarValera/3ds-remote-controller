@@ -26,6 +26,7 @@ A change no longer costs an install. A new build goes into the game while it run
 - `rc3ds record`, `rc3ds rewind` and `rc3ds replay` go back a number of frames, to a frame, or to the last frame that changed a variable, and play from there, once or in a loop.
 - `rc3ds studio [GAME.elf]` opens a page in the browser with the live screens, frame times, variables and log of the running game. It plays, holds, steps, records, rewinds, loops, films, profiles and edits it, puts every new build of the ELF into it, and shows where it crashed.
 - Programs of one user share the console: while the studio is open, commands and agents go through its connection instead of waiting for it to end.
+- A command that is ended by Ctrl-C, by `SIGTERM` or with its terminal leaves the game in order. What a debugger or a profiler that was killed left in the game's code, the next command takes out.
 - `rc3ds film FILE` makes a video of a recorded game with every one of its frames, at the rate it ran, as an animated PNG or whatever ffmpeg writes.
 - `rc3ds profile` shows which functions of the running game take its time, without another build. `--slowest` and `--at` profile a frame that the recorded game already ran.
 - `rc3ds blame VARIABLE` tells which line of the source changed a variable of the recorded game last, in the optimized build that runs.
