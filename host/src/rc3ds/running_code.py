@@ -75,13 +75,11 @@ class ReloadedCode:
 
 
 async def of(probe: Probe, title_id: int) -> Code | None:
-    """The code of the game that runs, when this host installed or reloaded its build and
-    has the program that finds source lines."""
+    """The code of the game that runs, when this host installed or reloaded its build."""
     builds = Builds(title_id)
     try:
-        symbols.find_addr2line()
         run = load_run(builds, (await probe.live_info()).run)
-    except (symbols.SymbolsError, RemoteError):
+    except RemoteError:
         return None
     if run is not None:
         return ReloadedCode(run, builds)

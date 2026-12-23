@@ -121,7 +121,7 @@ uv run rc3ds resume
 uv run rc3ds stop
 ```
 
-`rc3ds screenshot --expect` exits with status 1 unless every pixel matches the golden PNG; `--tolerance`, `--max-different` and `--ignore` loosen the check. A mismatch leaves `title.actual.png` and `title.diff.png`, the differences in red, beside the golden, and `--update` records the screenshot as the golden instead. `rc3ds metrics` shows frame, CPU and GPU times and memory, and exits with status 1 when a budget given with `--assert` does not hold. A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. `--elf` needs `arm-none-eabi-addr2line` from devkitARM. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
+`rc3ds screenshot --expect` exits with status 1 unless every pixel matches the golden PNG; `--tolerance`, `--max-different` and `--ignore` loosen the check. A mismatch leaves `title.actual.png` and `title.diff.png`, the differences in red, beside the golden, and `--update` records the screenshot as the golden instead. `rc3ds metrics` shows frame, CPU and GPU times and memory, and exits with status 1 when a budget given with `--assert` does not hold. A game that crashes waits 30 s for `rc3ds crash`, then returns to the agent on its own. With `--elf GAME.elf` it shows the lines of the source. [`examples/probe-demo`](examples/probe-demo) is a game built this way.
 
 ### Change it while it runs
 

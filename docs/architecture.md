@@ -258,7 +258,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | The frame | The search of `rewind --to-change` finds the last frame that changed the variable |
 | The function | That frame runs with its functions hooked, and at each event the probe compares the variable, of up to 256 bytes, with what it was. A change goes into the trace with the new content, so the code that ran since the event before made it |
 | The instruction | The frame runs again, now with every store and every call of those functions marked: each becomes a branch to a stub that notes the mark and then does what the instruction did. The last mark before the change is the instruction that made it |
-| The line | `addr2line` gives the line of that instruction and the functions that it was built into |
+| The line | The ELF gives the line of that instruction and the functions that it was built into |
 | Where the value is from | The compiler may put off a write until long after the line that it is of. The host follows the register that was stored back through the function, to the instructions that worked its content out, and tells their lines when they are others |
 | After a reload | The frames before it run with the new code, as in any replay. The lines told are those of the new code |
 | What cannot be marked | Nothing may come between `ldrex` and `strex`. A function that has them is told by its name and by the calls around the change |

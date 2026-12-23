@@ -26,7 +26,7 @@ from rc3ds.protocol.messages import (
 )
 from rc3ds.screens import Image, png
 from tests.test_cia import build_cia
-from tests.test_symbols import ARM_BL, arm, fake_addr2line, write_elf
+from tests.test_symbols import ARM_BL, arm, fake_places, write_elf
 
 GAME = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
@@ -614,7 +614,7 @@ async def test_crash_with_the_elf_names_the_source_lines(
         tmp_path / "game.elf",
         {address - 4: arm(ARM_BL) for address in (0x001001A4, 0x00100300, 0x00100700)},
     )
-    monkeypatch.setenv(symbols.ADDR2LINE_VARIABLE, str(fake_addr2line(tmp_path)))
+    monkeypatch.setattr(symbols, "locate", fake_places)
     await crash_the_game(probe_port, "select")
 
     assert await asyncio.to_thread(run, probe_port, "crash", "--elf", str(elf)) == 0
