@@ -37,7 +37,8 @@ void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_tota
 /* The current frame was held for stepping, so its times say nothing about the game. */
 void rc3ds_metrics_held(rc3ds_metrics *metrics);
 
-/* The main thread waits from begin to end; waits inside a wait count once. */
+/* The main thread waits from begin to end; waits inside a wait count once. A game taken
+   back to a frame while it waits never ends that wait: the frame does. */
 void rc3ds_metrics_wait_begin(rc3ds_metrics *metrics, uint64_t now);
 void rc3ds_metrics_wait_end(rc3ds_metrics *metrics, uint64_t now);
 

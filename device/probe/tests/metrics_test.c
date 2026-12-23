@@ -63,7 +63,7 @@ static void a_wait_inside_a_wait_counts_once(void)
     CHECK(out[0].frame_us == 10000 && out[0].cpu_us == 6000);
 }
 
-static void a_wait_across_frames_is_split_between_them(void)
+static void a_wait_left_open_ends_with_its_frame(void)
 {
     uint32_t start = 0;
     rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
@@ -71,12 +71,13 @@ static void a_wait_across_frames_is_split_between_them(void)
     rc3ds_metrics_frame(&metrics, 0, 0);
     rc3ds_metrics_wait_begin(&metrics, 6000);
     rc3ds_metrics_frame(&metrics, 10000, 0);
+    rc3ds_metrics_wait_begin(&metrics, 12000);
     rc3ds_metrics_wait_end(&metrics, 13000);
     rc3ds_metrics_frame(&metrics, 20000, 0);
 
     CHECK(read_all(0, &start) == 2);
     CHECK(out[0].frame_us == 10000 && out[0].cpu_us == 6000);
-    CHECK(out[1].frame_us == 10000 && out[1].cpu_us == 7000);
+    CHECK(out[1].frame_us == 10000 && out[1].cpu_us == 9000);
 }
 
 static void ticks_become_microseconds(void)
@@ -171,7 +172,7 @@ int main(void)
     RUN(the_first_mark_only_starts_a_frame);
     RUN(a_frame_is_the_time_between_marks_less_its_waits);
     RUN(a_wait_inside_a_wait_counts_once);
-    RUN(a_wait_across_frames_is_split_between_them);
+    RUN(a_wait_left_open_ends_with_its_frame);
     RUN(ticks_become_microseconds);
     RUN(a_frame_too_long_to_count_is_kept_at_the_most);
     RUN(reading_from_a_cursor_returns_the_frames_after_it);

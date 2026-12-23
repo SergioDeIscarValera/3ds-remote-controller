@@ -30,10 +30,9 @@ static uint32_t microseconds(const rc3ds_metrics *metrics, uint64_t ticks)
 
 void rc3ds_metrics_frame(rc3ds_metrics *metrics, uint64_t now, uint32_t gpu_total_us)
 {
-    if (metrics->wait_depth > 0) {
+    if (metrics->wait_depth > 0)
         metrics->waited += now - metrics->wait_start;
-        metrics->wait_start = now;
-    }
+    metrics->wait_depth = 0;
     if (metrics->started) {
         uint64_t frame = now - metrics->frame_start;
         uint64_t busy = frame > metrics->waited ? frame - metrics->waited : 0;
