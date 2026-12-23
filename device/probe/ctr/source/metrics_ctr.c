@@ -111,14 +111,24 @@ void ctr_metrics_wait_end(void)
         end_wait();
 }
 
-/* citro3d waits for any event until the one of the display comes, so that was the last. */
+static uint32_t refreshes_of_a_frame(void)
+{
+    float each = REFRESHES_PER_SECOND / C3D_FrameRate(SAME_RATE);
+    uint32_t whole = (uint32_t)each;
+    return (float)whole < each ? whole + 1 : whole;
+}
+
+/* citro3d waits for any event until the one of the display comes, so that was the last. A
+   replay that hurries does not come here, and its frames start with the FPSCR that they had:
+   what is worked out here leaves no trace in it. */
 void ctr_metrics_citro3d_waited(void)
 {
     if (!ctr_on_the_main_thread())
         return;
-    float each = REFRESHES_PER_SECOND / C3D_FrameRate(SAME_RATE);
-    uint32_t whole = (uint32_t)each;
-    rc3ds_metrics_refreshed(&metrics, last_event, (float)whole < each ? whole + 1 : whole);
+    unsigned fpscr = __builtin_arm_get_fpscr();
+    uint32_t refreshes = refreshes_of_a_frame();
+    __builtin_arm_set_fpscr(fpscr);
+    rc3ds_metrics_refreshed(&metrics, last_event, refreshes);
 }
 
 static bool is_of_the_display(GSPGPU_Event id)
