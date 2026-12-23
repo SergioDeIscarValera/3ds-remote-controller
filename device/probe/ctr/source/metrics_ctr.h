@@ -19,6 +19,9 @@ void ctr_metrics_held(void);
 /* Waits until the GPU has done what the game gave citro3d to draw. */
 void ctr_metrics_wait_for_the_gpu(void);
 
+/* citro3d waited for the display as it synchronized a frame, on any thread. */
+void ctr_metrics_citro3d_waited(void);
+
 /* aptMainLoop's own wait for the system, on the main thread. */
 void ctr_metrics_wait_begin(void);
 void ctr_metrics_wait_end(void);

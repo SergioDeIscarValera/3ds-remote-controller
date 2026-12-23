@@ -314,14 +314,10 @@ class Desk:
                     {
                         "kind": "metrics",
                         "frames": [
-                            [
-                                each.frame_us,
-                                each.cpu_us,
-                                each.gpu_us,
-                                each.held,
-                                int(each.frame_us > metrics.LATE_US),
-                            ]
-                            for each in taken.frames
+                            [each.frame_us, each.cpu_us, each.gpu_us, each.held, late, each.due]
+                            for each, late in zip(
+                                taken.frames, metrics.late_ones(taken.frames), strict=True
+                            )
                         ],
                     }
                 )

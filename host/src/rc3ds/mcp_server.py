@@ -41,6 +41,7 @@ from rc3ds import (
     state,
     symbols,
     target,
+    usage,
 )
 from rc3ds.agent import Agent
 from rc3ds.blame import BlameError
@@ -66,6 +67,7 @@ from rc3ds.radio import Vigil
 from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingError
 from rc3ds.reload import Reloader
 from rc3ds.screenshot import Mirror, Screen
+from rc3ds.sd_card import SdCard, TransferError
 from rc3ds.target import TargetError
 from rc3ds.toolchain import ToolchainError
 from rc3ds.turns import turn
@@ -86,6 +88,8 @@ Drives a Nintendo 3DS that runs the RC3DS Agent app, over the local network.
 Consoles are found automatically; pass host only to choose among several.
 Build a .cia on this machine, then install_title with launch=true to run it.
 Files live on the SD card under absolute paths such as /3ds/game/log.txt.
+Other projects may use the same console: others, in discover_consoles, tells who does.
+reserve_console before a long test keeps them from changing what it runs.
 A console that cannot be found usually has the agent app closed or is asleep.
 take_screenshot shows the agent's screens when no game runs.
 
@@ -182,6 +186,11 @@ NewBuild = Annotated[
 ]
 
 
+Others = Annotated[
+    list[str], Field(description="who has reserved the console, and which projects used it lately")
+]
+
+
 class ConsoleCard(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -191,6 +200,7 @@ class ConsoleCard(BaseModel):
     role: str
     build: int
     title_id: str
+    others: Others
 
 
 class ConsoleInfo(BaseModel):
@@ -207,6 +217,7 @@ class ConsoleInfo(BaseModel):
     wifi_strength: int
     sd_free_bytes: int
     sd_total_bytes: int
+    others: Others
 
 
 class InstallResult(BaseModel):
@@ -282,6 +293,7 @@ class GameMetrics(BaseModel):
 
     frames: int
     seconds: float
+    fps: float
     late_frames: int
     held_frames: int
     frame: TimeSpread | None
@@ -366,6 +378,7 @@ async def _connection(host: str | None) -> AsyncIterator[tuple[str, Connection]]
         RemoteError,
         ConnectionLostError,
         ProtocolError,
+        TransferError,
         InputStalledError,
         FrameStalledError,
         symbols.SymbolsError,
@@ -384,6 +397,13 @@ async def _agent(host: str | None) -> AsyncIterator[tuple[str, Agent]]:
                 f"{address} runs the game {hello.title_id:016X}, not the agent; stop_game ends it"
             )
         yield address, agent
+
+
+@asynccontextmanager
+async def _card(host: str | None) -> AsyncIterator[SdCard]:
+    """The SD card, through the agent or through the running game."""
+    async with _connection(host) as (_, connection):
+        yield SdCard(connection)
 
 
 @asynccontextmanager
@@ -450,6 +470,7 @@ async def discover_consoles(
             role=console.role.name.lower(),
             build=console.build,
             title_id=_hex(console.title_id),
+            others=usage.known(console.address, console.port),
         )
         for console in await discovery.discover(timeout)
     ]
@@ -461,6 +482,7 @@ async def console_info(host: Host = None) -> ConsoleInfo:
     async with _agent(host) as (address, agent):
         hello = await agent.hello()
         info = await agent.device_info()
+        others = usage.Ledger(hello.console_id.hex()).lines(usage.whoami())
     return ConsoleInfo(
         address=address,
         agent_build=hello.build,
@@ -473,7 +495,35 @@ async def console_info(host: Host = None) -> ConsoleInfo:
         wifi_strength=info.wifi_strength,
         sd_free_bytes=info.sd_free_bytes,
         sd_total_bytes=info.sd_total_bytes,
+        others=others,
     )
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def reserve_console(
+    minutes: Annotated[
+        float, Field(gt=0, le=usage.MOST_MINUTES, description="for how long")
+    ] = usage.DEFAULT_MINUTES,
+    purpose: Annotated[str, Field(description="what for, told to the others")] = "",
+    host: Host = None,
+) -> str:
+    """Keep the console for this project: others can look at it, but not change what it runs.
+    Again, it starts the time anew."""
+    async with _connection(host) as (_, connection):
+        hello = connection.greeting or await connection.hello(CLIENT_NAME)
+        ledger = usage.Ledger(hello.console_id.hex())
+        me = usage.whoami()
+        made = ledger.reserve(me, minutes, purpose)
+        return ". ".join([f"The console is {made}", *(str(use) for use in ledger.uses(but=me))])
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def release_console(host: Host = None) -> str:
+    """Give back the console that reserve_console kept, once the work on it is done."""
+    async with _connection(host) as (_, connection):
+        hello = connection.greeting or await connection.hello(CLIENT_NAME)
+        ended = usage.Ledger(hello.console_id.hex()).release(usage.whoami())
+    return "nothing was reserved" if ended is None else f"released: it was {ended}"
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True))
@@ -558,8 +608,8 @@ async def push_file(
     destination = sd_path + source.name if sd_path.endswith("/") else sd_path
 
     started = time.monotonic()
-    async with _progress(ctx) as report, _agent(host) as (_, agent):
-        await agent.write_file(destination, data, report)
+    async with _progress(ctx) as report, _card(host) as card:
+        await card.write_file(destination, data, report)
     return FileTransfer(
         local_path=str(source),
         sd_path=destination,
@@ -584,8 +634,8 @@ async def pull_file(
         destination /= posixpath.basename(sd_path)
 
     started = time.monotonic()
-    async with _progress(ctx) as report, _agent(host) as (_, agent):
-        data = await agent.read_file(sd_path, report)
+    async with _progress(ctx) as report, _card(host) as card:
+        data = await card.read_file(sd_path, report)
     try:
         destination.write_bytes(data)
     except OSError as error:
@@ -601,8 +651,8 @@ async def pull_file(
 @server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True))
 async def list_directory(sd_path: SdPath = "/", host: Host = None) -> list[DirectoryItem]:
     """List a directory on the SD card, sorted by name; directories have size 0."""
-    async with _agent(host) as (_, agent):
-        entries = await agent.list_directory(sd_path)
+    async with _card(host) as card:
+        entries = await card.list_directory(sd_path)
     return [
         DirectoryItem(
             name=entry.name,
@@ -616,16 +666,16 @@ async def list_directory(sd_path: SdPath = "/", host: Host = None) -> list[Direc
 @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
 async def delete_path(sd_path: SdPath, host: Host = None) -> str:
     """Delete a file or an empty directory on the SD card."""
-    async with _agent(host) as (_, agent):
-        await agent.delete_path(sd_path)
+    async with _card(host) as card:
+        await card.delete_path(sd_path)
     return f"deleted {sd_path}"
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
 async def create_directory(sd_path: SdPath, host: Host = None) -> str:
     """Create a directory on the SD card; its parent must exist."""
-    async with _agent(host) as (_, agent):
-        await agent.create_directory(sd_path)
+    async with _card(host) as card:
+        await card.create_directory(sd_path)
     return f"created {sd_path}"
 
 
@@ -809,10 +859,11 @@ async def game_metrics(
 ) -> GameMetrics:
     """How long the running game's frames take, on the CPU and the GPU, and its memory.
 
-    A frame is the time between two calls to aptMainLoop; a late frame missed a
-    refresh of the screens. CPU time is the part the main thread did not spend
-    waiting for the GPU, the display or the system. Frames the game was held in
-    for stepping are counted apart and left out of the rest.
+    A frame is the time between two calls to aptMainLoop; a late frame missed the
+    refresh of the screens it was meant for, the second one in a game that asks for
+    30 fps. CPU time is the part the main thread did not spend waiting for the GPU,
+    the display or the system. Frames the game was held in for stepping are counted
+    apart and left out of the rest.
     """
     try:
         parsed = [metrics.parse_budget(budget) for budget in budgets or ()]
@@ -848,6 +899,7 @@ def _game_metrics(
     return GameMetrics(
         frames=0 if summary is None else summary.count,
         seconds=0.0 if summary is None else round(summary.seconds, 3),
+        fps=0.0 if summary is None else round(summary.fps, 1),
         late_frames=0 if summary is None else summary.late,
         held_frames=held,
         frame=None if summary is None else _spread(summary.frame),

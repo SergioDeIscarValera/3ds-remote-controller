@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#define FRAMES_AT_ONCE 32u
+
 static void handle_stop(void *context, const rc3ds_request *request)
 {
     rc3ds_probe *probe = context;
@@ -78,31 +80,71 @@ static void handle_input_status(void *context, const rc3ds_request *request)
     rc3ds_request_reply(request, &RC3DS_INPUT_STATUS_RESPONSE_LAYOUT, &status);
 }
 
-_Static_assert(RC3DS_METRICS_FRAMES * 13u <= RC3DS_LOG_CAPACITY,
+_Static_assert(RC3DS_METRICS_FRAMES * 15u <= RC3DS_LOG_CAPACITY,
                "every kept frame fits in one reply");
 
+typedef size_t (*frame_encoder)(const rc3ds_paced_frame *frame, uint8_t *out, size_t capacity);
+
+static size_t encode_paced_frame(const rc3ds_paced_frame *frame, uint8_t *out, size_t capacity)
+{
+    size_t written = 0;
+    rc3ds_message_encode(&RC3DS_PACED_FRAME_LAYOUT, frame, out, capacity, &written);
+    return written;
+}
+
+static size_t encode_frame_sample(const rc3ds_paced_frame *frame, uint8_t *out, size_t capacity)
+{
+    const rc3ds_frame_sample sample = {frame->frame_us, frame->cpu_us, frame->gpu_us, frame->held};
+    size_t written = 0;
+    rc3ds_message_encode(&RC3DS_FRAME_SAMPLE_LAYOUT, &sample, out, capacity, &written);
+    return written;
+}
+
+/* A few at a time, so they need no room of their own. When the game overwrites frames that
+   come next, those before them are let go: the reply tells of frames in a row. */
+static rc3ds_frames_read_response read_frames(rc3ds_probe *probe, uint32_t cursor,
+                                              frame_encoder encode)
+{
+    rc3ds_paced_frame some[FRAMES_AT_ONCE];
+    rc3ds_frames_read_response read = {.frames = {probe->text, 0}};
+    uint32_t start = 0;
+    uint32_t count =
+        rc3ds_metrics_read(probe->config.metrics, cursor, some, FRAMES_AT_ONCE, &start);
+
+    read.start = read.next = start;
+    while (count > 0 && read.next - read.start + count <= RC3DS_METRICS_FRAMES) {
+        if (start != read.next) {
+            read.start = start;
+            read.frames.length = 0;
+        }
+        for (uint32_t index = 0; index < count; index++)
+            read.frames.length += (uint32_t)encode(&some[index], probe->text + read.frames.length,
+                                                   sizeof probe->text - read.frames.length);
+        read.next = start + count;
+        count = rc3ds_metrics_read(probe->config.metrics, read.next, some, FRAMES_AT_ONCE, &start);
+    }
+    return read;
+}
+
+static void handle_frames_read(void *context, const rc3ds_request *request)
+{
+    rc3ds_frames_read_request wanted;
+
+    if (!rc3ds_request_decode(request, &RC3DS_FRAMES_READ_REQUEST_LAYOUT, &wanted))
+        return;
+    rc3ds_frames_read_response read = read_frames(context, wanted.cursor, encode_paced_frame);
+    rc3ds_request_reply(request, &RC3DS_FRAMES_READ_RESPONSE_LAYOUT, &read);
+}
+
+/* For hosts that do not know frames_read. */
 static void handle_metrics_read(void *context, const rc3ds_request *request)
 {
-    rc3ds_probe *probe = context;
-    rc3ds_metrics_read_request read;
-    uint32_t start = 0;
-    size_t used = 0;
+    rc3ds_metrics_read_request wanted;
 
-    if (!rc3ds_request_decode(request, &RC3DS_METRICS_READ_REQUEST_LAYOUT, &read))
+    if (!rc3ds_request_decode(request, &RC3DS_METRICS_READ_REQUEST_LAYOUT, &wanted))
         return;
-    uint32_t count = rc3ds_metrics_read(probe->config.metrics, read.cursor, probe->frames,
-                                        RC3DS_METRICS_FRAMES, &start);
-    for (uint32_t index = 0; index < count; index++) {
-        size_t written = 0;
-        rc3ds_message_encode(&RC3DS_FRAME_SAMPLE_LAYOUT, &probe->frames[index], probe->text + used,
-                             sizeof probe->text - used, &written);
-        used += written;
-    }
-    rc3ds_metrics_read_response response = {
-        .start = start,
-        .next = start + count,
-        .frames = {probe->text, (uint32_t)used},
-    };
+    rc3ds_frames_read_response read = read_frames(context, wanted.cursor, encode_frame_sample);
+    rc3ds_metrics_read_response response = {read.start, read.next, read.frames};
     rc3ds_request_reply(request, &RC3DS_METRICS_READ_RESPONSE_LAYOUT, &response);
 }
 
@@ -229,6 +271,7 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     rc3ds_recording_init(&probe->recording, &config->recording, &probe->live);
     rc3ds_profile_init(&probe->profile, &config->profile, &probe->live);
     rc3ds_stops_init(&probe->stops, &config->stops, &probe->live);
+    rc3ds_file_service_init(&probe->files, config->files, probe->text, sizeof probe->text);
     probe->routes[0] = (rc3ds_route){RC3DS_TYPE_PROBE_STOP, handle_stop, probe};
     probe->routes[1] = (rc3ds_route){RC3DS_TYPE_LOG_READ, handle_log_read, probe};
     probe->routes[2] =
@@ -245,7 +288,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     probe->routes[11] = (rc3ds_route){RC3DS_TYPE_SLOWEST_FRAME, handle_slowest_frame, probe};
     probe->routes[12] = (rc3ds_route){RC3DS_TYPE_SCREEN_CHANGES,
                                       rc3ds_screenshot_service_take_changes, &probe->screenshots};
-    rc3ds_route *next = &probe->routes[13];
+    probe->routes[13] = (rc3ds_route){RC3DS_TYPE_FRAMES_READ, handle_frames_read, probe};
+    rc3ds_route *next = &probe->routes[14];
     rc3ds_live_routes(&probe->live, next);
     next += RC3DS_LIVE_ROUTE_COUNT;
     rc3ds_recording_routes(&probe->recording, next);
@@ -253,6 +297,8 @@ void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config)
     rc3ds_profile_routes(&probe->profile, next);
     next += RC3DS_PROFILE_ROUTE_COUNT;
     rc3ds_stops_routes(&probe->stops, next);
+    next += RC3DS_STOPS_ROUTE_COUNT;
+    memcpy(next, probe->files.routes, sizeof probe->files.routes);
 }
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
@@ -263,4 +309,5 @@ bool rc3ds_probe_stop_requested(rc3ds_probe *probe)
 void rc3ds_probe_host_leaves(rc3ds_probe *probe)
 {
     rc3ds_screenshot_service_finish(&probe->screenshots);
+    rc3ds_file_service_connection_closed(&probe->files);
 }

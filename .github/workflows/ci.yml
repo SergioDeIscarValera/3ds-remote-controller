@@ -53,6 +53,10 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
         run: make -C device/screens test
+      - name: File service tests
+        env:
+          CC: ${{ matrix.compiler }}
+        run: make -C device/files test
       - name: Endpoint tests
         env:
           CC: ${{ matrix.compiler }}

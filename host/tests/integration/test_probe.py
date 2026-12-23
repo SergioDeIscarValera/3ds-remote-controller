@@ -33,8 +33,9 @@ from rc3ds.protocol.messages import (
     CrashKind,
     CrashReportResponse,
     FrameControlResponse,
+    FramesReadRequest,
+    FramesReadResponse,
     InputStatusResponse,
-    MetricsReadResponse,
     Role,
     ScreenChangesRequest,
     ScreenChangesResponse,
@@ -96,11 +97,6 @@ async def test_a_session_keeps_the_hello_it_began_with(probe_port: int) -> None:
         ["install", "game.cia"],
         ["launch", "000400000F3D5B00"],
         ["delete", "000400000F3D5B00"],
-        ["push", "game.cia", "/"],
-        ["pull", "/game.cia", "."],
-        ["ls", "/"],
-        ["rm", "/game.cia"],
-        ["mkdir", "/games"],
     ],
 )
 def test_the_agent_commands_say_a_game_runs(
@@ -118,6 +114,25 @@ def test_the_agent_commands_say_a_game_runs(
     assert f"runs the game {GAME:016X}, not the agent: rc3ds stop ends it" in (
         capsys.readouterr().err
     )
+
+
+def test_the_files_of_the_card_are_at_hand_while_a_game_runs(
+    probe_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    level = tmp_path / "level.bin"
+    level.write_bytes(b"a new level")
+    back = tmp_path / "back.bin"
+
+    assert run(probe_port, "mkdir", "/games") == 0
+    assert run(probe_port, "push", str(level), "/games/") == 0
+    assert (simulator_state / "sd" / "games" / "level.bin").read_bytes() == b"a new level"
+    assert run(probe_port, "pull", "/games/level.bin", str(back)) == 0
+    assert back.read_bytes() == b"a new level"
+    capsys.readouterr()
+    assert run(probe_port, "ls", "/games") == 0
+    assert capsys.readouterr().out == "        11  level.bin\n"
+    assert run(probe_port, "rm", "/games/level.bin") == 0
+    assert not (simulator_state / "sd" / "games" / "level.bin").exists()
 
 
 def test_stop_ends_the_game_without_waiting(
@@ -550,9 +565,67 @@ async def test_a_game_that_reads_no_input_is_reported(
         return InputStatusResponse(remaining_frames=5, scans=40)
 
     monkeypatch.setattr(Probe, "input_status", frozen_status)
+    monkeypatch.setattr("rc3ds.probe.FRAMES_WITHOUT_INPUT", 2)
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
             await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+def in_one_frame(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """A game that reads its input again only once it has been in its frame for so long."""
+    ends = time.monotonic() + seconds
+
+    async def input_status(self: Probe) -> InputStatusResponse:
+        ended = time.monotonic() > ends
+        return InputStatusResponse(remaining_frames=0 if ended else 1, scans=41 if ended else 40)
+
+    async def frame_control(self: Probe, *arguments: object) -> FrameControlResponse:
+        frame = 7 + round(max(0, time.monotonic() - ends) * 60)
+        return FrameControlResponse(held=0, frame=frame, to_run=0xFFFFFFFF)
+
+    monkeypatch.setattr(Probe, "input_status", input_status)
+    monkeypatch.setattr(Probe, "frame_control", frame_control)
+
+
+async def test_a_game_may_take_long_over_the_frame_that_reads_the_input(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        in_one_frame(monkeypatch, seconds=0.5)
+        await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+async def test_a_game_that_never_leaves_its_frame_is_given_up_on(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        in_one_frame(monkeypatch, seconds=60)
+        with pytest.raises(InputStalledError, match=r"in frame 7 for 0\.3 s, with 1 frame of"):
+            await Probe(connection).wait_for_input(frame_seconds=0.3)
+
+
+async def test_input_that_a_pause_cuts_short_is_told_soon(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["a:500"]))
+        waiting = asyncio.create_task(probe.plays_out_input())
+        await asyncio.sleep(0.05)
+        started = time.monotonic()
+        await probe.pause()
+
+        assert not await waiting
+        assert time.monotonic() - started < 2
+
+
+async def test_input_that_a_crash_cuts_short_says_so_at_once(probe_port: int) -> None:
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await probe.play_input(parse_steps(["y", "wait:500"]))
+        started = time.monotonic()
+        with pytest.raises(InputStalledError, match=r"the game crashed, with \d+ frames of input"):
+            await probe.wait_for_input()
+
+    assert time.monotonic() - started < 2
 
 
 async def test_a_picture_at_leisure_keeps_no_other_request_waiting(probe_port: int) -> None:
@@ -591,7 +664,7 @@ async def test_a_host_that_leaves_before_its_picture_is_made_harms_nobody(probe_
 async def test_input_that_stops_as_another_holds_the_game_is_no_fault_of_it(
     probe_port: int, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
-    async def stall(self: Probe) -> None:
+    async def stall(self: Probe, **_: float) -> None:
         if held:
             await self.pause()
         raise InputStalledError("the game read no input")
@@ -753,6 +826,23 @@ async def test_the_game_times_its_frames_from_a_cursor(probe_port: int) -> None:
     assert 5_000 <= frame_times[len(frame_times) // 2] <= 50_000
     assert all(frame.cpu_us <= frame.frame_us for frame in first.frames)
     assert {frame.gpu_us for frame in first.frames} == {1000}
+    assert {frame.due for frame in first.frames[1:]} == {1}
+
+
+async def test_an_older_probe_tells_its_frames_without_their_pace(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unknown = 0x7FFF
+    monkeypatch.setattr(FramesReadRequest, "TYPE", unknown)
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        probe = Probe(connection)
+        await asyncio.sleep(0.1)
+        first = await probe.read_metrics()
+        later = await probe.read_metrics(first.next)
+
+    assert first.frames
+    assert {(frame.due, frame.took) for frame in first.frames} == {(0, 0)}
+    assert later.start == first.next
 
 
 async def test_busy_work_shows_as_cpu_time(probe_port: int) -> None:
@@ -776,7 +866,7 @@ def test_metrics_summarises_the_frames_kept(
     assert run(probe_port, "metrics") == 0
 
     lines = capsys.readouterr().out.splitlines()
-    assert re.fullmatch(r"\d+ frames over \d+\.\d\d s, \d+ late \(.*\)", lines[0])
+    assert re.fullmatch(r"\d+ frames over \d+\.\d\d s, \d+\.\d fps, \d+ late \(.*\)", lines[0])
     assert lines[3].startswith("frame ")
     assert lines[4].startswith("cpu ")
     assert lines[5] == "gpu       1.00     1.00     1.00     1.00"
@@ -811,8 +901,8 @@ def test_metrics_refuses_seconds_out_of_reach(
 def test_metrics_says_when_no_frame_was_timed(
     probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
-        return MetricsReadResponse(start=0, next=0, frames=())
+    async def nothing_yet(self: Probe, cursor: int = 0) -> FramesReadResponse:
+        return FramesReadResponse(start=0, next=0, frames=())
 
     monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
 
@@ -876,8 +966,8 @@ def test_metrics_refuses_a_budget_it_cannot_read(capsys: pytest.CaptureFixture[s
 def test_metrics_fails_budgets_without_frames(
     probe_port: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def nothing_yet(self: Probe, cursor: int = 0) -> MetricsReadResponse:
-        return MetricsReadResponse(start=0, next=0, frames=())
+    async def nothing_yet(self: Probe, cursor: int = 0) -> FramesReadResponse:
+        return FramesReadResponse(start=0, next=0, frames=())
 
     monkeypatch.setattr(Probe, "read_metrics", nothing_yet)
 

@@ -17,7 +17,7 @@ from enum import Enum
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
-from rc3ds import sharing
+from rc3ds import sharing, usage
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
 from rc3ds.pairing import PairingError, PairingStore
 from rc3ds.protocol.errors import ProtocolError
@@ -106,7 +106,17 @@ async def connect(
     host: str, port: int, client: str, store: PairingStore | None = None
 ) -> Connection:
     """Opens a connection sealed with this host's pairing, or goes through a program of this
-    user that has one and shares it, also one that has it first while this one waits."""
+    user that has one and shares it, also one that has it first while this one waits. It leaves
+    word of it, and lets nobody change a console that another project has reserved."""
+    try:
+        connection = await _reach(host, port, client, store)
+    except TimeoutError as error:
+        raise TimeoutError(f"{error}{usage.who_has(host, port)}") from None
+    usage.watch(connection, host)
+    return connection
+
+
+async def _reach(host: str, port: int, client: str, store: PairingStore | None) -> Connection:
     shared = await _through_another(host, port, client)
     if shared is not None:
         return shared

@@ -27,6 +27,7 @@ typedef struct {
     rc3ds_install install;
     bool updating; /* it installed itself and is about to launch the new build */
     rc3ds_file_service files;
+    uint8_t file_data[RC3DS_FRAME_MAX_PAYLOAD];
     rc3ds_pairing_service pairing;
     rc3ds_screenshot_service screenshots;
     rc3ds_route routes[RC3DS_AGENT_ROUTE_COUNT];

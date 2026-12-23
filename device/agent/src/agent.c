@@ -212,7 +212,7 @@ void rc3ds_agent_init(rc3ds_agent *agent, const rc3ds_platform *platform,
     agent->platform = platform;
     agent->own_title_id = own_title_id;
     agent->install = (rc3ds_install){0};
-    rc3ds_file_service_init(&agent->files, files);
+    rc3ds_file_service_init(&agent->files, files, agent->file_data, sizeof agent->file_data);
     rc3ds_pairing_init(&agent->pairing, platform, files);
     rc3ds_screenshot_service_init(&agent->screenshots,
                                   (rc3ds_screen_source){.show = platform->show_screens,

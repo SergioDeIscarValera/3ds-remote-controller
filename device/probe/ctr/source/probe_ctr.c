@@ -51,6 +51,7 @@
 #include "live_ctr.h"
 #include "metrics_ctr.h"
 #include "rc3ds/ctr_console.h"
+#include "rc3ds/ctr_files.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/game_state.h"
 #include "rc3ds/keys.h"
@@ -120,6 +121,8 @@ static struct {
     rc3ds_pacer pacer;
     rc3ds_endpoint endpoint;
     rc3ds_keys keys;
+    ctr_files card;
+    rc3ds_file_system files;
     u8 name[NAME_CAPACITY];
     LightLock answering;
 } probe;
@@ -257,6 +260,15 @@ static void unlock_answers(void *context)
     LightLock_Unlock(context);
 }
 
+/* The serving thread goes before the game's main one, so it leaves the long work aside. */
+static void run_large(void (*work)(void *context), void *context)
+{
+    if (threadGetCurrent() == probe.thread)
+        ctr_spare_run(work, context);
+    else
+        work(context);
+}
+
 static void connection_closed(void *context)
 {
     (void)context;
@@ -283,6 +295,7 @@ static bool open_endpoint(void)
         .now_ms = now_ms,
         .connection_closed = connection_closed,
         .answering = {lock_answers, unlock_answers, &probe.answering},
+        .run_large = run_large,
     };
     ctr_sockets_are_the_probes(true);
     bool opened = rc3ds_endpoint_open(&probe.endpoint, &config);
@@ -369,6 +382,7 @@ static void start(void)
     ctr_restart_watch(&(ctr_restart_hooks){.between_runs = between_runs, .shut_down = shut_down});
     bool randomness = start_randomness();
     int priority = serving_priority();
+    probe.files = ctr_file_system(&probe.card);
     rc3ds_probe_config config = {
         .log = &output.log,
         .screens = {ctr_screens_show, &probe.pacer, ctr_screens_allocate, ctr_screens_glance,
@@ -383,6 +397,7 @@ static void start(void)
         .recording = ctr_recording_port(&probe.pacer),
         .profile = ctr_profile_port(),
         .stops = ctr_stops_port(&probe.pacer, leave_after_crash),
+        .files = &probe.files,
     };
     LightLock_Init(&probe.answering);
     ctr_frame_jobs_init();

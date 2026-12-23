@@ -46,7 +46,7 @@ https://github.com/user-attachments/assets/146fe377-c569-4f3b-8c30-e451bb05430f
 - **Any variable, by its name.** `rc3ds peek 'enemies[2].health'` reads it and `rc3ds poke lives 99` sets it, with nothing added to the game.
 - **The game's own values.** `rc3ds_watch_i32("score", &score)` in the game, `rc3ds state score` on the host. Built without the probe, the calls compile to nothing.
 - **Scenario tests.** A TOML file of steps: launch, play input, step, then check values, screens and frame times. `rc3ds test` runs a directory of them and writes JUnit XML for CI; agents run them with the `run_test` tool.
-- **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`: 1 MiB goes up in 2.5 s and comes back in 2.6 s.
+- **Files on the SD card.** `push`, `pull`, `ls`, `rm` and `mkdir`: 1 MiB goes up in 2.5 s and comes back in 2.6 s. They work while a game runs, without a late frame.
 - **No address to type.** The agent announces itself on the network every 2 s.
 - **Paired and sealed.** A host pairs once, with a six-digit code shown on the console and on the host; the console serves no other host, and every frame after that is sealed with ChaCha20-Poly1305. A sealed install of the agent takes 4.9 to 5.4 s.
 - **Checked like it matters.** A C17 core tested under ASan and UBSan with gcc and clang, fuzzers on the wire parsers, a simulator that speaks the real protocol, over 1,400 host tests, and `pytest -m hardware`, which runs the whole loop on an Old 3DS XL: 18 tests in 152 s. An hour of install, launch, input, screenshot, crash and return passed 286 cycles out of 286.
@@ -73,7 +73,7 @@ cd host
 uv run rc3ds bootstrap path/to/rc3ds-agent.cia --qr agent-qr.png
 ```
 
-The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.4.0#subdirectory=host" rc3ds discover`.
+The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.5.0#subdirectory=host" rc3ds discover`.
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
@@ -90,6 +90,8 @@ uv run rc3ds push assets.bin /3ds/game/
 uv run rc3ds ls /3ds/game
 uv run rc3ds pull /3ds/game/log.txt
 ```
+
+When several projects, or several agents, work with one console, `rc3ds reserve 30 --for "measuring frames"` keeps it for the project of the current directory: for 30 minutes, or until `rc3ds release`, the others can look at the console but not change what it runs. `rc3ds discover` tells who uses it.
 
 The agent's top screen shows what it is doing: waiting for a host, connected, a pairing code, an install with its progress, a launch, or an update of itself. Its bottom screen shows the keys it answers to, then its last lines with the time of day: gold for what went well, red for what failed. With no game running, `rc3ds screenshot` shows these two screens.
 

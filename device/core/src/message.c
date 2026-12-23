@@ -3,8 +3,6 @@
 #include <stdbool.h>
 #include <string.h>
 
-enum { TEXT_LENGTH_PREFIX_SIZE = 2 };
-
 typedef struct {
     uint8_t *cursor;
     size_t remaining;
@@ -32,57 +30,33 @@ static size_t scalar_size(rc3ds_field_type type)
     }
 }
 
-static uint64_t load_scalar(const void *field, size_t size)
-{
-    uint8_t narrow;
-    uint16_t medium;
-    uint32_t wide;
-    uint64_t widest;
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+               "a scalar is the same bytes in memory and on the wire");
 
+/* Of a size that the compiler knows, a copy is one instruction and not a call. */
+static void copy_scalar(void *to, const void *from, size_t size)
+{
     switch (size) {
     case 1:
-        memcpy(&narrow, field, sizeof narrow);
-        return narrow;
-    case 2:
-        memcpy(&medium, field, sizeof medium);
-        return medium;
-    case 4:
-        memcpy(&wide, field, sizeof wide);
-        return wide;
-    default:
-        memcpy(&widest, field, sizeof widest);
-        return widest;
-    }
-}
-
-static void store_scalar(void *field, size_t size, uint64_t value)
-{
-    uint8_t narrow = (uint8_t)value;
-    uint16_t medium = (uint16_t)value;
-    uint32_t wide = (uint32_t)value;
-
-    switch (size) {
-    case 1:
-        memcpy(field, &narrow, sizeof narrow);
+        memcpy(to, from, 1);
         break;
     case 2:
-        memcpy(field, &medium, sizeof medium);
+        memcpy(to, from, 2);
         break;
     case 4:
-        memcpy(field, &wide, sizeof wide);
+        memcpy(to, from, 4);
         break;
     default:
-        memcpy(field, &value, sizeof value);
+        memcpy(to, from, 8);
         break;
     }
 }
 
-static bool write_little_endian(writer *out, uint64_t value, size_t size)
+static bool write_scalar(writer *out, const void *field, size_t size)
 {
     if (out->remaining < size)
         return false;
-    for (size_t i = 0; i < size; i++)
-        out->cursor[i] = (uint8_t)(value >> (8 * i));
+    copy_scalar(out->cursor, field, size);
     out->cursor += size;
     out->remaining -= size;
     return true;
@@ -99,13 +73,11 @@ static bool write_bytes(writer *out, const uint8_t *data, size_t size)
     return true;
 }
 
-static bool read_little_endian(reader *in, uint64_t *value, size_t size)
+static bool read_scalar(reader *in, void *field, size_t size)
 {
     if (in->remaining < size)
         return false;
-    *value = 0;
-    for (size_t i = 0; i < size; i++)
-        *value |= (uint64_t)in->cursor[i] << (8 * i);
+    copy_scalar(field, in->cursor, size);
     in->cursor += size;
     in->remaining -= size;
     return true;
@@ -122,6 +94,7 @@ static void read_span(reader *in, rc3ds_span *span, size_t size)
 static rc3ds_message_status encode_field(writer *out, rc3ds_field_type type, const void *field)
 {
     rc3ds_span span;
+    uint16_t length;
 
     switch (type) {
     case RC3DS_FIELD_TEXT:
@@ -129,35 +102,34 @@ static rc3ds_message_status encode_field(writer *out, rc3ds_field_type type, con
         memcpy(&span, field, sizeof span);
         if (span.length > RC3DS_TEXT_MAX_LENGTH)
             return RC3DS_MESSAGE_TEXT_TOO_LONG;
-        if (!write_little_endian(out, span.length, TEXT_LENGTH_PREFIX_SIZE) ||
-            !write_bytes(out, span.data, span.length))
+        length = (uint16_t)span.length;
+        if (!write_scalar(out, &length, sizeof length) || !write_bytes(out, span.data, span.length))
             return RC3DS_MESSAGE_NO_SPACE;
         return RC3DS_MESSAGE_OK;
     case RC3DS_FIELD_REST:
         memcpy(&span, field, sizeof span);
         return write_bytes(out, span.data, span.length) ? RC3DS_MESSAGE_OK : RC3DS_MESSAGE_NO_SPACE;
     default:
-        return write_little_endian(out, load_scalar(field, scalar_size(type)), scalar_size(type))
-                   ? RC3DS_MESSAGE_OK
-                   : RC3DS_MESSAGE_NO_SPACE;
+        return write_scalar(out, field, scalar_size(type)) ? RC3DS_MESSAGE_OK
+                                                           : RC3DS_MESSAGE_NO_SPACE;
     }
 }
 
 static rc3ds_message_status decode_field(reader *in, rc3ds_field_type type, void *field)
 {
     rc3ds_span span;
-    uint64_t value;
+    uint16_t length;
 
     switch (type) {
     case RC3DS_FIELD_TEXT:
     case RC3DS_FIELD_BYTES:
-        if (!read_little_endian(in, &value, TEXT_LENGTH_PREFIX_SIZE))
+        if (!read_scalar(in, &length, sizeof length))
             return RC3DS_MESSAGE_TRUNCATED;
-        if (value > RC3DS_TEXT_MAX_LENGTH)
+        if (length > RC3DS_TEXT_MAX_LENGTH)
             return RC3DS_MESSAGE_TEXT_TOO_LONG;
-        if (in->remaining < value)
+        if (in->remaining < length)
             return RC3DS_MESSAGE_TRUNCATED;
-        read_span(in, &span, (size_t)value);
+        read_span(in, &span, length);
         memcpy(field, &span, sizeof span);
         return RC3DS_MESSAGE_OK;
     case RC3DS_FIELD_REST:
@@ -165,10 +137,8 @@ static rc3ds_message_status decode_field(reader *in, rc3ds_field_type type, void
         memcpy(field, &span, sizeof span);
         return RC3DS_MESSAGE_OK;
     default:
-        if (!read_little_endian(in, &value, scalar_size(type)))
-            return RC3DS_MESSAGE_TRUNCATED;
-        store_scalar(field, scalar_size(type), value);
-        return RC3DS_MESSAGE_OK;
+        return read_scalar(in, field, scalar_size(type)) ? RC3DS_MESSAGE_OK
+                                                         : RC3DS_MESSAGE_TRUNCATED;
     }
 }
 

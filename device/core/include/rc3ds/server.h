@@ -32,6 +32,8 @@ typedef struct {
 
 typedef bool (*rc3ds_write)(void *context, const uint8_t *data, size_t size);
 
+typedef void (*rc3ds_run_work)(void (*work)(void *context), void *context);
+
 typedef struct {
     uint8_t role;
     uint32_t build;
@@ -62,6 +64,9 @@ typedef struct {
     void *write_context;
     /* For a server whose requests are answered from more than one thread. */
     rc3ds_lock answering;
+    /* Runs work, which seals or opens a large frame, and returns once it is done; NULL for a
+       server that has nothing better to do meanwhile. */
+    rc3ds_run_work run_large;
     uint8_t *incoming;
     uint8_t *outgoing;
 } rc3ds_server_config;

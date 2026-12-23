@@ -12,6 +12,7 @@ enum {
     MAX_ENTRIES = 400,
     LONG_NAME_LENGTH = 200,
     REQUEST_CAPACITY = 512,
+    SMALL_BUFFER = 1024,
 };
 
 static const uint32_t PLATFORM_FAILURE = 0xC8804478;
@@ -46,6 +47,7 @@ typedef struct {
     fake_files fake;
     rc3ds_file_system files;
     rc3ds_file_service service;
+    uint8_t buffer[RC3DS_FRAME_MAX_PAYLOAD];
     rc3ds_server server;
     sink written;
 } fixture;
@@ -167,7 +169,7 @@ static fixture *start(void)
                 .close = fake_list_close,
             },
     };
-    rc3ds_file_service_init(&test.service, &test.files);
+    rc3ds_file_service_init(&test.service, &test.files, test.buffer, sizeof test.buffer);
     rc3ds_server_config config = {
         .routes = test.service.routes,
         .route_count = RC3DS_FILE_ROUTE_COUNT,
@@ -397,6 +399,17 @@ static void a_read_never_exceeds_one_frame(void)
     CHECK(test->fake.read_capacity == RC3DS_FILE_READ_MAX);
 }
 
+static void a_read_never_exceeds_the_buffer(void)
+{
+    fixture *test = start();
+    rc3ds_file_read_request request = {.path = text("/big"), .length = UINT32_MAX};
+    rc3ds_file_service_init(&test->service, &test->files, test->buffer, SMALL_BUFFER);
+
+    call(test, &RC3DS_FILE_READ_REQUEST_LAYOUT, &request);
+
+    CHECK(test->fake.read_capacity == SMALL_BUFFER);
+}
+
 static void lists_entries_back_to_back(void)
 {
     fixture *test = start();
@@ -494,6 +507,7 @@ int main(void)
     RUN(closing_the_connection_abandons_the_write);
     RUN(reads_a_range_and_reports_the_file_size);
     RUN(a_read_never_exceeds_one_frame);
+    RUN(a_read_never_exceeds_the_buffer);
     RUN(lists_entries_back_to_back);
     RUN(a_full_page_is_resumed_from_the_next_index);
     RUN(starting_past_the_end_gives_an_empty_complete_page);

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0, 2026-12-23
+
+What the first game developed with rc3ds in earnest asked for: a console that several projects share, files of the SD card while the game runs, and late frames told at any pace. And what the host asks for no longer costs the game a frame. On an Old 3DS XL, a game that works for 14.7 of its 16.7 ms had 8 to 13% of its frames late while the host read its frame times or its memory over and over, and now has none. The figures are in [research](docs/research.md#large-replies). A game has to be built again with this version's probe; the agent has to be updated only for the path that stopped the console.
+
+### Probe
+
+- Tells which frames were late by the refreshes of the screen that the game waited for and those that went by. A frame used to be late when it took over 17.55 ms, so every frame of a game at 30 fps was, and so were some of a game at 60 whose work varies.
+- Holds up no frame of a game that works for 14 of its 16.7 ms while it answers. What a large reply takes to encrypt is done in the time that the game leaves over: reading the frame times or 64 KB of memory from a game that works for 12 of its 16.7 ms made one frame late each time.
+- Serves the SD card while the game runs: `push`, `pull`, `ls`, `rm` and `mkdir`, and their tools, no longer need the agent. They take no memory from the game's heap and make no frame late in one that works for 14 of its 16.7 ms.
+- Takes 5 KB less of the game's memory, with all of this in it.
+
+### Host
+
+- `rc3ds metrics`, `game_metrics` and the studio tell the frames per second beside the late frames, and the studio's chart draws the time that a frame has at the game's own pace.
+- Tells what an error of the SD card means beside its number: nothing with that name, something there already, a directory, a path too long, a full card.
+- `rc3ds reserve MINUTES --for PURPOSE` keeps the console for the project of the directory it runs in. The other projects of the same user on the same host can go on looking at it, but not change what it runs, until `rc3ds release` or the end of the time.
+- `rc3ds discover`, `rc3ds info` and the error of a console that is busy tell which projects use it, since when and with what.
+- `rc3ds input`, `play_input` and scenarios wait for a game that takes up to 10 s over one frame, as one that loads a level does; `rc3ds input --stall SECONDS` changes it. They used to give up after 2 s without a frame. A game that draws frames but reads no input is still told of after 2 s, and a crash or a pause at once.
+
+### Plugin
+
+- New tools: `reserve_console` and `release_console`. `discover_consoles` tells who else uses each console.
+
+### Console agent
+
+- Refuses a path of over 242 characters for a file that it is to write, and of over 253 for the rest. A path of 255 stopped the console with a kernel panic.
+- Reaches the SD card without the C library: 12 KB smaller.
+
 ## 0.4.0, 2026-12-23
 
 A change no longer costs an install. A new build goes into the game while it runs, the game starts over in its own process, and it can be taken back in time, also out of a crash. Measured on an Old 3DS XL with `python -m rc3ds.bench`, medians: a change reaches the running game in 0.07 s, where stopping, installing and launching it takes 12.0 s; starting over takes 0.10 s; going 60 frames back, 0.10 s; a picture of both screens, 0.08 s. The figures are in [research](docs/research.md#changing-a-running-game).

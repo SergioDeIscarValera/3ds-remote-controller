@@ -14,6 +14,9 @@ const rc3ds_spare_time *ctr_spare_open(int hurried_priority);
    is hurried. */
 bool ctr_spare_busy(void);
 
+/* Does the work there and waits for it, or does it here when there is work left. */
+void ctr_spare_run(void (*work)(void *context), void *context);
+
 /* Someone waits for what the work holds. The work itself may call it, which does nothing. */
 void ctr_spare_hurry(void);
 

@@ -366,6 +366,32 @@ The demo's idle CPU median was 0.28 ms with the performance log read on the main
 
 At two decimals the first failure read as 16.80 ms against a limit of 16.8. Budget lines now show times to the microsecond.
 
+### Late frames
+
+On 2026-12-23, in Azahar. The example game with work of a given time in each frame, which counts the refreshes it misses with `C3D_FrameCounter`. 3.5 s of each. The rule before took a frame for late when it lasted over 17.55 ms:
+
+| Game | Frames | Late, rule before | Late now | Refreshes missed, by the game |
+|---|---|---|---|---|
+| 60 fps, work that varies by 5 ms | 215 | 0 | 0 | 0 |
+| 60 fps, one frame of 60 takes 20 ms | 211 | 4 | 4 | 4 |
+| 60 fps, 18 ms of work | 107 | 107 | 107 | 107 |
+| 30 fps | 108 | 108 | 0 | 0 |
+| 30 fps, 18 ms of work | 107 | 107 | 0 | 0 |
+| 30 fps, one frame of 30 takes 40 ms | 105 | 105 | 3 | 3 |
+| 45 fps | 165 | 55 | 0 | 0 |
+| Two waits for the display in each frame | 108 | 108 | 0 | 0 |
+
+The same day on the Old 3DS XL, 4 s of each:
+
+| Game | Frames | Late, rule before | Late now | Refreshes missed, by the game |
+|---|---|---|---|---|
+| 60 fps, work that varies by 5 ms | 243 | 0 | 0 | 0 |
+| 60 fps, 18 ms of work | 124 | 124 | 124 | 121 |
+| 30 fps, 18 ms of work | 122 | 122 | 0 | 0 |
+| 30 fps, one frame of 30 takes 40 ms | 118 | 118 | 4 | 4 |
+
+The game's count is read a moment after the probe's, so they may differ by the frames in between.
+
 ### State values
 
 The probe demo, build 226, watched four values through `rc3ds_game.h`: its frame counter, the times A was pressed, the busy-work switch and its scene name. `rc3ds state` read them from the copy taken at the start of each frame.
@@ -540,6 +566,20 @@ Builds 123 and 124, driven from the host on the same Wi-Fi network.
 - `rename` on the console does not replace an existing file. A write goes to `<path>.rc3ds-part`, and committing it removes the old file first.
 - File transfers reach about half to two thirds of the raw TCP rates measured above. Whether the SD card or the agent loop takes the rest is not measured yet.
 
+On 2026-12-23 the probe served them too, from the example game with a loop that takes a given time in each frame. A file of 384 KB, 5 times each way, by the size of its parts:
+
+| CPU time of the game | Parts of | Pull | Push | Late frames |
+|---|---|---|---|---|
+| 0.9 ms | 16 KB | 342 KB/s | 363 KB/s | 0 of 684 |
+| 0.9 ms | 32 KB, and 64 KB up | 397 KB/s | 372 KB/s | 0 of 638 |
+| 14.7 ms | 16 KB | 195 KB/s | 217 KB/s | 0 of 1,194 |
+| 14.7 ms | 32 KB, and 64 KB up | 235 KB/s | 248 KB/s | 0 of 1,022 |
+
+- Sealed at once and one part of 16 KB in each refresh of the screen, 46% of the frames were late while a file came at 14.7 ms, and 58% while one went; with parts of 8 KB, 9 to 31%. Sealed [in spare time](#large-replies), none is, whatever the size, so the parts are as large as the buffers.
+- The game opens and closes nothing for a transfer to go on: each part opens the file anew, and the game may write it in between.
+- A path of 266 characters stopped the console: a kernel panic in the process `fs`, where Luma3DS showed 0x216, the bytes of that path with its end, in R5, and 0x200 in R2. It was a write to a path of 255, the longest that the agent took, which goes to one with `.rc3ds-part` after it until it is whole. In Azahar it works. A path has now 253 characters at most, with that ending.
+- A file that the game holds open for writing can be read. It is not replaced nor deleted: the console refuses.
+
 ### First install
 
 Build 135 of the agent, served by `rc3ds bootstrap` from the host and installed by FBI's Remote Install, Scan QR Code, over build 124.
@@ -629,6 +669,23 @@ The example game with a loop added that takes a given time in each frame, 6 s of
 Another run had 1 late frame of the 1,441 with up to 13.9 ms, so in both together 1 in 2,900 was late. Two things made frames late before the last version of it: the system runs no thread at all while it writes a whole screen of 288,000 bytes back from the cache, so that goes 16 KB at a time; and a picture that was sealed and sent before the game went on came 1 to 2 ms late.
 
 Five seconds of the example game, 300 frames, took 19.0 s to film, and 12.5 s once the console ran the next frame while the picture of the last was on its way.
+
+### Large replies
+
+Sealing 16 KB takes 2.6 ms, and the thread that serves goes before the game's main one, so a large reply came out of the frame in course. On 2026-12-23, on the Old 3DS XL, with the example game and a loop that takes a given time in each frame. 3 s of each, over and over: the times of the last 1,024 frames five times a second, or 64 KB of memory, one reading after another.
+
+| CPU time of the game | Asked for | Late, sealed at once | Late, sealed in spare time | Time of a reply, before and now |
+|---|---|---|---|---|
+| 12.8 ms | frame times | 9.0% | 0 of 189 | 43 and 103 ms |
+| 12.8 ms | memory | 11.0% | 0 of 189 | 146 and 187 ms |
+| 14.7 ms | frame times | 9.0% | 0 of 319 | 41 and 79 ms |
+| 14.7 ms | memory | 12.9% | 0 of 183 | 126 and 217 ms |
+
+Encoding the times of 1,024 frames took 2.6 ms more, field by field through a 64-bit value, and 1.7 ms since a scalar is copied as it lies in memory. Without that, the frame times were still late in 9.0% of the frames at 14.7 ms. The medians of the last column change more from run to run than between them, as the console's Wi-Fi does: its round trip went from 13 to 900 ms that evening.
+
+A game that leaves nothing over, with frames of 3 s, gives 32 KB of memory in 166 to 217 ms, where an idle one takes 72 to 147: the seal goes ahead after 100 ms.
+
+With pictures at leisure, a file of 200 KB each way, 64 KB of memory, frame times and listings all asked for at once, a game that works for 12.8 ms had 84 of its 8,376 frames late, 1%, and 179 of 2,914 with each reply sealed at once, 6%. While a picture is being made, the other replies are still sealed at once.
 
 ### Writing the game's code
 

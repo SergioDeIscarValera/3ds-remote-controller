@@ -142,6 +142,8 @@ A static library, `librc3ds-probe.a`, linked into the development build of a gam
 | Screenshots | The framebuffers that the game presented last, once the GPU is done, or those that `GSPGPU_ImportDisplayCaptureInfo` tells the display shows, copied by the game's thread between frames, or by the agent between its own. The probe takes each byte's difference from the pixel before and compresses both screens as one LZ4 block, the codec chosen by [measurement](research.md#screenshot-compression); the host reads it in chunks, decodes it in pure Python, rotates and writes PNG |
 | Changes on the screens | `screen_changes` names a picture the host has, or none. The probe cuts both screens into stripes of eight columns, as the display's memory runs by columns, and takes a digest of 64 bits of each. It sends the stripes whose digest differs from that picture's, compressed as above, and a name for the new picture, which is a digest of all of them: equal screens have equal names. The first bytes come with the reply, so a small change takes one round trip. Asked for right after a `step`, it waits for the last of its frames, and shows what the game presented in it: the display takes that only at its next refresh |
 | Watching a game | A picture `at_leisure` takes no time from the game. A thread that goes after all of the game's own compares the screens, packs what changed and sends it, and writes the caches back 16 KB at a time, as nothing else runs while the system does that. Other requests are answered in between. When it takes half a second, or somebody needs what it holds, it goes as fast as the thread that serves. The frame on such a picture may be half drawn |
+| Large replies | Sealing 64 KB takes 10 ms, and the thread that serves goes before the game's main one. It hands a frame of 4 KB or more to the thread that makes the pictures at leisure, which seals or opens it in the time that the game leaves over, and waits for it. After 100 ms, as in a game that loads and leaves none, that goes as fast as the thread that serves |
+| SD card | The agent's file requests work with a running game too. The same code serves both, over the FS service alone: it takes nothing from the game's heap nor from its C library's files, and opens a file for each part that it reads, so the game can go on writing it |
 | Crashes | A `threadOnException` handler set from the main thread, the default for threads without one, records the fault, registers and the first KiB of stack. Wrapped `__assert_func` and `abort` record the message and the call. The crashed thread then waits for a stop, or 30 s, and exits, so the game returns to the agent with nobody at the console. The host reads the report and symbolicates its addresses against the game's ELF |
 
 Pull requests, each validated on the console with a sample game that links the probe:
@@ -170,7 +172,7 @@ The [spike](research.md#metrics) checked each source on the console. CPU time fo
 Pull requests, each validated on the console:
 
 1. Spike, on the `spike/metrics` branch: done, see [research.md](research.md#metrics)
-2. Frame and CPU time: a ring of the last 1024 frames, `metrics_read`, and `rc3ds metrics` with percentiles, the longest frames and the frames over 16.7 ms
+2. Frame and CPU time: a ring of the last 1024 frames, `metrics_read`, and `rc3ds metrics` with percentiles, the longest frames and the late ones. The probe counts the refreshes of the screen that the game waits for in a frame, by `gspWaitForVBlank` or at the pace of `C3D_FrameRate`, and those that went by since it waited last: a frame is late when more went by, so a game at 30 fps has two for each
 3. GPU time and memory
 4. Budget assertions: `rc3ds metrics --assert` fails when a percentile or a memory figure is over its limit, for scripts and CI
 5. The `metrics` MCP tool, and documentation
@@ -295,6 +297,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 | Who may use it | It listens on this host only, unless told otherwise. The link carries a random key after its `#`, which browsers send to no server; the page sends it with every request, and without it the server serves only the page's own files. So another site that is open in the browser can do nothing. The page runs no script but its own. Unlike what goes to the console, HTTP is not sealed: with `--address 0.0.0.0`, whoever listens on the network can take the key |
 | Sharing the console | The console serves one client at a time. The program that stays connected listens on a UNIX socket in a directory of the user, and `rc3ds` programs look there first. Their requests go to the console between its own, in their order. A picture is asked for and read whole before anyone asks for another, as the console keeps the rest of only one. If a program leaves an install, a file or breakpoints behind, the one that shares calls them off, as the console does when a client of its own leaves |
 | Taking turns | Programs that share a console could spoil each other's work: one hooks a function that another replaces, or rewinds a game that another films. What changes the game's code or its variables, holds it, lets it run or takes it to another frame first takes a lock on a file beside the socket, for as long as it works: a reload for a tenth of a second, a debugger for its whole session. Whoever waits longer than 15 s is told so |
+| Several projects | Nothing on the console tells the programs of one project from another's, so each would install its game over the one that another tests. Every program leaves word of the changes it makes, by the console's id, in the user's state directory: `rc3ds discover` tells who, what and when. `rc3ds reserve` keeps the console for a project for some minutes. A connection of another project is refused at its first request that changes what the console runs, and may still look. It is an agreement among the programs of one user on one host: the console knows nothing of it |
 
 ### Limits
 
@@ -404,6 +407,7 @@ Few task-level tools, each returning a short structured result:
 
 | Tool | Does |
 |---|---|
+| `reserve_console`, `release_console` | Keep the console for one project for a while, and give it back |
 | `device_status` | Reachability, model, firmware, battery, Wi-Fi, free space, what is running |
 | `build` | Runs the project build, returns artifacts or compiler diagnostics |
 | `deploy` | Installs a CIA and optionally launches it |
@@ -423,7 +427,7 @@ Few task-level tools, each returning a short structured result:
 | `step` | Pause the game, run it a number of frames, resume it |
 | `run_test` | A scenario file: inputs, waits, assertions, golden screenshots |
 | `crash_report` | Last crash, symbolicated against the ELF |
-| `files` | List, push and pull on the SD card |
+| `files` | List, push and pull on the SD card, through the agent or the running game |
 
 The same operations exist in the CLI, so nothing requires an AI client.
 
@@ -455,6 +459,7 @@ Set against the measurements in [research.md](research.md#hardware-measurements)
 | Deploy of a 1 MiB CIA, build output to title running | about 11 s estimated: 8 s install, 3 s launch | under 10 s |
 | A changed build into the running game | 71 ms, against 12.0 s to return, install and launch | under 500 ms |
 | Watching a running game in the studio | 1 frame in 2,900 late while the game leaves 3 ms of each over, 1 in 25 when it leaves 1 ms | under 1% while the game leaves 3 ms |
+| Large replies to the host | no late frame while the game leaves 2 ms of each over | under 1% while the game leaves 3 ms |
 | Recording a game | 0.04 ms a frame, and 33 ms in one frame of about a hundred, when it keeps a moment: 2.2% of the time of the example game | under 2% of its time |
 
 Install time is dominated by the title manager and the SD card, not by the network. Two consequences for the design:
@@ -479,6 +484,7 @@ Each phase is a series of small pull requests into `develop`.
 | 8 Optimization | Done 2026-12-08: the bench, a faster agent loop and file reads, 384 KiB less of the game's heap, faster input waits, clearer errors and tighter skills, v0.2.0 | yes |
 | 9 Branding | Done 2026-12-11: the agent's icon, banner and banner sound, its top screen and bottom log, screenshots of the agent, the last replies before a title exits, v0.3.0 | yes |
 | 10 Changing a running game | Done 2026-12-23: reload, starting over, any variable by name, recording and going back, the profiler, who changed a variable, GDB forwards and backwards, films, the studio, one connection for many programs, v0.4.0 | yes |
+| 11 A shared console | Done 2026-12-23: reservations, files while a game runs, late frames at any pace, large replies in the time that the game leaves over, v0.5.0 | yes |
 | Later | Azahar backend, 3GX probe for titles without source, `.3dsx` path | |
 
 ## Risks and spikes

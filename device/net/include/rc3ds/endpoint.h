@@ -26,6 +26,7 @@ typedef struct {
     void (*connection_closed)(void *context);
     bool (*paused)(void *context); /* leaves further requests unread while true */
     rc3ds_lock answering;          /* as the server's */
+    rc3ds_run_work run_large;      /* as the server's */
 } rc3ds_endpoint_config;
 
 /* One TCP client at a time on the port, and discovery over UDP on the same port number. */

@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import codecs
+import math
+import os
 import posixpath
 import signal
 import socket
@@ -42,6 +44,7 @@ from rc3ds import (
     state,
     symbols,
     target,
+    usage,
 )
 from rc3ds.agent import Agent
 from rc3ds.builds import keep_build
@@ -51,6 +54,7 @@ from rc3ds.dwarf import DwarfError
 from rc3ds.image import ImageError
 from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_step
 from rc3ds.probe import (
+    FRAME_STALL_SECONDS,
     HELD_INPUT,
     MOST_FRAMES_A_STEP,
     FrameStalledError,
@@ -70,6 +74,7 @@ from rc3ds.recording import DEFAULT_INTERVAL, DEFAULT_ROOM, MEBIBYTE, RecordingE
 from rc3ds.relink import RelinkError
 from rc3ds.reload import Reloader, ReloadError
 from rc3ds.screenshot import Screen
+from rc3ds.sd_card import SdCard, TransferError
 from rc3ds.studio import serving
 from rc3ds.target import TargetError
 from rc3ds.turns import turn
@@ -128,12 +133,18 @@ def _card(console: discovery.Console) -> str:
     )
 
 
+def _print_who_uses(address: str, port: int) -> None:
+    for line in usage.known(address, port):
+        print(f"  {line}")
+
+
 async def _discover(arguments: argparse.Namespace) -> None:
     consoles = await discovery.discover(arguments.timeout)
     if not consoles:
         raise TargetError("no console answered")
     for console in consoles:
         print(_card(console))
+        _print_who_uses(console.address, console.port)
 
 
 async def _bootstrap(arguments: argparse.Namespace) -> None:
@@ -223,6 +234,7 @@ async def _info(connection: Connection, arguments: argparse.Namespace) -> None:
     print(f"{hello.role.name.lower():<8} build {hello.build}, title {hello.title_id:016X}")
     if hello.role is Role.AGENT:
         print(_describe(await Agent(connection).device_info()))
+    _print_who_uses(connection.peer_address, connection.peer_port)
 
 
 async def _install(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -273,6 +285,31 @@ async def _stop(connection: Connection, arguments: argparse.Namespace) -> None:
     if arguments.wait:
         await connection.close()
         await _wait_for(connection.peer_address, Role.AGENT, started)
+
+
+async def _reserve(connection: Connection, arguments: argparse.Namespace) -> None:
+    console_id = (await _greeting(connection)).console_id.hex()
+    me = usage.whoami()
+    ledger = usage.Ledger(console_id)
+    print(f"the console is {ledger.reserve(me, arguments.minutes, arguments.purpose)}")
+    for use in ledger.uses(but=me):
+        print(f"  {use}")
+
+
+def _release(arguments: argparse.Namespace) -> None:
+    """Without a word to the console, which may be off or busy."""
+    ledgers = usage.Ledger.all()
+    chosen = arguments.host or os.environ.get(target.HOST_VARIABLE)
+    if chosen:
+        console = target.parse_host(chosen)
+        found = usage.Ledger.at(console.address, console.port)
+        ledgers = [found] if found is not None else []
+    who = None if arguments.force else usage.whoami()
+    ended = [kept for ledger in ledgers if (kept := ledger.release(who)) is not None]
+    for kept in ended:
+        print(f"released: it was {kept}")
+    if not ended:
+        print("nothing to release" if who is None else f"{who} has reserved no console")
 
 
 async def _logs(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -568,6 +605,18 @@ class BudgetError(Exception):
     """A budget given to rc3ds metrics did not hold."""
 
 
+def _minutes(text: str) -> float:
+    try:
+        minutes = float(text)
+    except ValueError:
+        minutes = 0
+    if not 0 < minutes <= usage.MOST_MINUTES:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a number of minutes up to {usage.MOST_MINUTES:g}"
+        )
+    return minutes
+
+
 def _budget(text: str) -> metrics.Budget:
     try:
         return metrics.parse_budget(text)
@@ -617,6 +666,16 @@ def _count(text: str) -> int:
     return count
 
 
+def _patience(text: str) -> float:
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = 0
+    if not 0 < seconds < math.inf:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds over 0")
+    return seconds
+
+
 def _seconds(text: str) -> float:
     try:
         seconds = float(text)
@@ -649,7 +708,7 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
         return
-    if not await probe.plays_out_input():
+    if not await probe.plays_out_input(arguments.stall):
         print(f"queued {played}: {HELD_INPUT}")
         return
     print(f"played {played}, in {time.monotonic() - started:.2f} s")
@@ -700,32 +759,32 @@ async def _delete(connection: Connection, arguments: argparse.Namespace) -> None
 
 
 async def _push(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
+    card = SdCard(connection)
     data = arguments.file.read_bytes()
     remote: str = arguments.destination
     if remote.endswith("/"):
         remote += arguments.file.name
     started = time.monotonic()
-    await agent.write_file(remote, data)
+    await card.write_file(remote, data)
     elapsed = time.monotonic() - started
     print(f"pushed {arguments.file.name} to {remote}: {_transfer(len(data), elapsed)}")
 
 
 async def _pull(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
+    card = SdCard(connection)
     local: Path = arguments.destination
     if local.is_dir():
         local /= posixpath.basename(arguments.source)
     started = time.monotonic()
-    data = await agent.read_file(arguments.source)
+    data = await card.read_file(arguments.source)
     local.write_bytes(data)
     elapsed = time.monotonic() - started
     print(f"pulled {arguments.source} to {local}: {_transfer(len(data), elapsed)}")
 
 
 async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
-    entries = await agent.list_directory(arguments.path)
+    card = SdCard(connection)
+    entries = await card.list_directory(arguments.path)
     for entry in sorted(
         entries, key=lambda e: (e.kind is not EntryKind.DIRECTORY, e.name.casefold())
     ):
@@ -733,14 +792,14 @@ async def _list(connection: Connection, arguments: argparse.Namespace) -> None:
 
 
 async def _remove(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
-    await agent.delete_path(arguments.path)
+    card = SdCard(connection)
+    await card.delete_path(arguments.path)
     print(f"deleted {arguments.path}")
 
 
 async def _make_directory(connection: Connection, arguments: argparse.Namespace) -> None:
-    agent = await _require_agent(connection)
-    await agent.create_directory(arguments.path)
+    card = SdCard(connection)
+    await card.create_directory(arguments.path)
     print(f"created {arguments.path}")
 
 
@@ -893,6 +952,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     play.add_argument(
         "--screenshot", type=Path, metavar="FILE", help="save both screens once the steps played"
+    )
+    play.add_argument(
+        "--stall",
+        type=_patience,
+        default=FRAME_STALL_SECONDS,
+        metavar="SECONDS",
+        help="how long the game may stay in one frame, such as one that loads, before this gives "
+        f"up on it (default: {FRAME_STALL_SECONDS:g})",
     )
     play.set_defaults(run=_input)
 
@@ -1303,6 +1370,32 @@ def _parser() -> argparse.ArgumentParser:
     )
     crashed.set_defaults(run=_crash)
 
+    reserve = commands.add_parser(
+        "reserve",
+        help="keep the console for this project for a while",
+        description="Keeps the console for this project: until it is released, or the time is "
+        "over, the other projects of this user on this host can look at it but not change what "
+        "it runs. Again, it starts the time anew. A project is the directory of its repository, "
+        f"or ${usage.NAME_VARIABLE}.",
+    )
+    reserve.add_argument(
+        "minutes",
+        type=_minutes,
+        nargs="?",
+        default=usage.DEFAULT_MINUTES,
+        metavar="MINUTES",
+        help=f"for how long (default: {usage.DEFAULT_MINUTES:g})",
+    )
+    reserve.add_argument(
+        "--for", dest="purpose", default="", metavar="PURPOSE", help="what for, told to the others"
+    )
+    reserve.set_defaults(run=_reserve)
+
+    release = commands.add_parser("release", help="give back the console that reserve kept")
+    release.add_argument(
+        "--force", action="store_true", help="also when another project has reserved it"
+    )
+
     stop = commands.add_parser("stop", help="end the running game; it returns to the agent")
     stop.add_argument(
         "--no-wait",
@@ -1351,6 +1444,9 @@ async def _run(arguments: argparse.Namespace) -> None:
     if arguments.command == "pairings":
         _pairings(arguments)
         return
+    if arguments.command == "release":
+        _release(arguments)
+        return
     if arguments.command == "unpair":
         _unpair(arguments)
         return
@@ -1396,6 +1492,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         RemoteError,
         ConnectionLostError,
         ProtocolError,
+        TransferError,
         cia.CiaError,
         TargetError,
         InputSyntaxError,

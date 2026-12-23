@@ -29,6 +29,16 @@ static const rc3ds_field FRAME_SAMPLE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT = {0, 4, FRAME_SAMPLE_FIELDS};
 
+static const rc3ds_field PACED_FRAME_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_paced_frame, frame_us)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_paced_frame, cpu_us)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_paced_frame, gpu_us)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_paced_frame, held)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_paced_frame, due)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_paced_frame, took)},
+};
+const rc3ds_layout RC3DS_PACED_FRAME_LAYOUT = {0, 6, PACED_FRAME_FIELDS};
+
 static const rc3ds_field STATE_VALUE_FIELDS[] = {
     {RC3DS_FIELD_TEXT, offsetof(rc3ds_state_value, name)},
     {RC3DS_FIELD_U8, offsetof(rc3ds_state_value, kind)},
@@ -621,10 +631,23 @@ static const rc3ds_field SCREEN_CHANGES_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT = {RC3DS_TYPE_SCREEN_CHANGES, 10, SCREEN_CHANGES_RESPONSE_FIELDS};
 
+static const rc3ds_field FRAMES_READ_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frames_read_request, cursor)},
+};
+const rc3ds_layout RC3DS_FRAMES_READ_REQUEST_LAYOUT = {RC3DS_TYPE_FRAMES_READ, 1, FRAMES_READ_REQUEST_FIELDS};
+
+static const rc3ds_field FRAMES_READ_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frames_read_response, start)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_frames_read_response, next)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_frames_read_response, frames)},
+};
+const rc3ds_layout RC3DS_FRAMES_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_FRAMES_READ, 3, FRAMES_READ_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
     &RC3DS_FRAME_SAMPLE_LAYOUT,
+    &RC3DS_PACED_FRAME_LAYOUT,
     &RC3DS_STATE_VALUE_LAYOUT,
     &RC3DS_MEMORY_COPY_LAYOUT,
     &RC3DS_ADDRESS_RANGE_LAYOUT,
@@ -737,4 +760,6 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_STOPS_GO_ON_RESPONSE_LAYOUT,
     &RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT,
     &RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT,
+    &RC3DS_FRAMES_READ_REQUEST_LAYOUT,
+    &RC3DS_FRAMES_READ_RESPONSE_LAYOUT,
 };

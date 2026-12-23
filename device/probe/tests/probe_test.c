@@ -7,7 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SINK_CAPACITY = 0x4000, REQUEST_CAPACITY = 64, SCREEN_BYTES = 20, SAMPLE_SIZE = 13 };
+enum {
+    SINK_CAPACITY = 0x4000,
+    REQUEST_CAPACITY = 64,
+    SCREEN_BYTES = 20,
+    SAMPLE_SIZE = 13,
+    PACED_SIZE = 15
+};
 
 typedef struct {
     uint8_t bytes[SINK_CAPACITY];
@@ -19,6 +25,12 @@ typedef struct {
     uint32_t result;
     int looks;
 } fake_screens;
+
+typedef struct {
+    uint32_t size;
+    size_t asked;
+    int abandoned;
+} fake_card;
 
 static struct {
     void (*work)(void *context);
@@ -34,6 +46,8 @@ typedef struct {
     rc3ds_state state;
     rc3ds_pacer pacer;
     int taken_over;
+    fake_card card;
+    rc3ds_file_system files;
     rc3ds_probe probe;
     rc3ds_server server;
     sink written;
@@ -124,6 +138,31 @@ static void count_take_over(void *context)
     ++*(int *)context;
 }
 
+static rc3ds_platform_result begin_writing(void *context, const char *path)
+{
+    (void)context;
+    (void)path;
+    return RC3DS_PLATFORM_OK;
+}
+
+static void abandon_writing(void *context)
+{
+    ((fake_card *)context)->abandoned++;
+}
+
+static rc3ds_platform_result read_nines(void *context, const char *path, uint32_t offset,
+                                        uint8_t *out, size_t capacity, size_t *read,
+                                        uint32_t *file_size)
+{
+    fake_card *card = context;
+    (void)path;
+    card->asked = capacity;
+    *file_size = card->size;
+    *read = card->size - offset;
+    memset(out, 9, *read);
+    return RC3DS_PLATFORM_OK;
+}
+
 static void start(fixture *test)
 {
     static const rc3ds_spare_time spare = {put_work_off, do_the_work_left};
@@ -134,6 +173,10 @@ static void start(fixture *test)
     rc3ds_crash_init(&test->crash);
     rc3ds_metrics_init(&test->metrics, 1000000u);
     rc3ds_pacer_init(&test->pacer);
+    test->files = (rc3ds_file_system){.context = &test->card,
+                                      .write_begin = begin_writing,
+                                      .write_abort = abandon_writing,
+                                      .read = read_nines};
     rc3ds_probe_config probe = {
         .log = &test->log,
         .screens = {show_fake_screens, &test->screens, malloc, glance_at_fake_screens, &spare},
@@ -144,6 +187,7 @@ static void start(fixture *test)
         .state = &test->state,
         .pacer = &test->pacer,
         .recording = {.context = &test->taken_over, .take_over = count_take_over},
+        .files = &test->files,
     };
     rc3ds_probe_init(&test->probe, &probe);
     rc3ds_server_config server = {
@@ -418,6 +462,36 @@ static void a_host_that_leaves_has_no_work_left_behind(void)
     CHECK(put_off.work == NULL && test.screens.looks == 1);
 }
 
+static void a_game_gives_a_file_of_the_card(void)
+{
+    static fixture test;
+    start(&test);
+    test.card.size = 100;
+    rc3ds_file_read_request request = {
+        .path = {(const uint8_t *)"/f", 2}, .offset = 60, .length = UINT32_MAX};
+    rc3ds_file_read_response response = {0};
+
+    rc3ds_frame_header reply =
+        exchange(&test, RC3DS_TYPE_FILE_READ, &RC3DS_FILE_READ_REQUEST_LAYOUT, &request);
+
+    CHECK(decode_reply(&test, &reply, &RC3DS_FILE_READ_RESPONSE_LAYOUT, &response));
+    CHECK(response.file_size == 100 && response.data.length == 40 && response.data.data[39] == 9);
+    CHECK(test.card.asked == RC3DS_LOG_CAPACITY);
+}
+
+static void a_host_that_leaves_abandons_its_file(void)
+{
+    static fixture test;
+    start(&test);
+    rc3ds_file_write_begin_request request = {.path = {(const uint8_t *)"/f", 2}, .size = 4};
+    exchange(&test, RC3DS_TYPE_FILE_WRITE_BEGIN, &RC3DS_FILE_WRITE_BEGIN_REQUEST_LAYOUT, &request);
+
+    rc3ds_probe_host_leaves(&test.probe);
+    rc3ds_probe_host_leaves(&test.probe);
+
+    CHECK(test.card.abandoned == 1);
+}
+
 static void a_picture_at_leisure_that_fails_tells_why(void)
 {
     static fixture test;
@@ -537,6 +611,29 @@ static void serves_the_frames_from_a_cursor(void)
     CHECK(response.frames.length == 2 * SAMPLE_SIZE);
     rc3ds_frame_sample second = sample_at(response.frames, 0);
     CHECK(second.frame_us == 1000 && second.cpu_us == 700 && second.gpu_us == 250);
+}
+
+static void serves_the_frames_with_the_refreshes_they_took(void)
+{
+    static fixture test;
+    rc3ds_frames_read_request request = {.cursor = 1};
+    rc3ds_frames_read_response response = {0};
+    rc3ds_paced_frame last = {0};
+    start(&test);
+    for (uint64_t frame = 0; frame < 4; frame++) {
+        rc3ds_metrics_frame(&test.metrics, frame * 2 * RC3DS_REFRESH_US, 0);
+        rc3ds_metrics_refreshed(&test.metrics, 5000 + frame * 2 * RC3DS_REFRESH_US, 1);
+    }
+
+    rc3ds_frame_header reply =
+        exchange(&test, RC3DS_TYPE_FRAMES_READ, &RC3DS_FRAMES_READ_REQUEST_LAYOUT, &request);
+
+    CHECK(decode_reply(&test, &reply, &RC3DS_FRAMES_READ_RESPONSE_LAYOUT, &response));
+    CHECK(response.start == 1 && response.next == 3);
+    CHECK(response.frames.length == 2 * PACED_SIZE);
+    CHECK(rc3ds_message_decode(&RC3DS_PACED_FRAME_LAYOUT, response.frames.data + PACED_SIZE,
+                               PACED_SIZE, &last) == RC3DS_MESSAGE_OK);
+    CHECK(last.frame_us == 2 * RC3DS_REFRESH_US && last.due == 1 && last.took == 2);
 }
 
 static void every_kept_frame_fits_in_one_reply(void)
@@ -730,12 +827,15 @@ int main(void)
     RUN(a_picture_at_leisure_is_answered_once_the_game_has_time_for_it);
     RUN(a_picture_in_the_making_is_answered_before_the_next_is_taken);
     RUN(a_host_that_leaves_has_no_work_left_behind);
+    RUN(a_game_gives_a_file_of_the_card);
+    RUN(a_host_that_leaves_abandons_its_file);
     RUN(a_picture_at_leisure_that_fails_tells_why);
     RUN(an_unknown_encoding_is_refused_before_reading_the_screens);
     RUN(played_input_shows_in_the_status_until_the_game_scans_it);
     RUN(input_that_cannot_play_is_refused_with_the_reason);
     RUN(the_crash_report_says_none_then_the_crash);
     RUN(serves_the_frames_from_a_cursor);
+    RUN(serves_the_frames_with_the_refreshes_they_took);
     RUN(every_kept_frame_fits_in_one_reply);
     RUN(tells_the_slowest_frame_of_a_recording);
     RUN(the_memory_comes_from_its_source);

@@ -1,12 +1,11 @@
-#include "ctr_directory.h"
 #include "ctr_platform.h"
 #include "rc3ds/agent.h"
 #include "rc3ds/ctr_console.h"
+#include "rc3ds/ctr_files.h"
 #include "rc3ds/endpoint.h"
 #include "rc3ds/home_screen.h"
 #include "rc3ds/launch.h"
 #include "rc3ds/screen_log.h"
-#include "stdio_file_system.h"
 
 #include <3ds.h>
 
@@ -42,8 +41,7 @@ typedef struct {
 typedef struct {
     ctr_platform_state platform_state;
     rc3ds_platform platform;
-    rc3ds_stdio_files sd;
-    ctr_directory_state directory;
+    ctr_files card;
     rc3ds_file_system files;
     rc3ds_agent agent;
     rc3ds_endpoint endpoint;
@@ -290,9 +288,7 @@ int main(void)
     socInit(soc_buffer, SOC_BUFFER_SIZE);
 
     app.platform = ctr_platform(&app.platform_state);
-    app.sd = (rc3ds_stdio_files){.root = "sdmc:"};
-    app.files = rc3ds_stdio_file_system(&app.sd);
-    app.files.directories = ctr_directory_reader(&app.directory);
+    app.files = ctr_file_system(&app.card);
     rc3ds_agent_init(&app.agent, &app.platform, &app.files, rc3ds_own_title_id());
     bool listening = open_endpoint(&app);
     if (!listening)
