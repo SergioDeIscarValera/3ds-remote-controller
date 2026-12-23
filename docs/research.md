@@ -381,6 +381,17 @@ On 2026-12-23, in Azahar. The example game with work of a given time in each fra
 | 45 fps | 165 | 55 | 0 | 0 |
 | Two waits for the display in each frame | 108 | 108 | 0 | 0 |
 
+The same day on the Old 3DS XL, 4 s of each:
+
+| Game | Frames | Late, rule before | Late now | Refreshes missed, by the game |
+|---|---|---|---|---|
+| 60 fps, work that varies by 5 ms | 243 | 0 | 0 | 0 |
+| 60 fps, 18 ms of work | 124 | 124 | 124 | 121 |
+| 30 fps, 18 ms of work | 122 | 122 | 0 | 0 |
+| 30 fps, one frame of 30 takes 40 ms | 118 | 118 | 4 | 4 |
+
+The game's count is read a moment after the probe's, so they may differ by the frames in between.
+
 ### State values
 
 The probe demo, build 226, watched four values through `rc3ds_game.h`: its frame counter, the times A was pressed, the busy-work switch and its scene name. `rc3ds state` read them from the copy taken at the start of each frame.
