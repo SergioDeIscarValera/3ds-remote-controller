@@ -37,6 +37,8 @@ TOOLS = {
     "set_variable",
     "record_game",
     "rewind_game",
+    "show_frames",
+    "film_game",
     "profile_game",
     "blame_variable",
     "debug_game",

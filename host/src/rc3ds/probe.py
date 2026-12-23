@@ -158,6 +158,15 @@ class Probe:
             await self.frame_control(FrameAction.STEP, frames), stall_seconds
         )
 
+    async def step_and_look(self, frames: int, mirror: Mirror) -> Screenshot:
+        """Runs frames frames from where the game is held, and gives what both screens show
+        after the last of them. The console takes both orders at once."""
+        stepping = self._connection.post(
+            FrameControlRequest(FrameAction.STEP, frames), FrameControlResponse
+        )
+        shot, _ = await asyncio.gather(self.screenshot(mirror), stepping)
+        return shot
+
     async def wait_for_main_loop(self, timeout: float = MAIN_LOOP_SECONDS) -> None:
         """Returns once the game has run its first frame, where it copies the values it
         watches: it holds there, or has started a second frame."""

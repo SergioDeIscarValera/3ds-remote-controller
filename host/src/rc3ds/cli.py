@@ -20,10 +20,12 @@ from rc3ds import (
     debugger,
     deploy,
     discovery,
+    film,
     gdb_server,
     golden,
     junit,
     metrics,
+    movie,
     pairing,
     profile_report,
     profiler,
@@ -451,6 +453,18 @@ async def _replay(connection: Connection, arguments: argparse.Namespace) -> None
         print(recording.describe_replay(await recording.replay(probe)))
     else:
         print(recording.describe_loop(await recording.loop(probe, arguments.loop)))
+
+
+async def _film(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    done = await film.film(
+        Probe(connection),
+        arguments.out,
+        screen=arguments.screen,
+        frames=arguments.frames,
+        first=arguments.first,
+    )
+    print(film.describe(done))
 
 
 async def _profile(connection: Connection, arguments: argparse.Namespace) -> None:
@@ -1129,6 +1143,34 @@ def _parser() -> argparse.ArgumentParser:
     )
     replaying.set_defaults(run=_replay)
 
+    filming = commands.add_parser(
+        "film",
+        help="make a video of recorded frames, with every one of them",
+        description=(
+            "The game goes back and runs the frames again, each held until its picture is here, "
+            "so the video misses none, however slow the network. Then it is where it was. A .png "
+            "is an animated PNG, without loss; ffmpeg writes the rest, such as .mp4 or .gif."
+        ),
+    )
+    filming.add_argument("out", type=Path, metavar="FILE", help="the video to write")
+    filming.add_argument(
+        "--frames",
+        type=_count,
+        default=film.DEFAULT_FRAMES,
+        help="how many frames, the last ones recorded unless --from says where; %(default)s by "
+        "default",
+    )
+    filming.add_argument(
+        "--from", dest="first", type=int, metavar="FRAME", help="start at this frame"
+    )
+    filming.add_argument(
+        "--screen",
+        choices=get_args(Screen),
+        default="both",
+        help="what to film, %(default)s by default",
+    )
+    filming.set_defaults(run=_film)
+
     profiled = commands.add_parser(
         "profile",
         help="show which functions of the running game take its time",
@@ -1304,6 +1346,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         VariableError,
         ReloadError,
         RecordingError,
+        movie.MovieError,
         profiler.ProfileError,
         blame.BlameError,
         program.DebuggerError,

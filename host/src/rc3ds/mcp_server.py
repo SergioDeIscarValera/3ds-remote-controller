@@ -24,8 +24,10 @@ from rc3ds import (
     crash,
     deploy,
     discovery,
+    film,
     gdb_script,
     metrics,
+    movie,
     pairing,
     profile_report,
     profiler,
@@ -106,7 +108,8 @@ the game by its name in the source.
 record_game keeps what the game goes through, so that a bug need not be made to
 happen again: rewind_game takes the game back, also out of a crash, to a frame or
 to the one that last changed a variable, and replay_game or step_frames run the
-same frames again with the same input. A reload_game in between shows whether a
+same frames again with the same input. show_frames puts several frames in one image, to see
+how things move, and film_game makes a video of them. A reload_game in between shows whether a
 fix holds. profile_game times the functions of the frames to come, or of a recorded
 one: at="slowest" shows what made the worst frame slow. blame_variable names the
 line of the source that last changed a variable, which finds who broke it. debug_game
@@ -117,6 +120,7 @@ _REFUSED = (
     *CANNOT_START_OVER,
     VariableError,
     RecordingError,
+    movie.MovieError,
     ProfileError,
     BlameError,
     DebuggerError,
@@ -1100,6 +1104,61 @@ async def replay_game(
         if loop is None:
             return recording.describe_replay(await recording.replay(probe))
         return recording.describe_loop(await recording.loop(probe, loop))
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def show_frames(
+    count: Annotated[
+        int, Field(ge=1, le=film.MOST_IN_A_STRIP, description="how many frames to show")
+    ] = 8,
+    every: Annotated[int, Field(ge=1, description="how many frames lie from each to the next")] = 4,
+    from_frame: Annotated[
+        int | None,
+        Field(ge=0, description="the first to show; the last ones recorded when omitted"),
+    ] = None,
+    screen: Screen = "top",
+    host: Host = None,
+) -> list[TextContent | Image]:
+    """See how the recorded game moved: several of its frames side by side in one image.
+
+    A screenshot shows no motion. This shows jumps, flicker, animations and what led to a
+    bug. After a reload_game the frames show how the new code plays the same input. The game
+    is where it was afterwards.
+    """
+    async with _game(host) as (probe, _):
+        shown = await film.strip(probe, screen=screen, count=count, every=every, first=from_frame)
+        return [
+            TextContent(type="text", text=film.describe_strip(shown)),
+            Image(data=screens.png(shown.image), format="png"),
+        ]
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def film_game(
+    save_to: Annotated[
+        str,
+        Field(
+            description="the video to write on this machine: .png for an animated PNG without "
+            "loss, or .mp4, .webm or .gif, which need ffmpeg"
+        ),
+    ],
+    frames: Annotated[int, Field(ge=1, description="how many frames")] = film.DEFAULT_FRAMES,
+    from_frame: Annotated[
+        int | None, Field(ge=0, description="the first; the last ones recorded when omitted")
+    ] = None,
+    screen: Screen = "both",
+    host: Host = None,
+) -> str:
+    """Make a video of the recorded game, with every frame of it at full speed.
+
+    The game goes back and runs the frames again, each held until its picture arrived, so a
+    second takes several to film. Afterwards it is where it was.
+    """
+    async with _game(host) as (probe, _):
+        done = await film.film(
+            probe, Path(save_to).expanduser(), screen=screen, frames=frames, first=from_frame
+        )
+        return film.describe(done)
 
 
 @server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))

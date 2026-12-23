@@ -10,13 +10,14 @@ import struct
 import sys
 import zlib
 from array import array
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache, lru_cache
 
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.messages import PixelFormat
 
-_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_TRUECOLOR = 2
 _PNG_COMPRESSION_LEVEL = 6
 _RGB = 3
@@ -135,6 +136,38 @@ def stack(top: Image, bottom: Image) -> Image:
     return Image(width, top.height + bottom.height, _centred(top, width) + _centred(bottom, width))
 
 
+def beside(images: Sequence[Image]) -> Image:
+    """Images of one height, from left to right."""
+    height = images[0].height
+    rows = b"".join(
+        image.rgb[y * image.width * _RGB : (y + 1) * image.width * _RGB]
+        for y in range(height)
+        for image in images
+    )
+    return Image(sum(image.width for image in images), height, rows)
+
+
+def below(images: Sequence[Image]) -> Image:
+    """Images from the top down, each at the left of the widest."""
+    width = max(image.width for image in images)
+    return Image(
+        width,
+        sum(image.height for image in images),
+        b"".join(_widened(image, width) for image in images),
+    )
+
+
+def _widened(image: Image, width: int) -> bytes:
+    if image.width == width:
+        return image.rgb
+    row_length = image.width * _RGB
+    rest = bytes((width - image.width) * _RGB)
+    return b"".join(
+        image.rgb[start : start + row_length] + rest
+        for start in range(0, len(image.rgb), row_length)
+    )
+
+
 def _centred(image: Image, width: int) -> bytes:
     if image.width == width:
         return image.rgb
@@ -148,20 +181,28 @@ def _centred(image: Image, width: int) -> bytes:
 
 
 def png(image: Image) -> bytes:
-    row_length = image.width * _RGB
-    scanlines = b"".join(
-        b"\x00" + image.rgb[start : start + row_length]
-        for start in range(0, len(image.rgb), row_length)
-    )
-    header = struct.pack(">IIBBBBB", image.width, image.height, 8, _PNG_TRUECOLOR, 0, 0, 0)
     return (
-        _PNG_SIGNATURE
-        + _chunk(b"IHDR", header)
-        + _chunk(b"IDAT", zlib.compress(scanlines, _PNG_COMPRESSION_LEVEL))
-        + _chunk(b"IEND", b"")
+        PNG_SIGNATURE
+        + png_header(image.width, image.height)
+        + png_chunk(b"IDAT", png_rows(image.rgb, image.width))
+        + png_chunk(b"IEND", b"")
     )
 
 
-def _chunk(kind: bytes, body: bytes) -> bytes:
+def png_header(width: int, height: int) -> bytes:
+    fields = struct.pack(">IIBBBBB", width, height, 8, _PNG_TRUECOLOR, 0, 0, 0)
+    return png_chunk(b"IHDR", fields)
+
+
+def png_rows(rgb: bytes, width: int) -> bytes:
+    """Rows of pixels as a PNG holds them, compressed."""
+    row_length = width * _RGB
+    scanlines = b"".join(
+        b"\x00" + rgb[start : start + row_length] for start in range(0, len(rgb), row_length)
+    )
+    return zlib.compress(scanlines, _PNG_COMPRESSION_LEVEL)
+
+
+def png_chunk(kind: bytes, body: bytes) -> bytes:
     checksum = zlib.crc32(kind + body)
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", checksum)
