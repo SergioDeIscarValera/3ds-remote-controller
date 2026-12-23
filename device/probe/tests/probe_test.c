@@ -541,9 +541,9 @@ static void the_state_serves_each_value_by_name_from_the_last_frame(void)
     start(&test);
     rc3ds_state_watch_value(&test.state, "score", RC3DS_STATE_KIND_I32, &score, 0);
     rc3ds_state_watch_value(&test.state, "scene", RC3DS_STATE_KIND_TEXT, scene, sizeof scene);
-    rc3ds_state_frame(&test.state);
+    rc3ds_state_frame(&test.state, 0);
     score = 12;
-    rc3ds_state_frame(&test.state);
+    rc3ds_state_frame(&test.state, 1);
 
     rc3ds_state_read_response response = read_state(&test);
 

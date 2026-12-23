@@ -410,11 +410,12 @@ bool ctr_main_loop(void)
 {
     ctr_trace_frame_ends();
     ctr_clock_enter_probe();
-    ctr_recording_frame(rc3ds_pacer_started(&probe.pacer));
-    ctr_stops_frame(rc3ds_pacer_started(&probe.pacer));
+    uint32_t ended = rc3ds_pacer_started(&probe.pacer);
+    ctr_recording_frame(ended);
+    ctr_stops_frame(ended);
     ctr_frame_start_keep_stack();
     ctr_metrics_frame(ctr_recording_ended());
-    rc3ds_state_frame(rc3ds_game_state());
+    rc3ds_state_frame(rc3ds_game_state(), ended);
     capture_output();
     if (!probe.started)
         start();

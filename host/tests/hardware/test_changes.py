@@ -200,6 +200,7 @@ async def test_the_game_goes_back_out_of_a_crash(game: Probe, first: Path, crash
 
     held = await recording.rewind(game, frames=20)
     assert held.frame == crashed - 20
+    assert (await game.read_state()).frame == held.frame
     assert await game.crash_report() is None
     again = await recording.replay(game)
     assert (again.frame, again.crashed) == (crashed, True)

@@ -232,7 +232,7 @@ static void run_frame(simulation *sim)
         game_recording_frame();
         rc3ds_metrics_frame(&sim->metrics, now_us(), sim->values.frames * GPU_US_PER_FRAME);
         rc3ds_metrics_name(&sim->metrics, ended);
-        rc3ds_state_frame(rc3ds_game_state());
+        rc3ds_state_frame(rc3ds_game_state(), rc3ds_pacer_started(&sim->pacer));
         sim->holding = rc3ds_pacer_frame(&sim->pacer);
         if (sim->holding)
             rc3ds_metrics_held(&sim->metrics);

@@ -147,14 +147,14 @@ static unsigned free_copy(unsigned published, unsigned reading)
     return NONE;
 }
 
-void rc3ds_state_frame(rc3ds_state *state)
+void rc3ds_state_frame(rc3ds_state *state, uint32_t ended)
 {
     unsigned published = atomic_load(&state->published);
     unsigned reading = atomic_load(&state->reading);
     unsigned chosen = free_copy(published, reading);
     rc3ds_state_copy *copy = &state->copies[chosen - 1];
 
-    copy->frame = state->frames++;
+    copy->frame = ended;
     copy->count = state->count;
     for (uint32_t index = 0; index < state->count; index++) {
         const rc3ds_state_watch *watch = &state->watches[index];
@@ -173,7 +173,6 @@ void rc3ds_state_frame(rc3ds_state *state)
 void rc3ds_state_forget(rc3ds_state *state)
 {
     state->count = 0;
-    state->frames = 0;
     atomic_store(&state->published, NONE);
 }
 
