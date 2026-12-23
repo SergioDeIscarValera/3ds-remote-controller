@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -101,6 +102,9 @@ static void accept_client(rc3ds_endpoint *endpoint)
         endpoint->client = NO_SOCKET;
         return;
     }
+    int enabled = 1;
+    /* Otherwise the end of a longer reply waits for the host to acknowledge its start. */
+    setsockopt(endpoint->client, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof enabled);
     rc3ds_server_init(&endpoint->server, &server);
 }
 
