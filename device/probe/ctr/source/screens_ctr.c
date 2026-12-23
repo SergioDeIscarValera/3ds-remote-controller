@@ -30,7 +30,7 @@ static void look_now(void *context)
 static void wait_for_the_steps(rc3ds_pacer *pacer)
 {
     uint32_t started = rc3ds_pacer_started(pacer);
-    for (int polls = 0; rc3ds_pacer_stepping(pacer) && polls < POLLS_WITHOUT_A_FRAME; polls++) {
+    for (int polls = 0; rc3ds_pacer_ends_a_step(pacer) && polls < POLLS_WITHOUT_A_FRAME; polls++) {
         svcSleepThread(STEP_POLL_NS);
         uint32_t now = rc3ds_pacer_started(pacer);
         if (now != started)

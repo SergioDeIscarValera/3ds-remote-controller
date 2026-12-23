@@ -55,10 +55,10 @@ void rc3ds_pacer_step(rc3ds_pacer *pacer, uint32_t frames)
     atomic_store(&pacer->to_run, frames);
 }
 
-bool rc3ds_pacer_stepping(rc3ds_pacer *pacer)
+bool rc3ds_pacer_ends_a_step(rc3ds_pacer *pacer)
 {
     uint32_t to_run = atomic_load(&pacer->to_run);
-    return to_run != 0 && to_run != RC3DS_PACER_FREE;
+    return to_run != 0 && to_run <= RC3DS_PACER_SHORT_STEP;
 }
 
 uint32_t rc3ds_pacer_started(rc3ds_pacer *pacer)

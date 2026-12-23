@@ -83,6 +83,8 @@ MAIN_LOOP_SECONDS = 10.0
 RUNS_FREELY = 0xFFFFFFFF
 """to_run while the game runs without a step to finish."""
 MOST_FRAMES_A_STEP = RUNS_FREELY - 1
+MOST_FRAMES_BEFORE_A_PICTURE = 60
+"""The longest step whose end the console waits for before it reads the screens."""
 MOST_BYTES_A_READ = 65536
 MOST_BYTES_A_WRITE = MOST_BYTES_A_READ - 4
 HELD_INPUT = "the game is paused, so they play on the frames it steps"
@@ -160,7 +162,10 @@ class Probe:
 
     async def step_and_look(self, frames: int, mirror: Mirror) -> Screenshot:
         """Runs frames frames from where the game is held, and gives what both screens show
-        after the last of them. The console takes both orders at once."""
+        after the last of them. The console takes both orders at once unless the step is long."""
+        if frames > MOST_FRAMES_BEFORE_A_PICTURE:
+            await self.step(frames)
+            return await self.screenshot(mirror)
         stepping = self._connection.post(
             FrameControlRequest(FrameAction.STEP, frames), FrameControlResponse
         )

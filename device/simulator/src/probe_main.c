@@ -249,11 +249,11 @@ static void run_frame(simulation *sim)
     }
 }
 
-/* A picture waits for the frames that the game was told to run. */
+/* A picture waits for the last frames that the game was told to run. */
 static uint32_t show_screens(void *context, rc3ds_screens_reader read, void *reader)
 {
     simulation *sim = context;
-    while (rc3ds_pacer_stepping(&sim->pacer) && !rc3ds_crash_happened(&sim->crashes))
+    while (rc3ds_pacer_ends_a_step(&sim->pacer) && !rc3ds_crash_happened(&sim->crashes))
         run_frame(sim);
     test_screens_show(game_recording_started() ? &sim->values.frames : NULL, read, reader);
     return 0;

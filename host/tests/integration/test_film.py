@@ -10,9 +10,11 @@ from pathlib import Path
 import pytest
 
 from rc3ds import cli, film, movie, recording, session
-from rc3ds.probe import Probe
+from rc3ds.probe import MOST_FRAMES_A_STEP, Probe
+from rc3ds.protocol.messages import FrameAction
 from rc3ds.recording import RecordingError
 from rc3ds.screens import Image
+from rc3ds.screenshot import Mirror
 from tests.integration.test_mcp_server import call, text
 
 GAME = 0x000400000F3D5B00
@@ -80,6 +82,27 @@ async def test_a_film_has_every_frame(probe: Probe, filmed: list[Image], tmp_pat
     assert progress == [(each, 25) for each in range(1, 26)]
     status = await probe.frame_control()
     assert (status.held, status.frame) == (True, first + 40)
+
+
+@pytest.mark.parametrize("frames", [1, 60, 61, 200])
+async def test_a_picture_shows_the_last_frame_of_a_step(probe: Probe, frames: int) -> None:
+    await record(probe, 1)
+    mirror = Mirror()
+    before = count_on((await probe.screenshot(mirror)).top)
+
+    shot = await probe.step_and_look(frames, mirror)
+
+    assert count_on(shot.top) == before + frames
+
+
+async def test_a_picture_does_not_wait_for_a_step_without_an_end(probe: Probe) -> None:
+    await probe.pause()
+    await probe.frame_control(FrameAction.STEP, MOST_FRAMES_A_STEP)
+
+    await probe.screenshot()
+
+    status = await probe.frame_control()
+    assert status.to_run > 1_000_000
 
 
 async def test_the_last_frames_are_filmed_when_none_is_named(

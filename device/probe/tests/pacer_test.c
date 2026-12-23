@@ -59,12 +59,22 @@ static void a_step_from_a_hold_runs_that_many_frames_and_holds_again(void)
 static void a_game_steps_until_the_last_of_its_frames_starts(void)
 {
     rc3ds_pacer_init(&pacer);
-    CHECK(!rc3ds_pacer_stepping(&pacer));
+    CHECK(!rc3ds_pacer_ends_a_step(&pacer));
     rc3ds_pacer_step(&pacer, 2);
-    CHECK(rc3ds_pacer_stepping(&pacer));
-    CHECK(!rc3ds_pacer_frame(&pacer) && rc3ds_pacer_stepping(&pacer));
-    CHECK(!rc3ds_pacer_frame(&pacer) && !rc3ds_pacer_stepping(&pacer));
-    CHECK(rc3ds_pacer_frame(&pacer) && !rc3ds_pacer_stepping(&pacer));
+    CHECK(rc3ds_pacer_ends_a_step(&pacer));
+    CHECK(!rc3ds_pacer_frame(&pacer) && rc3ds_pacer_ends_a_step(&pacer));
+    CHECK(!rc3ds_pacer_frame(&pacer) && !rc3ds_pacer_ends_a_step(&pacer));
+    CHECK(rc3ds_pacer_frame(&pacer) && !rc3ds_pacer_ends_a_step(&pacer));
+}
+
+static void a_long_step_ends_only_with_its_last_frames(void)
+{
+    rc3ds_pacer_init(&pacer);
+    rc3ds_pacer_step(&pacer, RC3DS_PACER_FREE - 1);
+    CHECK(!rc3ds_pacer_ends_a_step(&pacer));
+    rc3ds_pacer_step(&pacer, RC3DS_PACER_SHORT_STEP + 1);
+    CHECK(!rc3ds_pacer_ends_a_step(&pacer));
+    CHECK(!rc3ds_pacer_frame(&pacer) && rc3ds_pacer_ends_a_step(&pacer));
 }
 
 static void a_step_while_running_counts_from_the_next_frame(void)
@@ -154,6 +164,7 @@ int main(void)
     RUN(a_pause_holds_at_the_next_frame_until_told_otherwise);
     RUN(a_step_from_a_hold_runs_that_many_frames_and_holds_again);
     RUN(a_game_steps_until_the_last_of_its_frames_starts);
+    RUN(a_long_step_ends_only_with_its_last_frames);
     RUN(a_step_while_running_counts_from_the_next_frame);
     RUN(a_new_order_replaces_the_one_before);
     RUN(steps_ordered_from_another_thread_run_exactly_their_frames);
