@@ -246,6 +246,19 @@ class Probe:
                 scans, progressed = status.scans, time.monotonic()
         await self._frame_after((await self.frame_control()).frame, stall_seconds)
 
+    async def plays_out_input(self) -> bool:
+        """Waits for the input as wait_for_input does. False when the game is held, maybe by
+        another program and in the middle of it: what is left plays on the frames it steps."""
+        if not await self.runs_freely():
+            return False
+        try:
+            await self.wait_for_input()
+        except (InputStalledError, FrameStalledError):
+            if await self.runs_freely():
+                raise
+            return False
+        return True
+
     async def _frame_after(self, frame: int, stall_seconds: float) -> None:
         """Returns once a frame after frame starts, or at once when the input crashed the game."""
         deadline = time.monotonic() + stall_seconds

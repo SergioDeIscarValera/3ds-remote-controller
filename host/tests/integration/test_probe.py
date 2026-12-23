@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import re
 import signal
 import socket
@@ -550,6 +551,21 @@ async def test_a_game_that_reads_no_input_is_reported(
     async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
         with pytest.raises(InputStalledError, match=r"read no input for 0\.1 s, with 5 frames"):
             await Probe(connection).wait_for_input(stall_seconds=0.1)
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_input_that_stops_as_another_holds_the_game_is_no_fault_of_it(
+    probe_port: int, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    async def stall(self: Probe) -> None:
+        if held:
+            await self.pause()
+        raise InputStalledError("the game read no input")
+
+    monkeypatch.setattr(Probe, "wait_for_input", stall)
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        with contextlib.nullcontext() if held else pytest.raises(InputStalledError):
+            assert not await Probe(connection).plays_out_input()
 
 
 def test_input_plays_the_steps_and_says_how_many(

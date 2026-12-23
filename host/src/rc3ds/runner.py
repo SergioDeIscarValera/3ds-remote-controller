@@ -189,8 +189,7 @@ class Runner:
             case Input(steps):
                 probe = await run.probe()
                 await probe.play_input(steps)
-                if await probe.runs_freely():
-                    await probe.wait_for_input()
+                await probe.plays_out_input()
             case Step(frames):
                 await (await run.probe()).step(frames)
             case Pause():

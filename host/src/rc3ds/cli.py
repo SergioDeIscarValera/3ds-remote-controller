@@ -649,10 +649,9 @@ async def _input(connection: Connection, arguments: argparse.Namespace) -> None:
     if not arguments.wait and arguments.screenshot is None:
         print(f"playing {played}")
         return
-    if not await probe.runs_freely():
+    if not await probe.plays_out_input():
         print(f"queued {played}: {HELD_INPUT}")
         return
-    await probe.wait_for_input()
     print(f"played {played}, in {time.monotonic() - started:.2f} s")
     if arguments.screenshot is not None:
         await _save_screenshot(probe, arguments.screenshot, "both")

@@ -741,10 +741,9 @@ async def play_input(
         await probe.play_input(parsed)
         if not wait and not screenshot:
             return [TextContent(type="text", text=f"playing {describe_steps(parsed)}")]
-        if not await probe.runs_freely():
+        if not await probe.plays_out_input():
             queued = f"queued {describe_steps(parsed)}: {HELD_INPUT}"
             return [TextContent(type="text", text=queued)]
-        await probe.wait_for_input()
         played = f"played {describe_steps(parsed)}, in {time.monotonic() - started:.2f} s"
         result: list[TextContent | Image] = [TextContent(type="text", text=played)]
         if screenshot:
