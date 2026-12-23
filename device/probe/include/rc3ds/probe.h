@@ -19,7 +19,7 @@
 #include <stdbool.h>
 
 #define RC3DS_PROBE_ROUTE_COUNT                                                                    \
-    (13 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT +       \
+    (14 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT +       \
      RC3DS_STOPS_ROUTE_COUNT)
 
 /* Reads the game's memory now, from the host's thread. */
@@ -54,7 +54,6 @@ typedef struct {
     rc3ds_profile profile;
     rc3ds_stops_service stops;
     uint8_t text[RC3DS_LOG_CAPACITY];
-    rc3ds_frame_sample frames[RC3DS_METRICS_FRAMES];
     rc3ds_state_copy state;
     rc3ds_route routes[RC3DS_PROBE_ROUTE_COUNT];
 } rc3ds_probe;

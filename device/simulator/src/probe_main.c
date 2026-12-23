@@ -379,6 +379,7 @@ int main(int argc, char **argv)
             sim.holding = false;
         if (now_ms() >= next_scan) {
             next_scan += SCAN_MS;
+            rc3ds_metrics_refreshed(&sim.metrics, now_us(), 1);
             run_frame(&sim);
         }
         if (now_ms() >= next_tick) {

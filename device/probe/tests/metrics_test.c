@@ -5,7 +5,7 @@
 #define TICKS_PER_SECOND 1000000u
 
 static rc3ds_metrics metrics;
-static rc3ds_frame_sample out[RC3DS_METRICS_FRAMES];
+static rc3ds_paced_frame out[RC3DS_METRICS_FRAMES];
 
 static uint32_t read_all(uint32_t cursor, uint32_t *start)
 {
@@ -101,6 +101,65 @@ static void a_frame_too_long_to_count_is_kept_at_the_most(void)
     rc3ds_metrics_frame(&metrics, 5000000000ull, 0);
 
     CHECK(read_all(0, &start) == 1 && out[0].frame_us == UINT32_MAX);
+}
+
+static void a_game_that_shows_every_other_refresh_is_in_time(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    for (uint64_t frame = 1; frame <= 4; frame++) {
+        rc3ds_metrics_frame(&metrics, frame * 2 * RC3DS_REFRESH_US + 700, 0);
+        rc3ds_metrics_refreshed(&metrics, (frame + 1) * 2 * RC3DS_REFRESH_US, 2);
+    }
+
+    CHECK(read_all(0, &start) == 3);
+    CHECK(out[0].due == 2 && out[0].took == 2);
+    CHECK(out[2].due == 2 && out[2].took == 2);
+}
+
+static void a_frame_takes_the_refreshes_since_the_last_that_was_waited_for(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0, 0);
+    rc3ds_metrics_refreshed(&metrics, 10000, 1);
+    rc3ds_metrics_frame(&metrics, 12000, 0);
+    rc3ds_metrics_refreshed(&metrics, 10000 + 3 * RC3DS_REFRESH_US + 400, 1);
+    rc3ds_metrics_frame(&metrics, 70000, 0);
+    rc3ds_metrics_frame(&metrics, 80000, 0);
+
+    CHECK(read_all(0, &start) == 3);
+    CHECK(out[0].due == 1 && out[0].took == 1);
+    CHECK(out[1].due == 1 && out[1].took == 3);
+    CHECK(out[2].due == 0 && out[2].took == 0);
+}
+
+static void a_refresh_told_twice_counts_once(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0, 0);
+    rc3ds_metrics_refreshed(&metrics, 10000, 1);
+    rc3ds_metrics_refreshed(&metrics, 10000, 1);
+    rc3ds_metrics_frame(&metrics, 12000, 0);
+
+    CHECK(read_all(0, &start) == 1 && out[0].due == 1 && out[0].took == 1);
+}
+
+static void more_refreshes_than_a_byte_holds_are_kept_at_the_most(void)
+{
+    uint32_t start = 0;
+    rc3ds_metrics_init(&metrics, TICKS_PER_SECOND);
+
+    rc3ds_metrics_frame(&metrics, 0, 0);
+    rc3ds_metrics_refreshed(&metrics, 10000, 1);
+    rc3ds_metrics_refreshed(&metrics, 60 * TICKS_PER_SECOND, 1);
+    rc3ds_metrics_frame(&metrics, 61 * TICKS_PER_SECOND, 0);
+
+    CHECK(read_all(0, &start) == 1 && out[0].due == 2 && out[0].took == UINT8_MAX);
 }
 
 static void reading_from_a_cursor_returns_the_frames_after_it(void)
@@ -230,6 +289,10 @@ int main(void)
     RUN(a_wait_left_open_ends_with_its_frame);
     RUN(ticks_become_microseconds);
     RUN(a_frame_too_long_to_count_is_kept_at_the_most);
+    RUN(a_game_that_shows_every_other_refresh_is_in_time);
+    RUN(a_frame_takes_the_refreshes_since_the_last_that_was_waited_for);
+    RUN(a_refresh_told_twice_counts_once);
+    RUN(more_refreshes_than_a_byte_holds_are_kept_at_the_most);
     RUN(reading_from_a_cursor_returns_the_frames_after_it);
     RUN(overwritten_frames_move_the_start_on);
     RUN(a_cursor_beyond_the_last_frame_reads_from_the_oldest);
