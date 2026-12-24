@@ -4,6 +4,7 @@
 
 ### Probe
 
+- Completes the close of a game that does not return to the agent: one opened from the HOME Menu, or closed from it. The probe ended the process halfway through, and a console restarted when its player closed such a game. All earlier versions did this. A game launched by the agent that ended with `rc3ds stop` was not affected.
 - No longer slows down a game written in C++. `probe.mk` had kept the short methods that its headers define as calls, so that `rc3ds reload` could replace them: a loop over 300 objects took 5.02 ms on an Old 3DS XL, and takes 1.77 ms now, the same as without the probe's flags. A reload replaces the functions that such a method is part of. Games in C were not affected.
 
 ### Host

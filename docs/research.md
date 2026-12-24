@@ -269,6 +269,19 @@ Widening the window to 200 ms did not make it happen every time, since GSP stops
 
 So the probe wraps `__libctru_exit`. When no homebrew loader started the game, it calls `svcExitProcess` at once, and the kernel ends every thread before it frees the memory. A game that leaves its own threads running, such as an audio thread, is covered too.
 
+### Closing without the agent
+
+Ending the process at once left something out. A game that does not jump to the agent, because the HOME Menu opened it or closes it, tells the system so in `aptExit`, with `APT_PrepareToCloseApplication`. libctru completes the close with `APT_CloseApplication`, which it keeps for the end of `__libctru_exit` in `__system_retAddr`. The probe's exit never called it, from 0.1.0 to 0.5.0. On 2026-12-24 a player closed a game with the probe by hand, and the console restarted. The soak and the hardware suite only end games with a stop or a crash, after a launch from the agent, and those jump.
+
+What Azahar logs when START ends the hot reload example, started without the agent. A stop after an `abort()` logs the same:
+
+| Build | Calls to APT |
+|---|---|
+| 0.5.0 | `PrepareToCloseApplication`, then the process ends |
+| Now | `PrepareToCloseApplication`, `CloseApplication` |
+
+The same day, on the Old 3DS XL, the player closed the same game by hand again, built with the fix as probe build 625. The console did not restart.
+
 ### Frame capture
 
 A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.
