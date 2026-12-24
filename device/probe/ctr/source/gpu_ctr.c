@@ -11,9 +11,71 @@
 
 enum { GX_DMA, GX_COMMAND_LIST, GX_FILL, GX_TRANSFER, GX_COPY };
 
+Result __real_gspInit(void);
+Result __real_svcCreateEvent(Handle *event, ResetType reset);
 bool __real_gxCmdQueueWait(gxCmdQueue_s *queue, s64 timeout);
+bool __real_C3D_Init(size_t command_buffer_size) __attribute__((weak));
+void __real_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param);
 /* libctru's own, which its thread for the GPU calls as each command ends. */
 void gxCmdQueueInterrupt(GSPGPU_Event event);
+
+static struct {
+    const void *starting_on;
+    Handle event;
+} gsp;
+
+static struct {
+    bool starting;
+    aptHookFn on_apt_event;
+} citro3d;
+
+static bool for_gsp(void)
+{
+    return gsp.starting_on == getThreadLocalStorage();
+}
+
+/* libctru takes an event each time it opens GSP, and never closes it. A program may have 32.
+   Without one, libctru's thread for the GPU, which goes before nearly every other, waits
+   for nothing and never rests. The last one is of no use to GSP when it opens again. */
+Result __wrap_svcCreateEvent(Handle *event, ResetType reset)
+{
+    if (for_gsp() && gsp.event != 0)
+        svcCloseHandle(gsp.event);
+    Result created = __real_svcCreateEvent(event, reset);
+    if (for_gsp())
+        gsp.event = R_SUCCEEDED(created) ? *event : 0;
+    return created;
+}
+
+Result __wrap_gspInit(void)
+{
+    gsp.starting_on = getThreadLocalStorage();
+    Result started = __real_gspInit();
+    gsp.starting_on = NULL;
+    return started;
+}
+
+void ctr_gpu_send_all_again(void)
+{
+    if (citro3d.on_apt_event != NULL)
+        citro3d.on_apt_event(APTHOOK_ONRESTORE, NULL);
+}
+
+/* citro3d hooks what it does when the game comes back from the HOME Menu as it starts. */
+bool __wrap_C3D_Init(size_t command_buffer_size)
+{
+    citro3d.starting = true;
+    bool started = __real_C3D_Init(command_buffer_size);
+    citro3d.starting = false;
+    return started;
+}
+
+void __wrap_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param)
+{
+    if (citro3d.starting)
+        citro3d.on_apt_event = callback;
+    __real_aptHook(cookie, callback, param);
+}
 
 static bool finishes_in_time(gxCmdQueue_s *queue)
 {
