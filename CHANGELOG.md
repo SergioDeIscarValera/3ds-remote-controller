@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.2, 2026-12-25
+
+A GPU that hangs is told as a crash and brought back, without a restart of the console. Build a game again with this version's probe. The agent has no change.
 
 ### Probe
 
