@@ -282,6 +282,24 @@ What Azahar logs when START ends the hot reload example, started without the age
 
 The same day, on the Old 3DS XL, the player closed the same game by hand again, built with the fix as probe build 625. The console did not restart.
 
+### A GPU that hangs
+
+The console's GPU never finishes some command lists that emulators draw. libctru then waits in `gxCmdQueueWait` without end, no game that is started later can draw, and until now the way out was to hold the power button. A laboratory game, driven through `rc3ds poke`, hung the GPU of an Old 3DS XL on purpose with a vertex shader that never ends, and tried each step on its own:
+
+| After the hang | An empty list ends | 30 frames are drawn |
+| --- | --- | --- |
+| Open GSP again | no | no |
+| `GSPGPU_ResetGpuCore` and its registers, nothing else | no | no |
+| Reset, registers, registered with GSP again | yes | only with the shaders sent again |
+| All of it | yes | yes |
+
+- **The reset alone hangs a healthy GPU.** It clears registers that libctru writes only for the first program after the console starts. The list that comes next never ends, unless `GPUREG_START_DRAW_FUNC0` is 1 again.
+- **GSP keeps waiting** for the list that hung, and starts none of the fills, transfers and lists behind it. A program that registers its interrupt queue again is served again.
+- **citro3d takes its shaders to be in the GPU**, also after `C3D_Fini` and `C3D_Init`, and does not send them. Its hook for the return from the HOME Menu makes it send everything.
+- **Reading a P3D register while it hangs stops the console**, down to the network: only the power button is left. The probe reads none. The registers outside P3D can be read.
+
+With this in the probe the game tells of the hang after 2 s, and goes on at 59.8 fps in the same process, with `rc3ds reload` as with `rc3ds run`. `rc3ds rewind` goes back 60 frames out of it, and a replay hangs in the same frame again. `rc3ds stop` is back at the agent in 2.8 s, and the next game draws at 59.8 fps. Left alone, the game leaves by itself, and the agent answered 36 s after the hang. A game started on a GPU that was already hung crashes in its first frame, after 2 s, and brings it back as well.
+
 ### Frame capture
 
 A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.

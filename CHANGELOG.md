@@ -4,7 +4,8 @@
 
 ### Probe
 
-- Tells of a GPU that hangs. The console's GPU never finishes some of what emulators draw, and libctru waited for it without end: the screen stood still, `rc3ds stop` could not end the game and nothing said why. After 2 s it is a crash as any other now, which `crash`, `test` and the studio show with the command that the GPU did not finish, and `stop`, `run` and `reload` leave.
+- Tells of a GPU that hangs. The console's GPU never finishes some of what emulators draw, and libctru waited for it without end: the screen stood still, `rc3ds stop` could not end the game and nothing said why. After 2 s it is a crash as any other now, which `crash`, `test` and the studio show with the command that the GPU did not finish.
+- Brings back a GPU that hangs, which took a restart of the console. The game goes on with `reload`, `run` or `rewind` as after any crash, and the next game draws. How it is done is in [research](docs/research.md#a-gpu-that-hangs).
 
 ### Host
 

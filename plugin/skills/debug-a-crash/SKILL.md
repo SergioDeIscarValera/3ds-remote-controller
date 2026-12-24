@@ -20,7 +20,7 @@ Without the ELF the report still has the addresses; ask for the ELF rather than 
 - A data abort at a fault address near 0 is a null pointer: look at the line named for `pc` and at what it dereferences.
 - A prefetch abort with `pc` outside the game's code is a jump through a bad function pointer or a corrupted return address; the stack's return addresses show who called it.
 - A failed assert carries its message, file and line.
-- A GPU hang names the command that the GPU did not finish. The frame that drew it is the one before the call shown, which only waited for it. An emulator runs what the console's GPU does not, so a game that draws there can hang here: look at what that frame gave the GPU, such as its vertex formats, index buffers, shaders and textures, and take parts out until it draws.
+- A GPU hang names the command that the GPU did not finish. The frame that drew it is the one before the call shown, which only waited for it. An emulator runs what the console's GPU does not, so a game that draws there can hang here: look at what that frame gave the GPU, such as its vertex formats, index buffers, shaders and textures, and take parts out until it draws. The probe has already brought the GPU back: reload the fix, go back in the recording or stop the game as after any crash, with no need to restart the console.
 - When `crash_report` says the game has not crashed but it stopped responding, take `take_screenshot()` and `game_metrics(seconds=2)`: a game that still renders frames is stuck in its logic, not crashed.
 
 `read_variables(names=[...])` still reads the crashed game's variables, such as the pointer or the index behind the fault.
