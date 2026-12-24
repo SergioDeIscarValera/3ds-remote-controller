@@ -73,7 +73,7 @@ cd host
 uv run rc3ds bootstrap path/to/rc3ds-agent.cia --qr agent-qr.png
 ```
 
-The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.5.0#subdirectory=host" rc3ds discover`.
+The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.5.1#subdirectory=host" rc3ds discover`.
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
@@ -139,7 +139,7 @@ uv run rc3ds peek player.position.x 'enemies[2]'
 uv run rc3ds poke lives 99
 ```
 
-`rc3ds run` starts a build from its beginning, in the process that runs, and installs it only when it has to. `rc3ds reload` replaces the functions, constants and texts that changed and leaves the variables as they are; `--watch` stays and does it after every build. What cannot change in place, such as the size of a structure, is refused with the reason, and nothing is touched. [`examples/hot-reload`](examples/hot-reload) is a game to try it on.
+`rc3ds run` starts a build from its beginning, in the process that runs, and installs it only when it has to. `rc3ds reload` replaces the functions, constants and texts that changed and leaves the variables as they are; `--watch` stays and does it after every build. What cannot change in place, such as the size of a structure, is refused with the reason, and nothing is touched. `RC3DS_RELOAD := no` before the include builds a game as it would be without this, to measure it at its fastest. [`examples/hot-reload`](examples/hot-reload) is a game to try it on.
 
 ### Watch it live
 

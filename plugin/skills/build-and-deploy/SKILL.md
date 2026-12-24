@@ -14,7 +14,7 @@ These steps need a person, so hand them over rather than running them:
 1. The agent is installed once through FBI: `rc3ds bootstrap rc3ds-agent.cia --qr agent-qr.png`, then FBI's Remote Install, Scan QR Code. After that, installing a new `rc3ds-agent.cia` updates the agent by itself.
 2. The host pairs once: `rc3ds pair` shows a six-digit code on both screens. The person compares them, presses A on the console and answers `y`. Until then every tool fails with "not paired"; the fix is always `rc3ds pair`, never a retry.
 
-Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.5.0#subdirectory=host" rc3ds pair`.
+Without a checkout, run the command line as `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.5.1#subdirectory=host" rc3ds pair`.
 
 ## When other projects use the console
 
@@ -34,7 +34,7 @@ The game's source does not change. Keep the ELF next to the CIA: crash reports n
 
 1. `run_game(elf=...)` runs a build from its beginning. It installs the CIA beside the ELF the first time, and afterwards has the running game start over in its process, which takes a fraction of a second.
 2. After each change to the code, build the ELF and call `reload_game(elf=...)`. The changed functions, constants and texts go into the running game between two frames, and it keeps its state: the level, the score and the positions stay as they were. This is the loop to work in.
-   - It names what changed, the variables whose new initial value was not applied because the game had set them (`reset=["name"]` applies it), and the functions that go on as they were because the game is inside them, as `main` always is.
+   - It names what changed, the variables whose new initial value was not applied because the game had set them (`reset=["name"]` applies it), and the functions that go on as they were because the game is inside them, as `main` always is. A short function that is `static`, or in C++, may be part of the one that calls it: when `main` is named instead of the function you edited, use `run_game(elf=...)`, or give that function the `noinline` attribute.
    - What cannot change in place, such as the size of a structure or variable, is refused with the reason and nothing is touched: use `run_game(elf=...)`.
    - Objects the game allocated keep the layout they had. After moving the members of a structure that lives on the heap, use `run_game` too.
 3. `read_variables(names=["player.position.x", "enemies[2]"])` reads any variable by its name in the source, and `set_variable(name="lives", value="99")` changes it, to try a value before writing it down or to reach a situation at once.

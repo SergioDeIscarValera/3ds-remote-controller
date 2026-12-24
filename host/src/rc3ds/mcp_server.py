@@ -55,6 +55,7 @@ from rc3ds.input import MAX_STEPS, InputSyntaxError, describe_steps, parse_steps
 from rc3ds.probe import (
     HELD_INPUT,
     MOST_FRAMES_A_STEP,
+    NO_GAME_RUNS,
     FrameStalledError,
     InputStalledError,
     Probe,
@@ -687,7 +688,11 @@ async def stop_game(
     host: Host = None,
 ) -> str:
     """End the running game: it leaves its main loop, runs its cleanup and returns to the agent."""
-    async with _probe(host) as (address, probe, hello):
+    async with _connection(host) as (address, connection):
+        probe = Probe(connection, client_name=CLIENT_NAME)
+        hello = connection.greeting or await probe.hello()
+        if hello.role is Role.AGENT:
+            return NO_GAME_RUNS
         await probe.stop()
     stopped = f"stopped {hello.title_id:016X}"
     if not wait:

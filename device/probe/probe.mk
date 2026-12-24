@@ -31,11 +31,14 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=gspPresentBuffer
 
 ifeq ($(RC3DS_RELOAD),yes)
-RC3DS_RELOAD_FLAGS := -flive-patching=inline-only-static -fno-inline-functions-called-once \
-                      -fno-section-anchors -ffunction-sections -fdata-sections
-CFLAGS   += $(RC3DS_RELOAD_FLAGS)
-# Tells the game's static objects from those of its libraries, which use atexit.
-CXXFLAGS += $(RC3DS_RELOAD_FLAGS) -fuse-cxa-atexit
+RC3DS_RELOAD_FLAGS := -fno-inline-functions-called-once -fno-section-anchors \
+                      -ffunction-sections -fdata-sections
+CFLAGS   += $(RC3DS_RELOAD_FLAGS) -flive-patching=inline-only-static
+# The methods that C++ headers define are not static. Kept as calls, they made a loop over
+# 300 objects take 2.8 times as long. -fuse-cxa-atexit tells the game's static objects from
+# those of its libraries.
+CXXFLAGS += $(RC3DS_RELOAD_FLAGS) -flive-patching=inline-clone -fno-ipa-cp \
+            -fno-ipa-cp-clone -fno-ipa-sra -fno-partial-inlining -fuse-cxa-atexit
 LDFLAGS  += -Wl,--defsym=__rc3ds_reload__=1
 endif
 
