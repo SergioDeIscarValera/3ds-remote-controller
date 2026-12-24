@@ -24,8 +24,8 @@ __attribute__((always_inline)) static inline u32 ctr_stack_pointer(void)
     return sp;
 }
 
-/* Records that the GPU does not finish what the queue holds, frees the queue and waits as after
-   a crash. The game's wait for the GPU returns to return_address, and has its stack at sp. */
+/* Records that the GPU does not finish what the queue holds, brings it back and waits as after a
+   crash. The game's wait for the GPU returns to return_address, and has its stack at sp. */
 __attribute__((noreturn)) void ctr_crash_gpu_hangs(gxCmdQueue_s *queue, u32 return_address, u32 sp);
 
 /* A crash that no other than the end of the game can leave: on another thread than main. */

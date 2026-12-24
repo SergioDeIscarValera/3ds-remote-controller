@@ -28,6 +28,7 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=_close_r,--wrap=C3D_FrameBegin,--wrap=C3D_FrameSync \
            -Wl,--wrap=ndspInit,--wrap=ndspChnReset,--wrap=ndspChnWaveBufClear \
            -Wl,--wrap=ndspChnWaveBufAdd,--wrap=gspInit,--wrap=svcCreateEvent \
+           -Wl,--wrap=svcMapMemoryBlock \
            -Wl,--wrap=gspPresentBuffer
 
 ifeq ($(RC3DS_RELOAD),yes)

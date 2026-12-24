@@ -13,8 +13,8 @@ bool ctr_gpu_finishes(gxCmdQueue_s *queue);
 /* Which command of the queue the GPU does not finish. */
 void ctr_gpu_tell_where(const gxCmdQueue_s *queue, char *message, size_t capacity);
 
-/* Takes the queue off a GPU that hangs, so that nothing else waits for it. */
-void ctr_gpu_give_up(gxCmdQueue_s *queue);
+/* Brings back a GPU that hangs, without what the queue still had for it. */
+void ctr_gpu_recover(gxCmdQueue_s *queue);
 
 /* citro3d sends the GPU only what changed since the last frame. This makes it send all. */
 void ctr_gpu_send_all_again(void);

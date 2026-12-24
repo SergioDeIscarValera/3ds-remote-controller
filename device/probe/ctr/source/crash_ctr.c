@@ -153,6 +153,6 @@ __attribute__((noreturn)) void ctr_crash_gpu_hangs(gxCmdQueue_s *queue, u32 retu
     char message[MESSAGE_CAPACITY];
     ctr_gpu_tell_where(queue, message, sizeof message);
     fprintf(stderr, "%s\n", message);
-    ctr_gpu_give_up(queue);
+    ctr_gpu_recover(queue);
     report_and_leave(RC3DS_CRASH_KIND_GPU_HANG, message, return_address, sp);
 }

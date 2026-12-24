@@ -20,8 +20,9 @@
    sees only the real input there.
 
    main and exit, in restart_ctr.c, let the host run the game's main again. gspInit and
-   svcCreateEvent, in gpu_ctr.c, keep each run from taking a kernel object for good.
-   C3D_Init and aptHook, there too, tell how to make citro3d draw all afresh.
+   svcCreateEvent, in gpu_ctr.c, keep each run from taking a kernel object for good, and
+   with svcMapMemoryBlock, C3D_Init and aptHook tell it what it needs to bring back a GPU
+   that hangs.
 
    __assert_func and abort, in crash_ctr.c, record the failure for the host before
    the game leaves, as CPU exceptions are.
