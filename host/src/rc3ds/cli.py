@@ -394,6 +394,7 @@ async def _metrics(connection: Connection, arguments: argparse.Namespace) -> Non
     if arguments.seconds is not None and timed.start > cursor:
         print(f"rc3ds: {timed.start - cursor} frames were overwritten", file=sys.stderr)
     memory = await probe.memory_status()
+    await _tell_if_crashed(probe)
     budgets: list[metrics.Budget] = arguments.budgets
     summary = metrics.summarize(timed.start, timed.frames)
     if summary is None:
@@ -437,10 +438,19 @@ async def _resume(connection: Connection, arguments: argparse.Namespace) -> None
     print(f"running from frame {running.frame}")
 
 
+async def _tell_if_crashed(probe: Probe) -> bool:
+    report = await probe.crash_report()
+    if report is None:
+        return False
+    print(f"the game crashed, rc3ds crash tells more: {crash.headline(report)}", file=sys.stderr)
+    return True
+
+
 async def _state(connection: Connection, arguments: argparse.Namespace) -> None:
     await _require_probe(connection)
     probe = Probe(connection)
-    await probe.wait_for_main_loop()
+    if not await _tell_if_crashed(probe):
+        await probe.wait_for_main_loop()
     watched = state.read(await probe.read_state())
     print(state.describe(watched, arguments.names))
 

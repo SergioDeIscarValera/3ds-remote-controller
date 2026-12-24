@@ -315,6 +315,18 @@ async def test_a_crash_is_reported(game: str, probe_port: int) -> None:
     assert result.structured_content["report"].startswith("failed assertion\n")
 
 
+@pytest.mark.parametrize("tool", ["game_state", "game_metrics"])
+async def test_what_reads_a_crashed_game_says_that_it_crashed(
+    tool: str, game: str, probe_port: int
+) -> None:
+    await crash_the_game(probe_port, "y")
+
+    result = await call(tool, {"host": game})
+
+    assert result.structured_content is not None
+    assert result.structured_content["crash"].startswith('assertion "tick < 3" failed')
+
+
 async def test_a_crash_with_the_elf_names_source_lines(
     game: str, probe_port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -471,7 +483,11 @@ async def test_step_frames_pauses_steps_and_resumes_the_game(game: str) -> None:
     held_at = paused.structured_content["frame"]
     assert paused.structured_content["held"] is True
     assert stepped.structured_content == {"frame": held_at + 3, "held": True}
-    assert state.structured_content == {"frame": held_at + 3, "values": {"frames": held_at + 3}}
+    assert state.structured_content == {
+        "frame": held_at + 3,
+        "values": {"frames": held_at + 3},
+        "crash": None,
+    }
     assert resumed.structured_content["held"] is False
 
 
