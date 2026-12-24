@@ -11,7 +11,9 @@
                 libctru unmaps the heap first, for a homebrew loader to reuse; a
                 thread still running then writes to a stack that is gone, and the
                 kernel can die handling that fault. A game that crashed leaves
-                GSP's event thread running, since it never calls gfxExit.
+                GSP's event thread running, since it never calls gfxExit. What
+                aptExit leaves in __system_retAddr still runs: it tells the system that
+                the title has closed.
    consoleInit  replaces stdout and stderr, so the probe captures them again.
    hidScanInput and the hid getters, in input_ctr.c, add the input the host plays
    to the real one. A game that reads the C-stick or HID shared memory directly
@@ -95,6 +97,7 @@ bool __real_aptMainLoop(void);
 Result __real_socInit(u32 *context_addr, u32 context_size);
 Result __real_socExit(void);
 void __real___libctru_exit(int rc) __attribute__((noreturn));
+extern void (*__system_retAddr)(void);
 PrintConsole *__real_consoleInit(gfxScreen_t screen, PrintConsole *console);
 
 typedef struct {
@@ -488,6 +491,8 @@ __attribute__((noreturn)) void __wrap___libctru_exit(int rc)
 {
     if (envIsHomebrew())
         __real___libctru_exit(rc);
+    if (__system_retAddr != NULL)
+        __system_retAddr();
     svcExitProcess();
 }
 
