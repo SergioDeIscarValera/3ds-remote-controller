@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.1, 2026-12-24
+
+Two repairs to the probe and one to `rc3ds stop`. Build a game again with this version's probe: with an earlier one, closing the game by hand can restart the console, and a game in C++ runs slower than it should. The agent has no change.
 
 ### Probe
 
