@@ -280,6 +280,8 @@ What Azahar logs when START ends the hot reload example, started without the age
 | 0.5.0 | `PrepareToCloseApplication`, then the process ends |
 | Now | `PrepareToCloseApplication`, `CloseApplication` |
 
+The same day, on the Old 3DS XL, the player closed the same game by hand again, built with the fix as probe build 625. The console did not restart.
+
 ### Frame capture
 
 A citro2d test pattern on the top screen, read back and compared pixel by pixel on the host.
