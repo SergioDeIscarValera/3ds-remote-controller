@@ -756,6 +756,26 @@ def test_crash_says_when_the_game_has_not_crashed(
     assert capsys.readouterr().out == "the game has not crashed\n"
 
 
+@pytest.mark.parametrize("command", ["state", "metrics"])
+async def test_what_reads_a_crashed_game_says_that_it_crashed(
+    command: str, probe_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await crash_the_game(probe_port, "y")
+
+    assert await asyncio.to_thread(run, probe_port, command) == 0
+
+    told = capsys.readouterr().err
+    assert told.startswith("the game crashed, rc3ds crash tells more: assertion")
+
+
+async def test_a_crash_in_the_first_frame_ends_the_wait_for_the_main_loop(probe_port: int) -> None:
+    await crash_the_game(probe_port, "select")
+
+    async with await session.connect("127.0.0.1", probe_port, "rc3ds tests") as connection:
+        with pytest.raises(FrameStalledError, match="the game crashed in its first frame"):
+            await Probe(connection).wait_for_main_loop()
+
+
 async def test_crash_prints_the_report(probe_port: int, capsys: pytest.CaptureFixture[str]) -> None:
     await crash_the_game(probe_port, "select")
 

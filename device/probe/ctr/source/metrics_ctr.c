@@ -10,6 +10,7 @@
 
 #include "clock_ctr.h"
 #include "crash_ctr.h"
+#include "gpu_ctr.h"
 #include "recording_ctr.h"
 #include "threads_ctr.h"
 #include "trace_ctr.h"
@@ -163,10 +164,13 @@ GSPGPU_Event __wrap_gspWaitForAnyEvent(void)
 
 bool __wrap_gxCmdQueueWait(gxCmdQueue_s *queue, s64 timeout)
 {
+    bool for_ever = timeout < 0;
     drawing = queue;
     ctr_metrics_wait_begin();
-    bool done = __real_gxCmdQueueWait(queue, timeout);
+    bool done = for_ever ? ctr_gpu_finishes(queue) : __real_gxCmdQueueWait(queue, timeout);
     ctr_metrics_wait_end();
+    if (for_ever && !done)
+        ctr_crash_gpu_hangs(queue, (u32)__builtin_return_address(0), ctr_stack_pointer());
     return done;
 }
 

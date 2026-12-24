@@ -20,18 +20,21 @@
    sees only the real input there.
 
    main and exit, in restart_ctr.c, let the host run the game's main again. gspInit and
-   svcCreateEvent, there too, keep each run from taking a kernel object for good.
+   svcCreateEvent, in gpu_ctr.c, keep each run from taking a kernel object for good, and
+   with svcMapMemoryBlock, C3D_Init and aptHook tell it what it needs to bring back a GPU
+   that hangs.
 
    __assert_func and abort, in crash_ctr.c, record the failure for the host before
    the game leaves, as CPU exceptions are.
 
    gspWaitForEvent, gspWaitForAnyEvent and gxCmdQueueWait, in metrics_ctr.c, time
-   the main thread's waits, so each frame's CPU time leaves them out.
+   the main thread's waits, so each frame's CPU time leaves them out. The last one also
+   finds out when the GPU hangs.
 
    svcGetSystemTick, in clock_ctr.c, threadCreate, in threads_ctr.c, linearAlloc,
-   linearMemAlign, C3D_Init and aptHook, in recording_ctr.c, and ndspInit and the calls
-   that queue its buffers, in sound_ctr.c, tell the recorder what it needs to take the
-   game back in time. The calls that give out file descriptors, poll and _close_r, in
+   and linearMemAlign, in recording_ctr.c, and ndspInit and the calls that queue its
+   buffers, in sound_ctr.c, tell the recorder what it needs to take the game back in
+   time. The calls that give out file descriptors, poll and _close_r, in
    sockets_ctr.c, keep the probe's sockets out of the game's memory for it.
    C3D_FrameBegin and C3D_FrameSync wait for the display, but in the frames that a
    replay hurries through.

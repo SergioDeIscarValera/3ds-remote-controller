@@ -2,6 +2,7 @@
 
 #include "clock_ctr.h"
 #include "frame_start_ctr.h"
+#include "gpu_ctr.h"
 #include "rc3ds/ctr_memory.h"
 #include "recording_ctr.h"
 #include "restart_ctr.h"
@@ -120,10 +121,8 @@ void ctr_crash_watch(bool (*leave)(void))
    call itself, four bytes before in both ARM and Thumb code. No other register
    is known. */
 __attribute__((noreturn)) static void report_and_leave(uint8_t kind, const char *message,
-                                                       u32 return_address)
+                                                       u32 return_address, u32 sp)
 {
-    u32 sp;
-    __asm__ volatile("mov %0, sp" : "=r"(sp));
     rc3ds_registers registers = {.sp = sp, .lr = return_address, .pc = return_address - 4};
     rc3ds_crash_record(&crash, kind, 0, 0, &registers, message, (const uint8_t *)sp,
                        stack_size_at(sp));
@@ -138,11 +137,22 @@ __attribute__((noreturn)) void __wrap___assert_func(const char *file, int line,
              expression, file, line, function != NULL ? ", function: " : "",
              function != NULL ? function : "");
     fprintf(stderr, "%s\n", message);
-    report_and_leave(RC3DS_CRASH_KIND_ASSERTION, message, (u32)__builtin_return_address(0));
+    report_and_leave(RC3DS_CRASH_KIND_ASSERTION, message, (u32)__builtin_return_address(0),
+                     ctr_stack_pointer());
 }
 
 __attribute__((noreturn)) void __wrap_abort(void)
 {
     fprintf(stderr, "abort() called\n");
-    report_and_leave(RC3DS_CRASH_KIND_ABORT, "abort() called", (u32)__builtin_return_address(0));
+    report_and_leave(RC3DS_CRASH_KIND_ABORT, "abort() called", (u32)__builtin_return_address(0),
+                     ctr_stack_pointer());
+}
+
+__attribute__((noreturn)) void ctr_crash_gpu_hangs(gxCmdQueue_s *queue, u32 return_address, u32 sp)
+{
+    char message[MESSAGE_CAPACITY];
+    ctr_gpu_tell_where(queue, message, sizeof message);
+    fprintf(stderr, "%s\n", message);
+    ctr_gpu_recover(queue);
+    report_and_leave(RC3DS_CRASH_KIND_GPU_HANG, message, return_address, sp);
 }

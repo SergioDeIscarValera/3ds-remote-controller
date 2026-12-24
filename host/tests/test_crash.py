@@ -2,7 +2,16 @@ import struct
 from collections.abc import Iterable
 from pathlib import Path
 
-from rc3ds.crash import Symbols, describe, general_registers, stack_words, symbolicate
+import pytest
+
+from rc3ds.crash import (
+    Symbols,
+    describe,
+    general_registers,
+    headline,
+    stack_words,
+    symbolicate,
+)
 from rc3ds.protocol.messages import CrashKind, CrashReportResponse
 from rc3ds.symbols import Elf, Place
 from tests.test_symbols import THUMB_BL, thumb, write_elf
@@ -55,6 +64,30 @@ def test_a_cpu_exception_shows_its_fault_and_every_register() -> None:
         "stack, 4 bytes from sp:",
         "0x0fffff00  00000007",
     ]
+
+
+def test_a_gpu_that_hangs_tells_which_command_it_did_not_finish() -> None:
+    stuck = "the GPU did not finish command 1 of 2 in 2 s: a command list of 96 bytes at 0x14001000"
+    hung = report(CrashKind.GPU_HANG, message=stuck)
+
+    assert describe(hung).splitlines()[:2] == [
+        "GPU hang: the GPU never finished what the game gave it to draw",
+        stuck,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("crashed", "expected"),
+    [
+        (report(CrashKind.ASSERTION, message='assertion "x" failed'), 'assertion "x" failed'),
+        (
+            report(CrashKind.DATA_ABORT),
+            "data abort: the CPU read or wrote an address it cannot reach",
+        ),
+    ],
+)
+def test_a_crash_fits_in_a_line(crashed: CrashReportResponse, expected: str) -> None:
+    assert headline(crashed) == expected
 
 
 def test_an_assertion_shows_its_message_and_only_the_registers_it_knows() -> None:

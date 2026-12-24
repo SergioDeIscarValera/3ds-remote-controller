@@ -21,6 +21,7 @@
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
 #include "frame_start_ctr.h"
+#include "gpu_ctr.h"
 #include "input_ctr.h"
 #include "live_ctr.h"
 #include "metrics_ctr.h"
@@ -59,10 +60,8 @@ extern u8 __end__[];
 
 void *__real_linearAlloc(size_t size);
 void *__real_linearMemAlign(size_t size, size_t alignment);
-bool __real_C3D_Init(size_t command_buffer_size) __attribute__((weak));
 bool __real_C3D_FrameBegin(u8 flags) __attribute__((weak));
 void __real_C3D_FrameSync(void) __attribute__((weak));
-void __real_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param);
 
 typedef struct {
     uint8_t registers[CTR_FRAME_REGISTERS_SIZE];
@@ -93,8 +92,6 @@ static struct {
     rc3ds_memory_range added[ADDED_MOST];
     uint32_t added_count;
     uint8_t *linear_end;
-    bool starting_citro3d;
-    aptHookFn citro3d;
 } recording = {.guard = UNLOCKED};
 
 static u8 going_stack[STACK_SIZE] __attribute__((aligned(8), used));
@@ -113,22 +110,6 @@ void *__wrap_linearAlloc(size_t size)
     if (given != NULL && given + size > recording.linear_end)
         recording.linear_end = given + size;
     return given;
-}
-
-/* citro3d hooks what it does when the game comes back from the HOME Menu as it starts. */
-bool __wrap_C3D_Init(size_t command_buffer_size)
-{
-    recording.starting_citro3d = true;
-    bool started = __real_C3D_Init(command_buffer_size);
-    recording.starting_citro3d = false;
-    return started;
-}
-
-void __wrap_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param)
-{
-    if (recording.starting_citro3d)
-        recording.citro3d = callback;
-    __real_aptHook(cookie, callback, param);
 }
 
 static bool hurries(void)
@@ -298,8 +279,7 @@ __attribute__((noreturn, used)) static void go(void)
     ctr_sound_go_back();
     ctr_code_flush_caches();
     let_memory_go_on();
-    if (recording.citro3d != NULL)
-        recording.citro3d(APTHOOK_ONRESTORE, NULL);
+    ctr_gpu_send_all_again();
     present_screens();
     recording.ended = RC3DS_RECORDER_NOWHERE;
     ctr_metrics_held();

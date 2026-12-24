@@ -211,10 +211,14 @@ class Probe(SdCard):
 
     async def wait_for_main_loop(self, timeout: float = MAIN_LOOP_SECONDS) -> None:
         """Returns once the game has run its first frame, where it copies the values it
-        watches: it holds there, or has started a second frame."""
-        deadline = time.monotonic() + timeout
+        watches: it holds there, or has started a second frame. Raises FrameStalledError
+        when it crashes before that."""
+        started = time.monotonic()
         while not ((status := await self.frame_control()).held or status.frame > 0):
-            if time.monotonic() >= deadline:
+            waited = time.monotonic() - started
+            if waited > CRASH_LOOK_SECONDS and await self.crash_report() is not None:
+                raise FrameStalledError("the game crashed in its first frame")
+            if waited >= timeout:
                 raise FrameStalledError(f"the game did not reach its main loop in {timeout:g} s")
             await asyncio.sleep(FRAME_POLL_SECONDS)
 
