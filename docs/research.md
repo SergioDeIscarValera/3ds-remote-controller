@@ -273,7 +273,7 @@ So the probe wraps `__libctru_exit`. When no homebrew loader started the game, i
 
 Ending the process at once left something out. A game that does not jump to the agent, because the HOME Menu opened it or closes it, tells the system so in `aptExit`, with `APT_PrepareToCloseApplication`. libctru completes the close with `APT_CloseApplication`, which it keeps for the end of `__libctru_exit` in `__system_retAddr`. The probe's exit never called it, from 0.1.0 to 0.5.0. On 2026-12-24 a player closed a game with the probe by hand, and the console restarted. The soak and the hardware suite only end games with a stop or a crash, after a launch from the agent, and those jump.
 
-What Azahar logs once START ends the hot reload example, started without the agent:
+What Azahar logs when START ends the hot reload example, started without the agent. A stop after an `abort()` logs the same:
 
 | Build | Calls to APT |
 |---|---|
