@@ -20,6 +20,7 @@ _KINDS = {
     CrashKind.VFP: "floating point exception",
     CrashKind.ASSERTION: "failed assertion",
     CrashKind.ABORT: "abort() called",
+    CrashKind.GPU_HANG: "GPU hang: the GPU never finished what the game gave it to draw",
 }
 _HAS_FAULT_ADDRESS = (CrashKind.PREFETCH_ABORT, CrashKind.DATA_ABORT)
 _CPU_EXCEPTIONS = (*_HAS_FAULT_ADDRESS, CrashKind.UNDEFINED_INSTRUCTION, CrashKind.VFP)
@@ -81,6 +82,11 @@ def stack_words(report: CrashReportResponse) -> tuple[int, ...]:
     """The stack from sp up, as little-endian words; a trailing partial word is left out."""
     whole = len(report.stack) - len(report.stack) % _WORD
     return tuple(word for (word,) in struct.iter_unpack("<I", report.stack[:whole]))
+
+
+def headline(report: CrashReportResponse) -> str:
+    """How the game crashed, in one line."""
+    return report.message or _KINDS.get(report.kind, report.kind.name.lower())
 
 
 def describe(

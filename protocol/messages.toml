@@ -60,6 +60,7 @@ undefined_instruction = 3
 vfp = 4
 assertion = 5
 abort = 6
+gpu_hang = 7
 
 # One step of input the game sees on top of the real one, for frames calls to
 # hidScanInput. keys are libctru's KEY_* bits. KEY_TOUCH touches the bottom
@@ -472,7 +473,8 @@ response = [
 # 30 s, before it returns to the agent. For a CPU exception fault_address and
 # status are the fault address and status registers and the registers are the
 # faulting thread's; for an assertion or an abort pc is the caller and message
-# says what failed. stack is up to 1 KiB from sp.
+# says what failed. For a GPU that hangs pc is the call that waited for it. stack is
+# up to 1 KiB from sp.
 [operations.crash_report]
 type = 134
 request = []
