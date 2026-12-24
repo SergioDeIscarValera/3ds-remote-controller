@@ -308,6 +308,7 @@ class GameMetrics(BaseModel):
     vram_free_bytes: int
     budgets: list[BudgetResult]
     all_budgets_held: bool
+    crash: str | None
 
 
 class GameState(BaseModel):
@@ -315,6 +316,7 @@ class GameState(BaseModel):
 
     frame: int
     values: dict[str, bool | int | float | str]
+    crash: str | None
 
 
 class FrameStatus(BaseModel):
@@ -881,11 +883,16 @@ async def game_metrics(
             await asyncio.sleep(seconds)
         timed = await probe.read_metrics(cursor)
         memory = await probe.memory_status()
+        crashed = await _headline(probe)
     summary = metrics.summarize(timed.start, timed.frames)
     if summary is None and parsed:
         raise ToolError("no frames were timed to check the budgets against")
     return _game_metrics(
-        summary, memory, parsed, held=len(timed.frames) if summary is None else summary.held
+        summary,
+        memory,
+        parsed,
+        held=len(timed.frames) if summary is None else summary.held,
+        crashed=crashed,
     )
 
 
@@ -895,6 +902,7 @@ def _game_metrics(
     budgets: list[metrics.Budget],
     *,
     held: int,
+    crashed: str | None,
 ) -> GameMetrics:
     results = []
     if summary is not None:
@@ -928,7 +936,13 @@ def _game_metrics(
         vram_free_bytes=memory.vram_free,
         budgets=results,
         all_budgets_held=all(result.held for result in results),
+        crash=crashed,
     )
+
+
+async def _headline(probe: Probe) -> str | None:
+    report = await probe.crash_report()
+    return None if report is None else crash.headline(report)
 
 
 def _spread(values: metrics.Spread) -> TimeSpread:
@@ -955,10 +969,12 @@ async def game_state(
     """The values the running game watches through rc3ds_game.h, as they were at the start of
     its last frame, with that frame's number."""
     async with _probe(host) as (_, probe, _):
-        await probe.wait_for_main_loop()
+        crashed = await _headline(probe)
+        if crashed is None:
+            await probe.wait_for_main_loop()
         watched = state.read(await probe.read_state())
     try:
-        return GameState(frame=watched.frame, values=watched.pick(names or ()))
+        return GameState(frame=watched.frame, values=watched.pick(names or ()), crash=crashed)
     except state.StateError as error:
         raise ToolError(str(error)) from error
 

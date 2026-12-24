@@ -51,6 +51,7 @@ class CrashKind(IntEnum):
     VFP = 4
     ASSERTION = 5
     ABORT = 6
+    GPU_HANG = 7
 
 
 class StateKind(IntEnum):

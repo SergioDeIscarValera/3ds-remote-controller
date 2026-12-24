@@ -25,8 +25,6 @@ extern void *__dso_handle;
 void __cxa_finalize(void *object);
 
 int __real_main(int argc, char **argv);
-Result __real_gspInit(void);
-Result __real_svcCreateEvent(Handle *event, ResetType reset);
 void __real_exit(int status) __attribute__((noreturn));
 
 /* Only there in games that use them. */
@@ -41,33 +39,6 @@ static struct {
     bool left_in_the_middle;
     jmp_buf before_main;
 } game;
-
-static struct {
-    const void *starting_on;
-    Handle event;
-} gsp;
-
-/* libctru takes an event each time it opens GSP, and never closes it. A program may have 32.
-   Without one, libctru's thread for the GPU, which goes before nearly every other, waits
-   for nothing and never rests. The last one is of no use to GSP when it opens again. */
-Result __wrap_svcCreateEvent(Handle *event, ResetType reset)
-{
-    bool for_gsp = gsp.starting_on == getThreadLocalStorage();
-    if (for_gsp && gsp.event != 0)
-        svcCloseHandle(gsp.event);
-    Result created = __real_svcCreateEvent(event, reset);
-    if (for_gsp)
-        gsp.event = R_SUCCEEDED(created) ? *event : 0;
-    return created;
-}
-
-Result __wrap_gspInit(void)
-{
-    gsp.starting_on = getThreadLocalStorage();
-    Result started = __real_gspInit();
-    gsp.starting_on = NULL;
-    return started;
-}
 
 void ctr_restart_watch(const ctr_restart_hooks *hooks)
 {

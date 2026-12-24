@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2, 2026-12-25
+
+A GPU that hangs is told as a crash and brought back, without a restart of the console. Build a game again with this version's probe. The agent has no change.
+
+### Probe
+
+- Tells of a GPU that hangs. The console's GPU never finishes some of what emulators draw, and libctru waited for it without end: the screen stood still, `rc3ds stop` could not end the game and nothing said why. After 2 s it is a crash as any other now, which `crash`, `test` and the studio show with the command that the GPU did not finish.
+- Brings back a GPU that hangs, which took a restart of the console. The game goes on with `reload`, `run` or `rewind` as after any crash, and the next game draws. How it is done is in [research](docs/research.md#a-gpu-that-hangs).
+
+### Host
+
+- `rc3ds state`, `rc3ds metrics` and their tools say when the game has crashed. A game that crashed in its first frame is told of at once, not after 10 s of waiting for its main loop.
+
 ## 0.5.1, 2026-12-24
 
 Two repairs to the probe and one to `rc3ds stop`. Build a game again with this version's probe: with an earlier one, closing the game by hand can restart the console, and a game in C++ runs slower than it should. The agent has no change.

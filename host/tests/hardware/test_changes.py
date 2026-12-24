@@ -11,6 +11,7 @@ from rc3ds import deploy, film, metrics, recording, session, target
 from rc3ds.image import Key
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
+from rc3ds.protocol.messages import CrashKind
 from rc3ds.reload import Reloader
 from rc3ds.screenshot import Mirror
 from rc3ds.variables import Variables
@@ -21,6 +22,8 @@ pytestmark = pytest.mark.hardware
 CLIENT = "rc3ds hardware"
 CRASH_SECONDS = 5.0
 RECORDED_SECONDS = 3.0
+HANG_SECONDS = 3.0
+"""Longer than the probe waits for the GPU before it says that it hangs."""
 FILMED_FRAMES = 30
 BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
 """Reads no frames: sending many takes time from the frame that runs."""
@@ -32,6 +35,11 @@ CRASHES_ON_SELECT: Edit = (
     "    the_world.frames++;",
     "    the_world.frames++;\n    if (hidKeysHeld() & KEY_SELECT)\n        *(volatile int *)4 = 0;",
 )
+RESETS_THE_GPU_ON_SELECT: Edit = (
+    "    the_world.frames++;",
+    "    the_world.frames++;\n    if (hidKeysHeld() & KEY_SELECT)\n        GSPGPU_ResetGpuCore();",
+)
+"""It hangs at what it draws next, without the registers that the reset clears."""
 
 
 @pytest.fixture(scope="module")
@@ -47,6 +55,11 @@ def heavier(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(scope="module")
 def crashes(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build(tmp_path_factory.mktemp("crashes"), CRASHES_ON_SELECT)
+
+
+@pytest.fixture(scope="module")
+def hangs(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build(tmp_path_factory.mktemp("hangs"), RESETS_THE_GPU_ON_SELECT)
 
 
 @pytest.fixture
@@ -121,6 +134,29 @@ async def test_a_crashed_game_goes_on_with_the_fix(game: Probe, first: Path, cra
     await asyncio.sleep(0.5)
     assert await game.crash_report() is None
     assert await frames_of(game) > crashed
+
+
+@pytest.mark.parametrize("starts_over", [False, True])
+async def test_a_gpu_that_hung_draws_again(
+    game: Probe, first: Path, hangs: Path, *, starts_over: bool
+) -> None:
+    reloader = await Reloader.attach(game, await title_of(game))
+    await reloader.load(hangs)
+    await press_select(game)
+    report = await game.crash_report()
+    assert report is not None
+    assert report.kind is CrashKind.GPU_HANG
+
+    if starts_over:
+        await reloader.start_over(first)
+    else:
+        await reloader.load(first)
+
+    await asyncio.sleep(HANG_SECONDS)
+    assert await game.crash_report() is None
+    before = await frames_of(game)
+    await asyncio.sleep(0.5)
+    assert await frames_of(game) > before
 
 
 async def test_the_game_starts_over_out_of_a_crash(game: Probe, first: Path, crashes: Path) -> None:
