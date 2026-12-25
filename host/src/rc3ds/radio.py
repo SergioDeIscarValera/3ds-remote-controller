@@ -9,10 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import socket
+import time
+from collections.abc import Iterator
+
+from rc3ds.places import make_private, place
 
 PERIOD = 0.15
 _DISCARD = 9
+_SILENT = "silent"
 
 
 async def keep_awake(address: str) -> None:
@@ -20,9 +26,32 @@ async def keep_awake(address: str) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as radio:
         radio.setblocking(False)
         while True:
-            with contextlib.suppress(OSError):
-                radio.sendto(b"", (address, _DISCARD))
+            if not _silent(address):
+                with contextlib.suppress(OSError):
+                    radio.sendto(b"", (address, _DISCARD))
             await asyncio.sleep(PERIOD)
+
+
+@contextlib.contextmanager
+def silence(address: str, seconds: float) -> Iterator[None]:
+    """Has all programs of this user let the radio of a console sleep while the block runs, for
+    so many seconds at most."""
+    word = place(address, _SILENT)
+    make_private(word.parent)
+    word.touch()
+    until = time.time() + seconds
+    os.utime(word, (until, until))
+    try:
+        yield
+    finally:
+        word.unlink(missing_ok=True)
+
+
+def _silent(address: str) -> bool:
+    try:
+        return place(address, _SILENT).stat().st_mtime > time.time()
+    except OSError:
+        return False
 
 
 class Vigil:
