@@ -15,4 +15,9 @@ uint32_t rc3ds_show_screens(rc3ds_screens_reader read, void *reader, bool betwee
 uint32_t rc3ds_show_framebuffers(const GSPGPU_CaptureInfo *framebuffers, rc3ds_screens_reader read,
                                  void *reader, bool between_frames);
 
+/* Has the processor read what the GPU drew there, and tells where the picture is. Returns false
+   when it cannot be read. */
+bool rc3ds_look_at_framebuffer(const GSPGPU_CaptureInfoEntry *framebuffer, gfxScreen_t screen,
+                               rc3ds_screen *picture);
+
 #endif
