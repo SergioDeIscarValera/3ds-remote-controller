@@ -27,6 +27,7 @@ LOOKS_OR_GOES_ON = {
     "LiveInfoRequest", "MemoryReadRequest", "MemoryDigestRequest", "RecordingStopRequest",
     "RecordingStatusRequest", "ProfileStopRequest", "SlowestFrameRequest", "RecordingKeepRequest",
     "StopsStatusRequest", "StopsGoOnRequest", "ScreenChangesRequest", "FramesReadRequest",
+    "BurstRequest", "BurstPictureRequest",
 }  # fmt: skip
 
 

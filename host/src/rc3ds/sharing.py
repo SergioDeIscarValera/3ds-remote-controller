@@ -22,6 +22,8 @@ from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
+    BurstPictureRequest,
+    BurstPictureResponse,
     ErrorResponse,
     FileWriteAbortRequest,
     FileWriteBeginRequest,
@@ -178,6 +180,8 @@ class Sharing:
             return self._picture(guest, kind, payload, _start_of_changes)
         if kind == ScreenshotRequest.TYPE:
             return self._picture(guest, kind, payload, _start_of_screenshot)
+        if kind == BurstPictureRequest.TYPE:
+            return self._picture(guest, kind, payload, _start_of_burst_picture)
         return self._connection.forward(kind, payload)
 
     async def _greet(self) -> _Reply:
@@ -210,6 +214,11 @@ def _start_of_changes(reply: bytes) -> tuple[bytes, int]:
     """What of the block came with the reply, and the size of it all."""
     changes = ScreenChangesResponse.decode(reply)
     return changes.data, changes.size
+
+
+def _start_of_burst_picture(reply: bytes) -> tuple[bytes, int]:
+    picture = BurstPictureResponse.decode(reply)
+    return picture.data, picture.size
 
 
 def _start_of_screenshot(reply: bytes) -> tuple[bytes, int]:

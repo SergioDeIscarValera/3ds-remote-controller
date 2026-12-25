@@ -63,6 +63,8 @@ enum {
     RC3DS_TYPE_STOPS_GO_ON = 157,
     RC3DS_TYPE_SCREEN_CHANGES = 158,
     RC3DS_TYPE_FRAMES_READ = 159,
+    RC3DS_TYPE_BURST = 160,
+    RC3DS_TYPE_BURST_PICTURE = 161,
 };
 
 enum {
@@ -98,6 +100,11 @@ enum {
 enum {
     RC3DS_SCREENSHOT_ENCODING_RAW = 0,
     RC3DS_SCREENSHOT_ENCODING_LZ4_DELTA = 1,
+};
+
+enum {
+    RC3DS_SCREEN_TOP = 0,
+    RC3DS_SCREEN_BOTTOM = 1,
 };
 
 enum {
@@ -617,6 +624,33 @@ typedef struct {
     rc3ds_span frames;
 } rc3ds_frames_read_response;
 
+typedef struct {
+    uint8_t screen;
+    uint16_t pictures;
+    uint32_t quiet_ms;
+} rc3ds_burst_request;
+
+typedef struct {
+    uint8_t format;
+    uint16_t width;
+    uint16_t height;
+    uint16_t pictures;
+    uint32_t presented;
+    uint8_t began;
+    uint8_t hurried;
+} rc3ds_burst_response;
+
+typedef struct {
+    uint16_t index;
+} rc3ds_burst_picture_request;
+
+typedef struct {
+    uint32_t number;
+    uint32_t us;
+    uint32_t size;
+    rc3ds_span data;
+} rc3ds_burst_picture_response;
+
 extern const rc3ds_layout RC3DS_DIRECTORY_ENTRY_LAYOUT;
 extern const rc3ds_layout RC3DS_INPUT_STEP_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAME_SAMPLE_LAYOUT;
@@ -735,8 +769,12 @@ extern const rc3ds_layout RC3DS_SCREEN_CHANGES_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAMES_READ_REQUEST_LAYOUT;
 extern const rc3ds_layout RC3DS_FRAMES_READ_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_BURST_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_BURST_RESPONSE_LAYOUT;
+extern const rc3ds_layout RC3DS_BURST_PICTURE_REQUEST_LAYOUT;
+extern const rc3ds_layout RC3DS_BURST_PICTURE_RESPONSE_LAYOUT;
 
-#define RC3DS_LAYOUT_COUNT 118
+#define RC3DS_LAYOUT_COUNT 122
 extern const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT];
 
 #endif
