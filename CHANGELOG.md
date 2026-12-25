@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0, 2026-12-25
+
+Frames in a row, as the player sees them, and variables that are read without stopping the game. Install the new agent and build a game again with this version's probe.
 
 ### Probe and host
 
