@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rc3ds import (
     blame,
+    burst,
     cia,
     crash,
     deploy,
@@ -118,7 +119,8 @@ same frames again with the same input. show_frames puts several frames in one im
 how things move, and film_game makes a video of them. A reload_game in between shows whether a
 fix holds. profile_game times the functions of the frames to come, or of a recorded
 one: at="slowest" shows what made the worst frame slow. blame_variable names the
-line of the source that last changed a variable, which finds who broke it. debug_game
+line of the source that last changed a variable, which finds who broke it. burst_frames
+shows a flicker as the player sees it, without a recording. debug_game
 runs GDB commands on the game, which go backwards too: from a crash, "watch pointer" and
 "reverse-continue" stop where the pointer was last set."""
 
@@ -1203,6 +1205,33 @@ async def show_frames(
         return [
             TextContent(type="text", text=film.describe_strip(shown)),
             Image(data=screens.png(shown.image), format="png"),
+        ]
+
+
+@server.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True))
+async def burst_frames(
+    count: Annotated[
+        int, Field(ge=1, le=burst.MOST_FRAMES, description="how many frames in a row")
+    ] = burst.DEFAULT_FRAMES,
+    quiet_seconds: Annotated[
+        float,
+        Field(ge=0, le=burst.MOST_QUIET, description="how long to leave the console alone before"),
+    ] = burst.DEFAULT_QUIET,
+    screen: burst.ScreenName = "top",
+    host: Host = None,
+) -> list[TextContent | Image]:
+    """See frames in a row that the game presents while nobody talks to the console.
+
+    For something that flickers or goes missing in some frames: a screenshot shows one frame, and
+    what the host asks takes time from the game, which can change how often it happens. The game
+    needs no recording. Bring it to the place first; nothing else may use the console meanwhile,
+    such as the studio.
+    """
+    async with _game(host) as (probe, _):
+        taken = await burst.take(probe, frames=count, quiet=quiet_seconds, screen=screen)
+        return [
+            TextContent(type="text", text=burst.describe(taken)),
+            Image(data=screens.png(taken.image()), format="png"),
         ]
 
 

@@ -43,6 +43,7 @@ TOOLS = {
     "film_game",
     "profile_game",
     "blame_variable",
+    "burst_frames",
     "debug_game",
     "replay_game",
 }
