@@ -9,6 +9,7 @@
 ### Fixed
 
 - Reading or changing a variable no longer stops the game while it does. To tell which build runs, each `rc3ds peek` and `poke`, and each tool for variables, had the console read all of the game's constants at once, ahead of the game: 0.66 s with 13.8 MB of models and textures in them. A game built with this version's probe carries a stamp of its build, of 20 bytes, that is read instead. In one built before, the constants are read 32 KB at a time.
+- A pause asked for while a loop of the recording goes back to its start holds the game. The game could go on running instead, and `rewind` and `pause` told that it was set to run freely.
 
 ## 0.5.2, 2026-12-25
 
