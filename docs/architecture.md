@@ -212,7 +212,7 @@ An install, a launch and the return to the agent cost [12.5 s](research.md#bench
 
 | Concern | How |
 |---|---|
-| What changed | The host reads both ELFs and compares each function and constant without the addresses in it, which move from build to build. A digest of the running code tells which build runs |
+| What changed | The host reads both ELFs and compares each function and constant without the addresses in it, which move from build to build. The linker stamps each build, and a digest of the stamp and the code of the running game tells which one it is. The console works it out 32 KB at a time, as it goes ahead of the game. A game built without a stamp has all of its constants compared too, which takes seconds with several MB of models in them |
 | Link | Each changed function is linked at a new address, against the addresses of the build the game started from. That build keeps its place and its variables for as long as the process lives, and every reload starts again from it |
 | Jump | The old function's first instruction becomes a branch to an island beside the game's code, which jumps to the new one. There is room for 2048. An ARM branch reaches 32 MiB, and the heap lies further away. The old address stays the function's address, so callbacks and tables that hold it reach the new code |
 | Memory | New code goes to an arena in the game's heap, 64 KiB at a time, mapped with execute permission by `svcControlProcessMemory`. The game's own code is written through the uncached mapping of the physical memory that Luma3DS gives every process, so its pages keep their permission and a stray write of the game still faults |

@@ -77,7 +77,7 @@ void game_recording_frame(void)
         return;
     rc3ds_recorder_order order = start_frame();
     if (order == RC3DS_RECORDER_GO_BACK) {
-        go(rc3ds_recorder_loop_start(&recording.recorder), RC3DS_PACER_FREE);
+        go(rc3ds_recorder_loop_start(&recording.recorder), RC3DS_PACER_AS_TOLD);
         order = start_frame();
     }
     if (order == RC3DS_RECORDER_KEEP)

@@ -341,7 +341,7 @@ void ctr_recording_frame(uint32_t frame)
         return;
     case RC3DS_RECORDER_GO_BACK:
         recording.destination = rc3ds_recorder_loop_start(recording.recorder);
-        recording.to_run = RC3DS_PACER_FREE;
+        recording.to_run = RC3DS_PACER_AS_TOLD;
         if (recording.destination != NULL)
             go_on_another_stack();
         return;

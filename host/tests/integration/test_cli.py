@@ -70,6 +70,15 @@ def test_install_with_launch_starts_the_title(
     assert events(simulator_state)[-1] == f"launch {TITLE_ID:016x}"
 
 
+def test_a_title_that_is_not_installed_is_not_launched(
+    simulator_port: int, simulator_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(simulator_port, "launch", f"{0:016X}") == 1
+
+    assert "could not launch the title: is it installed?" in capsys.readouterr().err
+    assert not (simulator_state / "events.log").exists()
+
+
 def test_install_and_launch_can_hold_the_game_at_its_first_frame(
     simulator_port: int, simulator_state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

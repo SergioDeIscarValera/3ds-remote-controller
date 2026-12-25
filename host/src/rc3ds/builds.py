@@ -1,8 +1,9 @@
 """The ELFs of the builds this host has put on a console, by title.
 
 A game that runs is compared with the build it started from, which the project's own
-build has usually overwritten by then. The console works out the CRC-32 of the running
-game's code and constants, which tell which build it is.
+build has usually overwritten by then. The linker stamps each build, and the console works
+out the CRC-32 of the stamp and the code of the running game, which tell which build it is. A
+game without a stamp has all of its constants compared instead.
 """
 
 from __future__ import annotations
@@ -16,12 +17,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from rc3ds.connection import RemoteError
-from rc3ds.image import Image, ImageError
+from rc3ds.image import Contents, Image, ImageError
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import ErrorCode
 
-CODE_ADDRESS = 0x00100000
-"""Where the system puts every game's code."""
+_PIECE_SIZE = 0x8000
+"""How much the console reads at once, ahead of the game: that takes it 1.6 ms."""
 MOST_BUILDS = 12
 """How many builds of a title are kept; the ones used longest ago go first."""
 _MOST_READ = 6
@@ -69,13 +70,11 @@ class Builds:
 
     async def running(self, probe: Probe) -> Image | None:
         """The build that the console runs, when it is one of these."""
-        digests: dict[int, int | None] = {}
+        memory = _Memory(probe)
         for path in reversed(self._by_age()):
-            _, code, length = (int(part, 16) for part in path.stem.split("-"))
-            if length not in digests:
-                digests[length] = await _digest(probe, CODE_ADDRESS, length)
-            if digests[length] == code and await _has_constants(probe, image := _read(path)):
-                return image
+            with contextlib.suppress(ImageError):
+                if await memory.is_of(Contents.read(path)):
+                    return _read(path)
         return None
 
     def _by_age(self) -> list[Path]:
@@ -109,21 +108,38 @@ def keep_build(cia: Path, title_id: int) -> None:
         Builds(title_id).keep(elf)
 
 
-async def _has_constants(probe: Probe, image: Image) -> bool:
-    for segment in image.segments:
-        if segment.writable or segment.executable:
-            continue
-        digest = await _digest(probe, segment.address, len(segment.data))
-        if digest != zlib.crc32(segment.data):
+class _Memory:
+    """What a running game has in memory."""
+
+    def __init__(self, probe: Probe) -> None:
+        self._probe = probe
+        self._digests: dict[tuple[int, int], int | None] = {}
+
+    async def is_of(self, build: Contents) -> bool:
+        """The code is compared even with a stamp, as a reload may have changed it since."""
+        if build.stamp is not None and not await self._has(build.stamp.address, build.stamp.data):
             return False
-    return True
+        for segment in build.segments:
+            fixed = segment.executable or (build.stamp is None and not segment.writable)
+            if fixed and not await self._has(segment.address, segment.data):
+                return False
+        return True
 
+    async def _has(self, address: int, data: bytes) -> bool:
+        for at in range(0, len(data), _PIECE_SIZE):
+            piece = data[at : at + _PIECE_SIZE]
+            if await self._digest(address + at, len(piece)) != zlib.crc32(piece):
+                return False
+        return True
 
-async def _digest(probe: Probe, address: int, size: int) -> int | None:
-    """None when the game has no such memory."""
-    try:
-        return await probe.digest_memory(address, size)
-    except RemoteError as error:
-        if error.code is ErrorCode.INVALID_ARGUMENT:
-            return None
-        raise
+    async def _digest(self, address: int, size: int) -> int | None:
+        """None when the game has no such memory."""
+        place = address, size
+        if place not in self._digests:
+            try:
+                self._digests[place] = await self._probe.digest_memory(address, size)
+            except RemoteError as error:
+                if error.code is not ErrorCode.INVALID_ARGUMENT:
+                    raise
+                self._digests[place] = None
+        return self._digests[place]

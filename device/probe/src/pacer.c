@@ -87,7 +87,8 @@ void rc3ds_pacer_place(rc3ds_pacer *pacer, uint32_t started, uint32_t to_run)
 {
     atomic_store(&pacer->held, false);
     atomic_store(&pacer->started, started);
-    order(pacer, to_run, false);
+    if (to_run != RC3DS_PACER_AS_TOLD)
+        order(pacer, to_run, false);
 }
 
 /* Read in the order the game writes them backwards: to_run, then held, then

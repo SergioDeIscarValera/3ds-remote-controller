@@ -30,6 +30,8 @@ LDFLAGS += -Wl,--wrap=aptMainLoop,--wrap=socInit,--wrap=socExit,--wrap=consoleIn
            -Wl,--wrap=ndspChnWaveBufAdd,--wrap=gspInit,--wrap=svcCreateEvent \
            -Wl,--wrap=svcMapMemoryBlock \
            -Wl,--wrap=gspPresentBuffer
+# Tells the builds of a game apart, so that the host need not read all of its constants.
+LDFLAGS += -Wl,--build-id=sha1
 
 ifeq ($(RC3DS_RELOAD),yes)
 RC3DS_RELOAD_FLAGS := -fno-inline-functions-called-once -fno-section-anchors \

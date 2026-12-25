@@ -29,6 +29,9 @@ build_c first.elf
 build_c second.elf -DCHANGED
 build_c wider.elf -DCHANGED -DWIDER
 build_c loop.elf -DLOOPS_DIFFERENTLY
+build_c stamped.elf -Wl,--build-id=sha1
+build_c stamped_second.elf -DCHANGED -Wl,--build-id=sha1
+build_c stamped_again.elf -Wl,--build-id=0x0123456789abcdef0123456789abcdef01234567
 build_cpp objects.elf
 build_cpp objects_changed.elf -DCHANGED
 build_cpp objects_edited.elf -DEDITED
