@@ -13,6 +13,7 @@ from rc3ds.image import Image, Item, Key, Relocation
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import Role
+from rc3ds.relink import Relink
 from rc3ds.reload import Reloader, ReloadError
 from tests.integration.test_scenarios import consoles_come_back
 from tests.machine import HEAP, ISLANDS, ISLANDS_SIZE, RELOAD_GAMES, Machine, game
@@ -21,6 +22,7 @@ from tests.test_cia import build_cia
 GAME = 0x000400000F3D5B00
 FIRST = RELOAD_GAMES / "first.elf"
 SECOND = RELOAD_GAMES / "second.elf"
+STAMPED = RELOAD_GAMES / "stamped.elf"
 ARENA = HEAP + 0x8000
 
 
@@ -123,6 +125,77 @@ async def test_the_build_that_runs_is_recognised_among_those_known(probe: Probe)
 
     assert running is not None
     assert running.digest == game("first").digest
+
+
+@pytest.fixture
+def digested(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """How much the console was asked to read each time, to compare it."""
+    sizes = []
+    digest = Probe.digest_memory
+
+    async def noted(probe: Probe, address: int, size: int) -> int:
+        sizes.append(size)
+        return await digest(probe, address, size)
+
+    monkeypatch.setattr(Probe, "digest_memory", noted)
+    return sizes
+
+
+async def test_a_game_is_compared_in_pieces_that_do_not_hold_it_up(
+    probe: Probe, digested: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("rc3ds.builds._PIECE_SIZE", 64)
+    builds = Builds(GAME)
+    builds.keep(FIRST)
+
+    assert await builds.running(probe) is not None
+
+    fixed = [each for each in game("first").segments if not each.writable]
+    assert max(digested) == 64
+    assert sum(digested) == sum(len(each.data) for each in fixed)
+
+
+class TestStamped:
+    """A game whose builds the linker stamped."""
+
+    @pytest.fixture
+    def simulator_state(self, tmp_path: Path) -> Path:
+        shutil.copy(STAMPED, tmp_path / "game.elf")
+        return tmp_path
+
+    async def test_its_constants_are_not_read(self, probe: Probe, digested: list[int]) -> None:
+        builds = Builds(GAME)
+        for name in ("stamped", "stamped_second", "stamped_again", "second"):
+            builds.keep(RELOAD_GAMES / f"{name}.elf")
+
+        running = await builds.running(probe)
+
+        assert running is not None
+        assert running.stamp is not None
+        assert running.stamp == game("stamped").stamp
+        stamp, code, other_code = (
+            len(running.stamp.data),
+            len(running.code.data),
+            len(game("second").code.data),
+        )
+        assert set(digested) == {stamp, code, other_code}
+
+    async def test_another_stamp_alone_changes_nothing(self, probe: Probe) -> None:
+        reloader = await Reloader.attach(probe, GAME, known=STAMPED)
+
+        done = await reloader.load(RELOAD_GAMES / "stamped_again.elf")
+
+        assert not done
+        assert done.size == 0
+
+    async def test_a_change_is_the_same_as_without_stamps(self, probe: Probe) -> None:
+        reloader = await Reloader.attach(probe, GAME, known=STAMPED)
+
+        done = await reloader.load(RELOAD_GAMES / "stamped_second.elf")
+
+        relink = Relink(game("first"), game("second"))
+        assert names(done.edited) == names(relink.edited)
+        assert names(done.added) == names(relink.added)
 
 
 async def test_a_game_of_an_unknown_build_is_left_alone(probe: Probe) -> None:

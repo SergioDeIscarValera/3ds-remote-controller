@@ -6,6 +6,10 @@
 
 - `rc3ds burst` and the tool `burst_frames` show frames in a row as the player sees them, for a flicker that a screenshot shows only by chance. The host asks once and falls silent, so it takes no time from the game. The game keeps its next frames whole, as many as its heap leaves room for, and sends them afterwards. It has to be built again with this version's probe, but needs no recording.
 
+### Fixed
+
+- Reading or changing a variable no longer stops the game while it does. To tell which build runs, each `rc3ds peek` and `poke`, and each tool for variables, had the console read all of the game's constants at once, ahead of the game: 0.66 s with 13.8 MB of models and textures in them. A game built with this version's probe carries a stamp of its build, of 20 bytes, that is read instead. In one built before, the constants are read 32 KB at a time.
+
 ## 0.5.2, 2026-12-25
 
 A GPU that hangs is told as a crash and brought back, without a restart of the console. Build a game again with this version's probe. The agent has no change.
