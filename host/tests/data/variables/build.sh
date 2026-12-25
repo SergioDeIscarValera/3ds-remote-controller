@@ -17,3 +17,4 @@ build() {
 
 build game.elf
 build later.elf -DLATER
+build twice.elf other.cpp

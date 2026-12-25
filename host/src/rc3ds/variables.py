@@ -10,6 +10,7 @@ import asyncio
 import math
 import re
 import struct
+from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePath
@@ -127,8 +128,15 @@ class Variables:
         return self._code() != self._made_for
 
     def names(self) -> list[str]:
-        """The game's own variables, without those of its libraries."""
-        return sorted({each.name for unit in self._own_units() for each in unit.variables()})
+        """The game's own variables, without those of its libraries. One that several files
+        have comes with its file."""
+        own = [each for unit in self._own_units() for each in unit.variables()]
+        places: dict[str, set[int]] = defaultdict(set)
+        for each in own:
+            places[each.name].add(each.address)
+        return sorted(
+            {each.name if len(places[each.name]) == 1 else _with_file(each) for each in own}
+        )
 
     async def lines(self, expressions: Collection[str]) -> AsyncIterator[str]:
         """NAME = VALUE for each, or for all of the game's own, cut short, when none is named."""
@@ -227,17 +235,19 @@ class Variables:
     def _variable(self, name: str, file: str | None) -> Variable:
         """The game's own before a library's, and one with exactly this name before a static
         of a function."""
-        units = sorted(self._dwarf.units, key=lambda unit: not unit.is_the_games)
-        for unit in units:
-            if file is not None and PurePath(unit.file).name != file:
-                continue
-            candidates = unit.variables()
-            for each in candidates:
-                if each.name == name:
-                    return each
-            for each in candidates:
-                if each.name.endswith(f"::{name}"):
-                    return each
+        units = [unit for unit in self._dwarf.units if file in (None, PurePath(unit.file).name)]
+        for the_games in (True, False):
+            candidates = [
+                each
+                for unit in units
+                if unit.is_the_games is the_games
+                for each in unit.variables()
+            ]
+            found = [each for each in candidates if each.name == name] or [
+                each for each in candidates if each.name.endswith(f"::{name}")
+            ]
+            if found:
+                return _the_only(found, name)
         where = "" if file is None else f" in {file}"
         raise VariableError(f"the game has no variable {name}{where}")
 
@@ -408,6 +418,17 @@ def _number(text: str, kind: Base | Enumeration | Pointer) -> int:
     if len(text) == 3 and text[0] == text[2] == "'":
         return ord(text[1])
     return _integer(text)
+
+
+def _with_file(variable: Variable) -> str:
+    return f"{PurePath(variable.file).name}:{variable.name}"
+
+
+def _the_only(found: list[Variable], name: str) -> Variable:
+    ways = sorted({_with_file(each) for each in found})
+    if len(ways) > 1 and len({each.address for each in found}) > 1:
+        raise VariableError(f"there are several {name}: write {' or '.join(ways)}")
+    return found[0]
 
 
 def _integer(text: str) -> int:

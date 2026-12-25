@@ -76,6 +76,33 @@ def test_names_are_those_of_the_source(game: Variables) -> None:
     ]
 
 
+@pytest.fixture
+def twice() -> Variables:
+    """A game with some names in two files."""
+    elf = DATA / "variables" / "twice.elf"
+    memory = Memory(Image.read(elf))
+    return Variables(cast(Probe, memory), Dwarf.read(elf), lambda address: address)
+
+
+async def test_a_name_that_two_files_have_takes_its_file(twice: Variables) -> None:
+    with pytest.raises(VariableError, match=r"write game\.cpp:tiles or other\.cpp:tiles"):
+        await twice.show("tiles")
+    with pytest.raises(VariableError, match=r"game\.cpp:update::count or other\.cpp:again::count"):
+        await twice.set("count", "1")
+
+    assert await twice.show("other.cpp:tiles") == "{7, 8}"
+    assert await twice.show("again::count") == "3"
+    assert await twice.show("update::count") == "10"
+
+
+async def test_the_list_tells_the_file_of_a_name_that_two_have(twice: Variables) -> None:
+    names = twice.names()
+
+    assert {"game.cpp:tiles", "other.cpp:tiles", "title"} <= set(names)
+    assert "tiles" not in names
+    assert "other.cpp:tiles = {7, 8}" in [line async for line in twice.lines([])]
+
+
 @pytest.mark.parametrize(
     ("expression", "value"),
     [
