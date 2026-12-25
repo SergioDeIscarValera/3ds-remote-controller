@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- Reading or changing a variable no longer stops the game while it does. To tell which build runs, each `rc3ds peek` and `poke`, and each tool for variables, had the console read all of the game's constants at once, ahead of the game: 0.67 s with 13.8 MB of models and textures in them. A game built with this version's probe carries a stamp of its build, of 20 bytes, that is read instead. In one built before, the constants are read 32 KB at a time.
+- Reading or changing a variable no longer stops the game while it does. To tell which build runs, each `rc3ds peek` and `poke`, and each tool for variables, had the console read all of the game's constants at once, ahead of the game: 0.67 s with 13.8 MB of models and textures in them. A game built with this version's probe carries a stamp of its build, of 20 bytes, that is read instead. In one built before, the constants are read 32 KB at a time: the game goes on, but each `peek` takes 3 s instead of 0.7 s, until the game is built again.
 - A pause asked for while a loop of the recording goes back to its start holds the game. The game could go on running instead, and `rewind` and `pause` told that it was set to run freely.
 - `peek`, `poke` and the tools for variables no longer take the first of several variables with one name, which changed another than the one meant. They tell how to write each, as in `main.c:world`, and the list of all of them does too.
 - The agent refuses to launch a title that is not installed. The system ended the agent, showed that the SD card had been removed and waited for someone to restart the console. This needs the new agent.
