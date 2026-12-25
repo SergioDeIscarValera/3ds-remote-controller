@@ -38,6 +38,10 @@ A game that is being recorded can leave the crash and be looked at on its way th
 
 Video memory, files, the network and the game's own threads do not go back. A replay that asks for the time or the input in another way than was recorded is reported with the frame where it strayed: a fix may do so on purpose.
 
+## A flicker
+
+When the player sees something flicker or go missing, bring the game to the place and call `burst_frames()`. It leaves the console alone for a while and then shows frames in a row as the player sees them: a screenshot shows one, and what the host asks takes time from the game, which can change how often it happens. Nothing else may use the console meanwhile, such as the studio. To tell whether a fix holds, take a burst of the same place with and without it.
+
 ## Fix it while it waits
 
 Within the 30 s, change the code, build the ELF and call `reload_game(elf=...)`. The game goes on from the start of the frame that crashed, with the new code and the state it had, so the fix is tried in the very situation that broke. Too late, or a fix that cannot go in place: `run_game(elf=...)` starts the game over, also out of a crash.

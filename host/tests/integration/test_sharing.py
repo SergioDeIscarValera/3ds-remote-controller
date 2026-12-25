@@ -14,6 +14,7 @@ import pytest
 from rc3ds import cli, session, sharing
 from rc3ds.agent import Agent
 from rc3ds.connection import Connection, ConnectionLostError, RemoteError
+from rc3ds.places import place
 from rc3ds.probe import Probe
 from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
@@ -234,7 +235,7 @@ async def test_only_this_user_reaches_the_shared_connection(
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     (tmp_path / "rc3ds").mkdir(mode=0o775)
     async with await session.connect(HOST, probe_port, "the one") as owner, Sharing(owner):
-        socket = sharing.place(HOST, probe_port, "sock")
+        socket = place(HOST, "sock", probe_port)
         assert stat.S_IMODE(socket.stat().st_mode) == 0o600
         assert stat.S_IMODE(socket.parent.stat().st_mode) == 0o700
 
@@ -242,9 +243,9 @@ async def test_only_this_user_reaches_the_shared_connection(
 async def test_a_socket_that_nobody_serves_is_no_trouble(
     probe_port: int, shared: Connection, tmp_path: Path
 ) -> None:
-    place = sharing.place(HOST, probe_port, "sock")
+    abandoned = place(HOST, "sock", probe_port)
     left = tmp_path / "left"
-    place.rename(left)
-    place.touch()
+    abandoned.rename(left)
+    abandoned.touch()
 
     assert await sharing.join(HOST, probe_port) is None

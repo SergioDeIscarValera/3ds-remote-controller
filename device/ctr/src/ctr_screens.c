@@ -10,6 +10,13 @@
 #define FLUSHED_AT_ONCE 0x4000u
 #define SCREEN_NOT_MAPPED MAKERESULT(RL_PERMANENT, RS_NOTFOUND, RM_APPLICATION, RD_NOT_FOUND)
 
+static uint16_t width_of(gfxScreen_t screen)
+{
+    if (screen == GFX_BOTTOM)
+        return BOTTOM_WIDTH;
+    return gfxIsWide() ? WIDE_TOP_WIDTH : TOP_WIDTH;
+}
+
 static rc3ds_screen described(const GSPGPU_CaptureInfoEntry *screen, uint16_t width)
 {
     return (rc3ds_screen){
@@ -47,16 +54,22 @@ static bool refresh(const rc3ds_screen *screen, bool between_frames)
 uint32_t rc3ds_show_framebuffers(const GSPGPU_CaptureInfo *framebuffers, rc3ds_screens_reader read,
                                  void *reader, bool between_frames)
 {
-    uint16_t top_width = gfxIsWide() ? WIDE_TOP_WIDTH : TOP_WIDTH;
     rc3ds_screens shown = {
-        .top = described(&framebuffers->screencapture[GFX_TOP], top_width),
-        .bottom = described(&framebuffers->screencapture[GFX_BOTTOM], BOTTOM_WIDTH),
+        .top = described(&framebuffers->screencapture[GFX_TOP], width_of(GFX_TOP)),
+        .bottom = described(&framebuffers->screencapture[GFX_BOTTOM], width_of(GFX_BOTTOM)),
         .between_frames = between_frames,
     };
     if (!refresh(&shown.top, between_frames) || !refresh(&shown.bottom, between_frames))
         return (uint32_t)SCREEN_NOT_MAPPED;
     read(reader, &shown);
     return 0;
+}
+
+bool rc3ds_look_at_framebuffer(const GSPGPU_CaptureInfoEntry *framebuffer, gfxScreen_t screen,
+                               rc3ds_screen *picture)
+{
+    *picture = described(framebuffer, width_of(screen));
+    return refresh(picture, false);
 }
 
 uint32_t rc3ds_show_screens(rc3ds_screens_reader read, void *reader, bool between_frames)

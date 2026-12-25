@@ -23,15 +23,26 @@ void ctr_room_open(void)
     mallopt(M_TRIM_THRESHOLD, NEVER_TRIM);
 }
 
-void *ctr_room_take(uint32_t size)
+static void *lower_the_end(const char *expected, uint32_t size)
 {
     uint32_t rounded = (size + PAGE_MASK) & ~PAGE_MASK;
     char *taken = NULL;
     __malloc_lock(_REENT);
-    if (rounded >= size && rounded <= ctr_room_left()) {
+    if ((expected == NULL || expected == fake_heap_end) && rounded >= size &&
+        rounded <= ctr_room_left()) {
         fake_heap_end -= rounded;
         taken = fake_heap_end;
     }
     __malloc_unlock(_REENT);
     return taken;
+}
+
+void *ctr_room_take(uint32_t size)
+{
+    return lower_the_end(NULL, size);
+}
+
+void *ctr_room_extend(void *taken, uint32_t by)
+{
+    return taken != NULL ? lower_the_end(taken, by) : NULL;
 }

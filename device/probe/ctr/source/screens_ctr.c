@@ -1,5 +1,7 @@
 #include "screens_ctr.h"
 
+#include "burst_ctr.h"
+#include "clock_ctr.h"
 #include "frame_job_ctr.h"
 #include "metrics_ctr.h"
 #include "rc3ds/ctr_screens.h"
@@ -20,11 +22,11 @@ typedef struct {
     uint32_t result;
 } screens_look;
 
-/* What the game presented last on each screen, in the entry that newest tells. The display
+/* What the game presented on each screen: the last of count pictures at count % 2. The display
    only shows it from its next refresh on, and so not yet when a step has just ended. */
 static struct {
-    GSPGPU_CaptureInfoEntry framebuffers[2];
-    atomic_uint newest;
+    ctr_presented_picture pictures[2];
+    atomic_uint count;
 } presented[SCREENS];
 
 bool __real_gspPresentBuffer(unsigned screen, unsigned swap, const void *left, const void *right,
@@ -34,26 +36,38 @@ bool __wrap_gspPresentBuffer(unsigned screen, unsigned swap, const void *left, c
                              u32 stride, u32 mode)
 {
     if (screen < SCREENS) {
-        unsigned next = 1 - atomic_load(&presented[screen].newest);
-        presented[screen].framebuffers[next] = (GSPGPU_CaptureInfoEntry){
-            .framebuf0_vaddr = (u32 *)left,
-            .framebuf1_vaddr = (u32 *)right,
-            .format = mode,
-            .framebuf_widthbytesize = stride,
+        unsigned count = atomic_load(&presented[screen].count) + 1;
+        presented[screen].pictures[count % 2] = (ctr_presented_picture){
+            .framebuffer =
+                {
+                    .framebuf0_vaddr = (u32 *)left,
+                    .framebuf1_vaddr = (u32 *)right,
+                    .format = mode,
+                    .framebuf_widthbytesize = stride,
+                },
+            .at = ctr_clock_now(),
         };
-        atomic_store(&presented[screen].newest, next);
+        atomic_store(&presented[screen].count, count);
+        ctr_burst_picture_presented(screen);
     }
     return __real_gspPresentBuffer(screen, swap, left, right, stride, mode);
+}
+
+uint32_t ctr_screens_presented(gfxScreen_t screen, ctr_presented_picture *picture)
+{
+    unsigned count = atomic_load(&presented[screen].count);
+    *picture = presented[screen].pictures[count % 2];
+    return count;
 }
 
 static uint32_t show_presented(rc3ds_screens_reader read, void *reader, bool between_frames)
 {
     GSPGPU_CaptureInfo last;
     for (unsigned screen = 0; screen < SCREENS; screen++) {
-        unsigned newest = atomic_load(&presented[screen].newest);
-        last.screencapture[screen] = presented[screen].framebuffers[newest];
-        if (last.screencapture[screen].framebuf0_vaddr == NULL)
+        ctr_presented_picture picture;
+        if (ctr_screens_presented(screen, &picture) == 0)
             return rc3ds_show_screens(read, reader, between_frames);
+        last.screencapture[screen] = picture.framebuffer;
     }
     return rc3ds_show_framebuffers(&last, read, reader, between_frames);
 }

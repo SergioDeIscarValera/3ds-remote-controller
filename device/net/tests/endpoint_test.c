@@ -114,11 +114,29 @@ static void a_close_after_replies_ends_the_stream_then_gives_up_on_a_silent_host
     close(host);
 }
 
+static void what_hosts_send_is_counted(void)
+{
+    static rc3ds_endpoint endpoint;
+    rc3ds_endpoint_config config = loopback((rc3ds_security){.find_key = no_key, .random = zeros});
+    int host = connect_host(&endpoint, &config);
+    uint32_t heard = rc3ds_endpoint_heard(&endpoint);
+
+    CHECK(heard > 0);
+    rc3ds_endpoint_step(&endpoint, 0);
+    CHECK(rc3ds_endpoint_heard(&endpoint) == heard);
+    CHECK(send(host, "R", 1, 0) == 1);
+    rc3ds_endpoint_step(&endpoint, ACCEPT_WAIT_MS);
+    CHECK(rc3ds_endpoint_heard(&endpoint) == heard + 1);
+    close(host);
+    rc3ds_endpoint_close(&endpoint);
+}
+
 int main(void)
 {
     RUN(an_endpoint_without_session_keys_does_not_open);
     RUN(an_endpoint_that_holds_sessions_opens_on_a_free_port);
     RUN(a_close_after_replies_ends_once_the_host_has_closed);
     RUN(a_close_after_replies_ends_the_stream_then_gives_up_on_a_silent_host);
+    RUN(what_hosts_send_is_counted);
     return check_failures == 0 ? 0 : 1;
 }

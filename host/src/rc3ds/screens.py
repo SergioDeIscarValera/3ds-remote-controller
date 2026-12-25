@@ -161,6 +161,11 @@ def below(images: Sequence[Image]) -> Image:
     )
 
 
+def sheet(images: Sequence[Image], columns: int = 4) -> Image:
+    """Images of one size, from left to right and from the top down."""
+    return below([beside(images[at : at + columns]) for at in range(0, len(images), columns)])
+
+
 def _widened(image: Image, width: int) -> bytes:
     if image.width == width:
         return image.rgb

@@ -715,6 +715,29 @@ Another run had 1 late frame of the 1,441 with up to 13.9 ms, so in both togethe
 
 Five seconds of the example game, 300 frames, took 19.0 s to film, and 12.5 s once the console ran the next frame while the picture of the last was on its way.
 
+### Bursts
+
+On 2026-12-25, on the Old 3DS XL. A game at 30 fps lost, in most frames, the first thing that it drew after turning on the fog. It counted those frames itself, for 3.5 s at a time in the same place, five times under each condition. The figures say whether the host hides such a fault.
+
+| Meanwhile, the host | Frames that lost it |
+|---|---|
+| Sends nothing | 464 of 516, 90 % |
+| Only keeps the radio awake | 459 of 513, 89 % |
+| Asks for state, some 110 times a second | 352 of 515, 68 % |
+| Takes screenshots, one after another | 374 of 517, 72 % |
+| Sends nothing, with the fault fixed | 0 of 314 |
+
+So the radio changes nothing, and requests make the fault rarer but do not hide it. Neither does holding the game: stepped one frame at a time, it lost the same thing in 28 of 30. Bursts showed it missing in 48 of 52 pictures, and in none of 18 with the fix.
+
+| Burst | Result |
+|---|---|
+| Hot reload example at 60 fps, 16 bursts of 16 | All 256 in a row |
+| Time between its pictures | At most 17.0 ms, and 16.9 ms when left alone |
+| Game at 30 fps | At most 33.9 ms, and 34.2 ms when left alone |
+| Room in a game with 5.9 MiB left in its heap | 10 pictures of the top screen |
+
+At first, 2 of 18 bursts at 60 fps had a gap of one picture. Something of the system had kept both the game and the copy waiting for a frame. A burst that loses one now starts over.
+
 ### Large replies
 
 Sealing 16 KB takes 2.6 ms, and the thread that serves goes before the game's main one, so a large reply came out of the frame in course. On 2026-12-23, on the Old 3DS XL, with the example game and a loop that takes a given time in each frame. 3 s of each, over and over: the times of the last 1,024 frames five times a second, or 64 KB of memory, one reading after another.

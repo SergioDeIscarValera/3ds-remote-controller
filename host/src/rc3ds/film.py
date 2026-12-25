@@ -16,13 +16,12 @@ from pathlib import Path
 from rc3ds import metrics, movie, recording
 from rc3ds.probe import REFRESH_SECONDS, Probe
 from rc3ds.recording import RecordingError
-from rc3ds.screens import Image, below, beside
+from rc3ds.screens import Image, sheet
 from rc3ds.screenshot import Mirror, Negative, Screen, Screenshot
 from rc3ds.turns import in_turn
 
 DEFAULT_FRAMES = 300
 MOST_IN_A_STRIP = 24
-_STRIP_COLUMNS = 4
 
 Progress = Callable[[int, int], None]
 
@@ -90,11 +89,7 @@ async def strip(
     await _show(
         probe, stretch, lambda frame, shot: taken.update({frame: shot.image(screen)}), every
     )
-    images = list(taken.values())
-    rows = [
-        beside(images[at : at + _STRIP_COLUMNS]) for at in range(0, len(images), _STRIP_COLUMNS)
-    ]
-    return Strip(below(rows), tuple(taken))
+    return Strip(sheet(list(taken.values())), tuple(taken))
 
 
 async def _stretch(probe: Probe, frames: int, first: int | None) -> Stretch:

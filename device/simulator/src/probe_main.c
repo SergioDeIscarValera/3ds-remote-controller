@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "arguments.h"
+#include "game_burst.h"
 #include "game_memory.h"
 #include "game_recording.h"
 #include "game_stops.h"
@@ -33,22 +34,20 @@
 #define STACK_ADDRESS 0x0FFFFF00u
 #define STACK_WORDS 16u
 
-/* A game that links the probe. Its output is "probe simulator ready" and then
-   "tick N" every 100 ms. It reads input every 10 ms, with no real input, and
-   writes "scan N keys K touch X,Y circle X,Y" whenever what it reads changes.
-   SELECT makes it crash as a data abort at address 0 and Y as a failed
-   assertion; a crashed simulator stops ticking and reading input but keeps
-   serving. Each read of input is a frame; X adds 3 ms of busy work to each,
-   and the wait for requests counts as waiting for the display. Its GPU draws
-   for 1 ms each frame, and its memory reads as fixed figures. Its screens show
-   the test pattern, marked with its frames while it is recorded, and it records "stop" in
-   events.log and exits when stopped. It watches the frames it drew as "frames", the times A was
-   pressed as "a_presses", whether X is on as "busy", 1.5 as "speed", and "title" as "scene" until A
-   is first pressed, then "playing". Paused or stepped, it holds at the start of a frame and goes on
-   serving. A host that changes the game while it runs finds the memory game_memory.h describes; a
-   crashed simulator that is resumed ticks and reads input again, and one that starts over also has
-   its first values. What it watches and that memory can be recorded, and taken back to an earlier
-   frame. */
+/* A game that links the probe. Its output is "probe simulator ready" and then "tick N" every 100
+   ms. It reads input every 10 ms, with no real input, and writes "scan N keys K touch X,Y circle
+   X,Y" whenever what it reads changes. SELECT makes it crash as a data abort at address 0 and Y
+   as a failed assertion; a crashed simulator stops ticking and reading input but keeps serving.
+   Each read of input is a frame; X adds 3 ms of busy work to each, and the wait for requests
+   counts as waiting for the display. Its GPU draws for 1 ms each frame, and its memory reads as
+   fixed figures. Its screens show the test pattern, marked with its frames while it is recorded
+   and in a burst, and it records "stop" in events.log and exits when stopped. It watches the
+   frames it drew as "frames", the times A was pressed as "a_presses", whether X is on as "busy",
+   1.5 as "speed", and "title" as "scene" until A is first pressed, then "playing". Paused or
+   stepped, it holds at the start of a frame and goes on serving. A host that changes the game
+   while it runs finds the memory game_memory.h describes; a crashed simulator that is resumed
+   ticks and reads input again, and one that starts over also has its first values. What it
+   watches and that memory can be recorded, and taken back to an earlier frame. */
 enum { SD_PATH_CAPACITY = 512 };
 
 static void random_bytes(void *context, uint8_t *out, size_t size)
@@ -247,6 +246,7 @@ static void run_frame(simulation *sim)
         crash_on_request(&sim->input, &sim->crashes);
         spend_cpu(&sim->input, &sim->values.busy);
         play(&sim->input, &sim->values);
+        game_burst_presented(sim->values.frames, now_us());
     }
 }
 
@@ -338,6 +338,7 @@ int main(int argc, char **argv)
         .recording = open_recording(&live, &sim.values, &sim.input, &sim.pacer, &sim.crashes),
         .profile = game_trace_open(&live),
         .stops = game_stops_open(),
+        .burst = game_burst_open(&endpoint),
         .files = &files,
     };
     start_over(&sim.pacer, false, &sim.values);
@@ -373,6 +374,7 @@ int main(int argc, char **argv)
         rc3ds_metrics_wait_begin(&sim.metrics, now_us());
         rc3ds_endpoint_step(&endpoint, SCAN_MS);
         do_work_in_its_turn();
+        rc3ds_probe_tend(&probe);
         rc3ds_metrics_wait_end(&sim.metrics, now_us());
         if (rc3ds_crash_happened(&sim.crashes))
             continue;

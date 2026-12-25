@@ -643,6 +643,37 @@ static const rc3ds_field FRAMES_READ_RESPONSE_FIELDS[] = {
 };
 const rc3ds_layout RC3DS_FRAMES_READ_RESPONSE_LAYOUT = {RC3DS_TYPE_FRAMES_READ, 3, FRAMES_READ_RESPONSE_FIELDS};
 
+static const rc3ds_field BURST_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_burst_request, screen)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_burst_request, pictures)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_burst_request, quiet_ms)},
+};
+const rc3ds_layout RC3DS_BURST_REQUEST_LAYOUT = {RC3DS_TYPE_BURST, 3, BURST_REQUEST_FIELDS};
+
+static const rc3ds_field BURST_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U8, offsetof(rc3ds_burst_response, format)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_burst_response, width)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_burst_response, height)},
+    {RC3DS_FIELD_U16, offsetof(rc3ds_burst_response, pictures)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_burst_response, presented)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_burst_response, began)},
+    {RC3DS_FIELD_U8, offsetof(rc3ds_burst_response, hurried)},
+};
+const rc3ds_layout RC3DS_BURST_RESPONSE_LAYOUT = {RC3DS_TYPE_BURST, 7, BURST_RESPONSE_FIELDS};
+
+static const rc3ds_field BURST_PICTURE_REQUEST_FIELDS[] = {
+    {RC3DS_FIELD_U16, offsetof(rc3ds_burst_picture_request, index)},
+};
+const rc3ds_layout RC3DS_BURST_PICTURE_REQUEST_LAYOUT = {RC3DS_TYPE_BURST_PICTURE, 1, BURST_PICTURE_REQUEST_FIELDS};
+
+static const rc3ds_field BURST_PICTURE_RESPONSE_FIELDS[] = {
+    {RC3DS_FIELD_U32, offsetof(rc3ds_burst_picture_response, number)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_burst_picture_response, us)},
+    {RC3DS_FIELD_U32, offsetof(rc3ds_burst_picture_response, size)},
+    {RC3DS_FIELD_REST, offsetof(rc3ds_burst_picture_response, data)},
+};
+const rc3ds_layout RC3DS_BURST_PICTURE_RESPONSE_LAYOUT = {RC3DS_TYPE_BURST_PICTURE, 4, BURST_PICTURE_RESPONSE_FIELDS};
+
 const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_DIRECTORY_ENTRY_LAYOUT,
     &RC3DS_INPUT_STEP_LAYOUT,
@@ -762,4 +793,8 @@ const rc3ds_layout *const RC3DS_LAYOUTS[RC3DS_LAYOUT_COUNT] = {
     &RC3DS_SCREEN_CHANGES_RESPONSE_LAYOUT,
     &RC3DS_FRAMES_READ_REQUEST_LAYOUT,
     &RC3DS_FRAMES_READ_RESPONSE_LAYOUT,
+    &RC3DS_BURST_REQUEST_LAYOUT,
+    &RC3DS_BURST_RESPONSE_LAYOUT,
+    &RC3DS_BURST_PICTURE_REQUEST_LAYOUT,
+    &RC3DS_BURST_PICTURE_RESPONSE_LAYOUT,
 };

@@ -15,8 +15,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import IO, Any, Concatenate, ParamSpec, Protocol, TypeVar
 
-from rc3ds import sharing
 from rc3ds.connection import Connection
+from rc3ds.places import make_private, place
 
 WAIT_SECONDS = 15.0
 _POLL_SECONDS = 0.01
@@ -41,14 +41,14 @@ class TurnError(TimeoutError):
 async def turn(connection: Connection, wait: float = WAIT_SECONDS) -> AsyncIterator[None]:
     """Waits until no other program is at such work on the console, and keeps them waiting
     while the block runs. What the block calls may take the turn again."""
-    place = sharing.place(connection.peer_address, connection.peer_port, "turn")
-    if place in _held.get():
+    held = place(connection.peer_address, "turn", connection.peer_port)
+    if held in _held.get():
         yield
         return
-    sharing.make_private(place.parent)
-    with place.open("w") as lock:
+    make_private(held.parent)
+    with held.open("w") as lock:
         await _take(lock, wait)
-        before = _held.set(_held.get() | {place})
+        before = _held.set(_held.get() | {held})
         try:
             yield
         finally:
