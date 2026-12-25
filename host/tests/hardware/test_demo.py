@@ -8,6 +8,7 @@ import pytest
 
 from rc3ds import cli, discovery, scenario, session, soak, target
 from rc3ds.agent import Agent
+from rc3ds.connection import RemoteError
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
 from rc3ds.protocol.messages import CrashKind, Role
@@ -19,6 +20,9 @@ pytestmark = pytest.mark.hardware
 
 DEMO = 0x000400000F3D5B00
 AGENT = 0x000400000F3D5A00
+NOT_INSTALLED = 0x000400000F3DFF00
+LAST_TO_LAUNCH_ANYTHING = 639
+"""The agent of 0.5.2."""
 
 
 @pytest.fixture(scope="module")
@@ -33,6 +37,18 @@ async def test_the_agent_answers_with_its_title(console: target.Target) -> None:
         hello = await Agent(connection).hello()
 
     assert (hello.role, hello.title_id) == (Role.AGENT, AGENT)
+
+
+async def test_a_title_that_is_not_installed_is_not_launched(console: target.Target) -> None:
+    await back_to_the_agent(console)
+    async with await session.connect(console.address, console.port, "rc3ds hardware") as connection:
+        agent = Agent(connection)
+        if (await agent.hello()).build <= LAST_TO_LAUNCH_ANYTHING:
+            pytest.skip("this agent would leave the console waiting for a restart")
+        with pytest.raises(RemoteError, match="is it installed"):
+            await agent.launch(NOT_INSTALLED)
+
+        assert (await agent.hello()).title_id == AGENT
 
 
 async def test_the_demo_scenarios_pass(

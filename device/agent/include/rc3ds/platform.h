@@ -33,9 +33,10 @@ typedef struct {
     rc3ds_platform_result (*install_finish)(void *context);
     void (*install_abort)(void *context);
     rc3ds_platform_result (*title_delete)(void *context, uint64_t title_id);
-    /* Arranges the jump. It happens when the application leaves its main loop. flags are
-       those of rc3ds/launch.h: a paused title that links the probe holds at the start of
-       its first frame. */
+    /* Arranges the jump. It happens when the application leaves its main loop. Fails when the
+       title is not installed: the system would tell that the SD card was removed, and wait
+       for a restart. flags are those of rc3ds/launch.h: a paused title that links the probe
+       holds at the start of its first frame. */
     rc3ds_platform_result (*title_launch)(void *context, uint64_t title_id, uint8_t flags);
     /* Shows both screens as they are now, as a screen source does. */
     uint32_t (*show_screens)(void *context, rc3ds_screens_reader read, void *reader);
