@@ -30,7 +30,7 @@ static void learn_the_kind(void *context, const rc3ds_screens *shown)
 static void copy(void *context, const rc3ds_screens *shown)
 {
     (void)context;
-    rc3ds_screen_copy(burst.pixels + burst.plan.kept * rc3ds_screen_size(&burst.kind),
+    rc3ds_screen_copy(burst.pixels + (size_t)burst.plan.kept * rc3ds_screen_size(&burst.kind),
                       wanted_of(shown));
 }
 
@@ -42,7 +42,7 @@ static const char *begin(void *context, const rc3ds_burst_request *order)
         burst.order.pictures = ROOM_FOR;
     test_screens_show(NULL, learn_the_kind, NULL);
     free(burst.pixels);
-    burst.pixels = malloc(burst.order.pictures * rc3ds_screen_size(&burst.kind));
+    burst.pixels = malloc((size_t)burst.order.pictures * rc3ds_screen_size(&burst.kind));
     burst.ordered = true;
     burst.begun = false;
     burst.plan = (rc3ds_burst_plan){0};
