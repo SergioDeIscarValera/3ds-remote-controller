@@ -174,7 +174,8 @@ static void handle_title_launch(void *context, const rc3ds_request *request)
     rc3ds_platform_result result = platform->title_launch(
         platform->context, launch.title_id, launch.paused != 0 ? RC3DS_LAUNCH_PAUSED : 0);
     if (result != RC3DS_PLATFORM_OK)
-        rc3ds_request_fail_platform(request, result, "could not launch the title");
+        rc3ds_request_fail_platform(request, result,
+                                    "could not launch the title: is it installed?");
     else
         rc3ds_request_reply(request, &RC3DS_TITLE_LAUNCH_RESPONSE_LAYOUT, NULL);
 }

@@ -127,7 +127,7 @@ static rc3ds_platform_result title_delete(void *context, uint64_t title_id)
 static rc3ds_platform_result title_launch(void *context, uint64_t title_id, uint8_t flags)
 {
     bool paused = (flags & RC3DS_LAUNCH_PAUSED) != 0;
-    if (title_id == 0)
+    if (title_id == 0) /* as the console refuses one that is not installed */
         return POSIX_PLATFORM_REFUSAL;
     posix_platform_state *state = context;
     record(state, "launch %016" PRIx64 "%s", title_id, paused ? " paused" : "");

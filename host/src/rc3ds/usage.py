@@ -23,6 +23,7 @@ from typing import TypeVar
 from urllib.parse import quote
 
 from rc3ds.connection import Connection
+from rc3ds.places import make_private
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.messages import (
     CrashResumeRequest,
@@ -45,7 +46,6 @@ from rc3ds.protocol.messages import (
     TitleDeleteRequest,
     TitleLaunchRequest,
 )
-from rc3ds.sharing import make_private
 
 NAME_VARIABLE = "RC3DS_NAME"
 DEFAULT_MINUTES = 15.0

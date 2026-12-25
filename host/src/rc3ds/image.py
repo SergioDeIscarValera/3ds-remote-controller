@@ -7,6 +7,7 @@ code from one build into the memory of the other.
 
 from __future__ import annotations
 
+import mmap
 import re
 import struct
 import zlib
@@ -27,6 +28,7 @@ _PROGRAM_HEADER_SIZE = 32
 _SYMBOL_SIZE = 16
 _PT_LOAD = 1
 _SHT_SYMTAB = 2
+_SHT_NOTE = 7
 _SHT_REL = 9
 _SHT_INIT_ARRAY = 14
 _SHF_WRITE = 1
@@ -36,6 +38,7 @@ _STT_OBJECT, _STT_FUNC, _STT_FILE, _STT_TLS = 1, 2, 4, 6
 _STB_LOCAL = 0
 _SHN_UNDEFINED = 0
 _FIRST_RESERVED_SECTION = 0xFF00
+_NT_GNU_BUILD_ID = 3
 OFFSET_TABLE = "_GLOBAL_OFFSET_TABLE_"
 _LOCAL_STATIC = re.compile(r"(.+)\.\d+$")
 
@@ -120,6 +123,14 @@ class Segment:
 
 
 @dataclass(frozen=True, slots=True)
+class Stamp:
+    """What the linker marked a build with, which no other has, among its constants."""
+
+    address: int
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
 class _Section:
     kind: int
     flags: int
@@ -159,6 +170,7 @@ class Image:
     """Where the code looks up the places of some thread-local variables."""
     constructors: tuple[int, ...] = ()
     """The functions that run before main, in order."""
+    stamp: Stamp | None = None
 
     @classmethod
     def read(cls, path: Path) -> Image:
@@ -188,6 +200,7 @@ class Image:
         """Where something in the constants starts: an item, or a place some code points to."""
         starts = {item.address for item in self.items}
         starts |= {segment.address + len(segment.data) for segment in self.segments}
+        starts |= {self.stamp.address} if self.stamp is not None else set()
         starts |= {
             target
             for address, (kind, _) in self.relocations.items()
@@ -298,6 +311,26 @@ class Image:
         return digest
 
 
+@dataclass(frozen=True, slots=True)
+class Contents:
+    """What a build has in memory, without what an image tells of it."""
+
+    segments: tuple[Segment, ...]
+    stamp: Stamp | None
+
+    @classmethod
+    def read(cls, path: Path) -> Contents:
+        """Takes far less time than reading the image of a large ELF."""
+        try:
+            with (
+                path.open("rb") as file,
+                mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data,
+            ):
+                return cls(tuple(_segments(data, path)), _stamp(data, _sections(data)))
+        except (OSError, ValueError, struct.error) as error:
+            raise ImageError(f"cannot read {path}: {error}") from None
+
+
 def _is_text(data: bytes) -> bool:
     return all(byte >= 0x20 or byte in b"\t\n\r\x1b" for byte in data)
 
@@ -307,19 +340,15 @@ def _read(path: Path, data: bytes) -> Image:
         raise ImageError(f"{path} is not an ELF file")
     if data[4] != 1 or data[5] != 1 or struct.unpack_from("<H", data, 18)[0] != _ARM:
         raise ImageError(f"{path} is not a 32-bit little-endian ARM ELF, as 3DS games are")
-    entry, programs, headers = struct.unpack_from("<III", data, 24)
-    program_count = struct.unpack_from("<H", data, 44)[0]
-    section_count = struct.unpack_from("<H", data, 48)[0]
-    sections = [
-        _section(data, headers + index * _SECTION_SIZE, path) for index in range(section_count)
-    ]
+    entry = struct.unpack_from("<I", data, 24)[0]
+    sections = _sections(data)
     symbols = list(_symbols(data, sections))
     if not symbols:
         raise ImageError(f"{path} has no symbols: it was stripped")
     relocations = dict(_relocations(data, sections))
     if not relocations:
         raise ImageError(f"{path} has no relocations: link it with -specs=3dsx.specs")
-    segments = tuple(_segments(data, programs, program_count, path))
+    segments = tuple(_segments(data, path))
     relocations = _kept_branches(relocations, segments)
     items = _items(symbols, sections, segments, relocations)
     return Image(
@@ -335,6 +364,7 @@ def _read(path: Path, data: bytes) -> Image:
         ),
         offset_table=_offset_table(data, sections, symbols),
         constructors=tuple(_constructors(data, sections)),
+        stamp=_stamp(data, sections),
     )
 
 
@@ -400,12 +430,29 @@ def _modes(symbols: list[_Symbol], sections: list[_Section]) -> Iterator[tuple[i
         last = mark
 
 
-def _section(data: bytes, at: int, path: Path) -> _Section:
+def _sections(data: bytes | mmap.mmap) -> list[_Section]:
+    headers = struct.unpack_from("<I", data, 32)[0]
+    count = struct.unpack_from("<H", data, 48)[0]
+    return [_section(data, headers + index * _SECTION_SIZE) for index in range(count)]
+
+
+def _stamp(data: bytes | mmap.mmap, sections: list[_Section]) -> Stamp | None:
+    for section in sections:
+        if section.kind == _SHT_NOTE and section.flags & _SHF_ALLOC:
+            note = data[section.offset : section.offset + section.size]
+            if struct.unpack_from("<I", note, 8)[0] == _NT_GNU_BUILD_ID:
+                return Stamp(section.address, note)
+    return None
+
+
+def _section(data: bytes | mmap.mmap, at: int) -> _Section:
     _, kind, flags, address, offset, size, link, info, _, _ = struct.unpack_from("<10I", data, at)
     return _Section(kind, flags, address, offset, size, link, info)
 
 
-def _segments(data: bytes, table: int, count: int, path: Path) -> Iterator[Segment]:
+def _segments(data: bytes | mmap.mmap, path: Path) -> Iterator[Segment]:
+    table = struct.unpack_from("<I", data, 28)[0]
+    count = struct.unpack_from("<H", data, 44)[0]
     for index in range(count):
         kind, offset, address, _, file_size, memory_size, flags = struct.unpack_from(
             "<7I", data, table + index * _PROGRAM_HEADER_SIZE

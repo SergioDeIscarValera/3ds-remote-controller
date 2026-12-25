@@ -15,4 +15,8 @@ void ctr_room_open(void);
 /* Starts at a page and is not cleared. NULL when the game's allocator left no such room. */
 void *ctr_room_take(uint32_t size);
 
+/* Makes room that was taken larger by whole pages and returns where it starts now, which is
+   further down. NULL when more was taken since, or when there is no such room. */
+void *ctr_room_extend(void *taken, uint32_t by);
+
 #endif

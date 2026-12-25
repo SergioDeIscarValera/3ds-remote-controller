@@ -48,6 +48,7 @@
    stdout and stderr are captured from before main, so output written before a
    console exists, or by a game that never opens one, is kept too. */
 
+#include "burst_ctr.h"
 #include "clock_ctr.h"
 #include "crash_ctr.h"
 #include "frame_job_ctr.h"
@@ -316,6 +317,7 @@ static void serve(void *argument)
     while (!atomic_load(&probe.quitting)) {
         int timeout_ms = ctr_spare_busy() ? SPARE_TIMEOUT_MS : STEP_TIMEOUT_MS;
         rc3ds_endpoint_step(&probe.endpoint, timeout_ms);
+        rc3ds_probe_tend(&probe.probe);
     }
 }
 
@@ -337,6 +339,7 @@ static void stop_sockets(void)
 
 static void stop_serving(void)
 {
+    ctr_burst_close();
     ctr_spare_close();
     stop_sockets();
     stop_randomness();
@@ -403,6 +406,7 @@ static void start(void)
         .recording = ctr_recording_port(&probe.pacer),
         .profile = ctr_profile_port(),
         .stops = ctr_stops_port(&probe.pacer, leave_after_crash),
+        .burst = ctr_burst_port(&probe.endpoint, priority),
         .files = &probe.files,
     };
     LightLock_Init(&probe.answering);

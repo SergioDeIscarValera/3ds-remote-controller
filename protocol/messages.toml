@@ -45,6 +45,10 @@ rgba4 = 4
 raw = 0
 lz4_delta = 1
 
+[enums.screen]
+top = 0
+bottom = 1
+
 [records.directory_entry]
 fields = [
     { name = "kind", type = "u8", enum = "entry_kind" },
@@ -445,6 +449,48 @@ response = [
     { name = "height", type = "u16" },
     { name = "between_frames", type = "u8" },
     { name = "stripes", type = "bytes" },
+    { name = "size", type = "u32" },
+    { name = "data", type = "rest" },
+]
+
+# Has a game keep the next pictures that it presents on one screen, one after the other,
+# once nothing came from the network for quiet_ms: what the host asks takes time from the
+# game, which can change what a fault does. What comes before the first picture starts the
+# quiet over. The reply comes once the game has them all, or as many as it has room for, or
+# once another burst takes the place of this one. No pictures only gives up the one under way,
+# and tells what came of it. They are copied in the time that the game leaves over. When it may
+# have drawn over one before that, they start over. After a few of those hurried is 1: the
+# copies went first since, and took the game's time, and one that is lost leaves a gap. presented counts what the game presented there since the request, and
+# began is 0 when the quiet never came.
+[operations.burst]
+type = 160
+request = [
+    { name = "screen", type = "u8", enum = "screen" },
+    { name = "pictures", type = "u16" },
+    { name = "quiet_ms", type = "u32" },
+]
+response = [
+    { name = "format", type = "u8", enum = "pixel_format" },
+    { name = "width", type = "u16" },
+    { name = "height", type = "u16" },
+    { name = "pictures", type = "u16" },
+    { name = "presented", type = "u32" },
+    { name = "began", type = "u8" },
+    { name = "hurried", type = "u8" },
+]
+
+# One of the pictures of the last burst. number is how many the game presented between the
+# first and this one, those that were not kept too, and us how long after the first it did.
+# data starts a block of size bytes, encoded as lz4_delta encodes a screen of its own; read
+# the rest with screenshot_read.
+[operations.burst_picture]
+type = 161
+request = [
+    { name = "index", type = "u16" },
+]
+response = [
+    { name = "number", type = "u32" },
+    { name = "us", type = "u32" },
     { name = "size", type = "u32" },
     { name = "data", type = "rest" },
 ]

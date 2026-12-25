@@ -1,6 +1,7 @@
 #ifndef RC3DS_PROBE_H
 #define RC3DS_PROBE_H
 
+#include "rc3ds/burst.h"
 #include "rc3ds/crash.h"
 #include "rc3ds/file_service.h"
 #include "rc3ds/input.h"
@@ -21,7 +22,7 @@
 
 #define RC3DS_PROBE_ROUTE_COUNT                                                                    \
     (14 + RC3DS_LIVE_ROUTE_COUNT + RC3DS_RECORDING_ROUTE_COUNT + RC3DS_PROFILE_ROUTE_COUNT +       \
-     RC3DS_STOPS_ROUTE_COUNT + RC3DS_FILE_ROUTE_COUNT)
+     RC3DS_STOPS_ROUTE_COUNT + RC3DS_BURST_ROUTE_COUNT + RC3DS_FILE_ROUTE_COUNT)
 
 /* Reads the game's memory now, from the host's thread. */
 typedef struct {
@@ -42,6 +43,7 @@ typedef struct {
     rc3ds_recording_port recording;
     rc3ds_profile_port profile;
     rc3ds_stops_port stops;
+    rc3ds_burst_port burst;
     const rc3ds_file_system *files;
 } rc3ds_probe_config;
 
@@ -55,6 +57,7 @@ typedef struct {
     rc3ds_recording recording;
     rc3ds_profile profile;
     rc3ds_stops_service stops;
+    rc3ds_burst burst;
     rc3ds_file_service files;
     uint8_t text[RC3DS_LOG_CAPACITY];
     rc3ds_state_copy state;
@@ -65,6 +68,9 @@ typedef struct {
 void rc3ds_probe_init(rc3ds_probe *probe, const rc3ds_probe_config *config);
 
 bool rc3ds_probe_stop_requested(rc3ds_probe *probe);
+
+/* Answers what waited for the game. Call it now and then, from the thread that serves. */
+void rc3ds_probe_tend(rc3ds_probe *probe);
 
 /* Answers all that was put off, and abandons a file left half written: the host leaves. */
 void rc3ds_probe_host_leaves(rc3ds_probe *probe);

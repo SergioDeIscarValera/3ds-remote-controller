@@ -2,12 +2,13 @@
 variables, starting over, and going back in a recording, out of a crash too."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 
-from rc3ds import deploy, film, metrics, recording, session, target
+from rc3ds import burst, deploy, film, metrics, recording, session, target
 from rc3ds.image import Key
 from rc3ds.input import parse_steps
 from rc3ds.probe import Probe
@@ -25,6 +26,7 @@ RECORDED_SECONDS = 3.0
 HANG_SECONDS = 3.0
 """Longer than the probe waits for the GPU before it says that it hangs."""
 FILMED_FRAMES = 30
+BURST_QUIET = 1.0
 BEYOND_THE_LAST_FRAME = 0xFFFFFFFF
 """Reads no frames: sending many takes time from the frame that runs."""
 EVENTS_OF_A_PROGRAM = 32
@@ -216,6 +218,18 @@ async def test_a_film_has_the_same_frames_again(game: Probe, tmp_path: Path) -> 
 
     assert films[0].read_bytes() == films[1].read_bytes()
     await game.resume()
+
+
+async def test_bursts_have_every_frame_and_take_nothing_from_the_heap(game: Probe) -> None:
+    before = (await game.memory_status()).heap_used
+
+    for frames in (4, burst.DEFAULT_FRAMES):
+        started = time.monotonic()
+        taken = await burst.take(game, frames=frames, quiet=BURST_QUIET)
+        assert time.monotonic() - started >= BURST_QUIET
+        assert (len(taken.shots), taken.missing, taken.hurried) == (frames, 0, False)
+
+    assert (await game.memory_status()).heap_used == before
 
 
 async def test_a_picture_asked_for_with_a_step_is_of_the_frame_that_ran(game: Probe) -> None:

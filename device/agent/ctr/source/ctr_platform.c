@@ -111,6 +111,10 @@ static rc3ds_platform_result title_delete(void *context, uint64_t title_id)
 static rc3ds_platform_result title_launch(void *context, uint64_t title_id, uint8_t flags)
 {
     ctr_platform_state *state = context;
+    AM_TitleEntry installed;
+    Result found = AM_GetTitleInfo(MEDIATYPE_SD, 1, &title_id, &installed);
+    if (R_FAILED(found))
+        return (rc3ds_platform_result)found;
     memset(deliver_buffer, 0, sizeof deliver_buffer);
     rc3ds_launch_argument_write(rc3ds_own_title_id(), flags, deliver_buffer);
     aptSetChainloader(title_id, MEDIATYPE_SD);

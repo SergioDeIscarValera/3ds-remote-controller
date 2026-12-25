@@ -19,6 +19,7 @@ from typing import get_args
 from rc3ds import (
     blame,
     bootstrap,
+    burst,
     cia,
     crash,
     debugger,
@@ -87,6 +88,7 @@ LOG_POLL_SECONDS = 0.25
 METRICS_MAX_SECONDS = 15.0
 _BEYOND_THE_LAST = 0xFFFFFFFF
 SCREENSHOT_FILE = Path("screenshot.png")
+BURST_FILE = Path("burst.png")
 KIBIBYTE = 1024
 GIBIBYTE = 1024**3
 INTERRUPTED = 130
@@ -523,6 +525,18 @@ async def _film(connection: Connection, arguments: argparse.Namespace) -> None:
         first=arguments.first,
     )
     print(film.describe(done))
+
+
+async def _burst(connection: Connection, arguments: argparse.Namespace) -> None:
+    await _require_probe(connection)
+    taken = await burst.take(
+        Probe(connection),
+        frames=arguments.frames,
+        quiet=arguments.quiet,
+        screen=arguments.screen,
+    )
+    arguments.out.write_bytes(screens.png(taken.image()))
+    print(f"{burst.describe(taken)}\nsaved to {arguments.out}")
 
 
 async def _studio(arguments: argparse.Namespace) -> None:
@@ -1268,6 +1282,45 @@ def _parser() -> argparse.ArgumentParser:
         help="what to film, %(default)s by default",
     )
     filming.set_defaults(run=_film)
+
+    bursting = commands.add_parser(
+        "burst",
+        help="save frames in a row that the game presents while nobody talks to the console",
+        description=(
+            "Shows a flicker as the player sees it, without taking time from the game's frames. "
+            "It asks the game once and falls silent. The game waits until the console was left "
+            "alone for a while, keeps its next frames in memory, whole, and sends them "
+            "afterwards: as many as its heap leaves room for."
+        ),
+    )
+    bursting.add_argument(
+        "out",
+        nargs="?",
+        type=Path,
+        default=BURST_FILE,
+        metavar="FILE",
+        help="PNG file for all of them, side by side; %(default)s by default",
+    )
+    bursting.add_argument(
+        "--frames",
+        type=_count,
+        default=burst.DEFAULT_FRAMES,
+        help=f"how many, at most {burst.MOST_FRAMES}; %(default)s by default",
+    )
+    bursting.add_argument(
+        "--quiet",
+        type=float,
+        default=burst.DEFAULT_QUIET,
+        metavar="SECONDS",
+        help="how long to leave the console alone before; %(default)g by default",
+    )
+    bursting.add_argument(
+        "--screen",
+        choices=get_args(burst.ScreenName),
+        default="top",
+        help="%(default)s by default",
+    )
+    bursting.set_defaults(run=_burst)
 
     profiled = commands.add_parser(
         "profile",

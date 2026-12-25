@@ -10,19 +10,20 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from socket import SOCK_STREAM
 from typing import Self
 
 from rc3ds.connection import Connection
+from rc3ds.places import make_private, place
 from rc3ds.protocol.codec import Message
 from rc3ds.protocol.errors import ProtocolError
 from rc3ds.protocol.frame import HEADER_SIZE, FrameHeader, FrameKind
 from rc3ds.protocol.messages import (
+    BurstPictureRequest,
+    BurstPictureResponse,
     ErrorResponse,
     FileWriteAbortRequest,
     FileWriteBeginRequest,
@@ -58,20 +59,6 @@ _Reply = tuple[int, bytes]
 _SOCKET = "sock"
 
 
-def place(address: str, port: int, kind: str) -> Path:
-    """A file of this user about a console, which its programs find by its address."""
-    base = os.environ.get("XDG_RUNTIME_DIR")
-    if base is None:
-        base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "rc3ds" / f"{address}-{port}.{kind}"
-
-
-def make_private(directory: Path) -> None:
-    """Has a directory of this user exist, which nobody else can look into."""
-    directory.mkdir(parents=True, exist_ok=True)
-    directory.chmod(0o700)
-
-
 async def join(host: str, port: int) -> Connection | None:
     """A connection to the console through the program that shares it, if one does."""
     if sys.platform == "win32":
@@ -82,7 +69,7 @@ async def join(host: str, port: int) -> Connection | None:
         return None
     for address in addresses:
         with contextlib.suppress(OSError):
-            ends = await asyncio.open_unix_connection(place(address, port, _SOCKET))
+            ends = await asyncio.open_unix_connection(place(address, _SOCKET, port))
             return Connection(*ends, peer=(address, port))
     return None
 
@@ -122,7 +109,7 @@ class Sharing:
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
-        self._place = place(connection.peer_address, connection.peer_port, _SOCKET)
+        self._place = place(connection.peer_address, _SOCKET, connection.peer_port)
         self._server: asyncio.Server | None = None
         self._guests: set[_Guest] = set()
 
@@ -193,6 +180,8 @@ class Sharing:
             return self._picture(guest, kind, payload, _start_of_changes)
         if kind == ScreenshotRequest.TYPE:
             return self._picture(guest, kind, payload, _start_of_screenshot)
+        if kind == BurstPictureRequest.TYPE:
+            return self._picture(guest, kind, payload, _start_of_burst_picture)
         return self._connection.forward(kind, payload)
 
     async def _greet(self) -> _Reply:
@@ -225,6 +214,11 @@ def _start_of_changes(reply: bytes) -> tuple[bytes, int]:
     """What of the block came with the reply, and the size of it all."""
     changes = ScreenChangesResponse.decode(reply)
     return changes.data, changes.size
+
+
+def _start_of_burst_picture(reply: bytes) -> tuple[bytes, int]:
+    picture = BurstPictureResponse.decode(reply)
+    return picture.data, picture.size
 
 
 def _start_of_screenshot(reply: bytes) -> tuple[bytes, int]:

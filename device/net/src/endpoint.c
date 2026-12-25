@@ -99,6 +99,7 @@ static void accept_client(rc3ds_endpoint *endpoint)
         .outgoing = endpoint->outgoing,
     };
 
+    atomic_fetch_add(&endpoint->heard, 1);
     endpoint->client = accept(endpoint->listener, NULL, NULL);
     if (endpoint->client < 0) {
         endpoint->client = NO_SOCKET;
@@ -141,6 +142,7 @@ static void serve_client(rc3ds_endpoint *endpoint)
         if (reads > 0 && !is_readable(endpoint->client))
             return;
         ssize_t received = recv(endpoint->client, endpoint->chunk, sizeof endpoint->chunk, 0);
+        atomic_fetch_add(&endpoint->heard, 1);
         if (received <= 0 ||
             !rc3ds_server_feed(&endpoint->server, endpoint->chunk, (size_t)received)) {
             drop_client(endpoint);
@@ -161,9 +163,11 @@ static void answer_discovery(rc3ds_endpoint *endpoint)
         return;
     size_t length =
         rc3ds_discovery_answer(&endpoint->card, query, (size_t)received, endpoint->datagram);
-    if (length > 0)
-        sendto(endpoint->discovery, endpoint->datagram, length, 0, (struct sockaddr *)&sender,
-               sender_length);
+    if (length == 0)
+        return;
+    atomic_fetch_add(&endpoint->heard, 1);
+    sendto(endpoint->discovery, endpoint->datagram, length, 0, (struct sockaddr *)&sender,
+           sender_length);
 }
 
 static bool announces(const rc3ds_endpoint *endpoint)
@@ -213,6 +217,7 @@ bool rc3ds_endpoint_open(rc3ds_endpoint *endpoint, const rc3ds_endpoint_config *
     endpoint->discovery = NO_SOCKET;
     endpoint->client = NO_SOCKET;
     endpoint->next_announce_ms = 0;
+    atomic_init(&endpoint->heard, 0);
     if (config->security.find_key == NULL || config->security.random == NULL)
         return false;
     if (!open_sockets(endpoint))
@@ -274,6 +279,11 @@ bool rc3ds_endpoint_discoverable(const rc3ds_endpoint *endpoint)
 bool rc3ds_endpoint_connected(const rc3ds_endpoint *endpoint)
 {
     return endpoint->client != NO_SOCKET;
+}
+
+uint32_t rc3ds_endpoint_heard(const rc3ds_endpoint *endpoint)
+{
+    return atomic_load(&endpoint->heard);
 }
 
 /* Ends the stream after what was sent, then reads until the host closes its side. */

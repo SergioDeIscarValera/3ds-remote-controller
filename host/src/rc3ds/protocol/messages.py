@@ -43,6 +43,11 @@ class ScreenshotEncoding(IntEnum):
     LZ4_DELTA = 1
 
 
+class Screen(IntEnum):
+    TOP = 0
+    BOTTOM = 1
+
+
 class CrashKind(IntEnum):
     NONE = 0
     PREFETCH_ABORT = 1
@@ -1243,3 +1248,59 @@ class FramesReadResponse(Message):
     start: int
     next: int
     frames: tuple[PacedFrame, ...]
+
+
+class BurstRequest(Message):
+    TYPE: ClassVar[int] = 160
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("screen", FieldType.U8, Screen),
+        Field("pictures", FieldType.U16),
+        Field("quiet_ms", FieldType.U32),
+    )
+
+    screen: Screen
+    pictures: int
+    quiet_ms: int
+
+
+class BurstResponse(Message):
+    TYPE: ClassVar[int] = 160
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("format", FieldType.U8, PixelFormat),
+        Field("width", FieldType.U16),
+        Field("height", FieldType.U16),
+        Field("pictures", FieldType.U16),
+        Field("presented", FieldType.U32),
+        Field("began", FieldType.U8),
+        Field("hurried", FieldType.U8),
+    )
+
+    format: PixelFormat
+    width: int
+    height: int
+    pictures: int
+    presented: int
+    began: int
+    hurried: int
+
+
+class BurstPictureRequest(Message):
+    TYPE: ClassVar[int] = 161
+    FIELDS: ClassVar[tuple[Field, ...]] = (Field("index", FieldType.U16),)
+
+    index: int
+
+
+class BurstPictureResponse(Message):
+    TYPE: ClassVar[int] = 161
+    FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("number", FieldType.U32),
+        Field("us", FieldType.U32),
+        Field("size", FieldType.U32),
+        Field("data", FieldType.REST),
+    )
+
+    number: int
+    us: int
+    size: int
+    data: bytes

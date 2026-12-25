@@ -4,6 +4,7 @@
 #include "rc3ds/discovery.h"
 #include "rc3ds/server.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -38,6 +39,7 @@ typedef struct {
     int discovery;
     int client;
     uint64_t next_announce_ms;
+    atomic_uint heard;
     uint8_t incoming[RC3DS_SERVER_INCOMING_SIZE];
     uint8_t outgoing[RC3DS_SERVER_OUTGOING_SIZE];
     uint8_t chunk[RC3DS_ENDPOINT_READ_CHUNK_SIZE];
@@ -55,6 +57,9 @@ void rc3ds_endpoint_step(rc3ds_endpoint *endpoint, int timeout_ms);
 uint16_t rc3ds_endpoint_port(const rc3ds_endpoint *endpoint);
 bool rc3ds_endpoint_discoverable(const rc3ds_endpoint *endpoint);
 bool rc3ds_endpoint_connected(const rc3ds_endpoint *endpoint);
+
+/* Counts what hosts sent so far, whoever they are. Any thread may ask. */
+uint32_t rc3ds_endpoint_heard(const rc3ds_endpoint *endpoint);
 
 void rc3ds_endpoint_close(rc3ds_endpoint *endpoint);
 

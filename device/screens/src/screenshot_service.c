@@ -172,6 +172,25 @@ void rc3ds_screenshot_service_take_changes(void *context, const rc3ds_request *r
     answer_with_changes(service, request);
 }
 
+bool rc3ds_screenshot_service_serve(rc3ds_screenshot_service *service, const rc3ds_screen *picture,
+                                    rc3ds_span *block)
+{
+    uint32_t size = rc3ds_screen_size(picture);
+
+    rc3ds_screenshot_service_finish(service);
+    service->has_screenshot = false;
+    if (!reserve(service, size))
+        return false;
+    rc3ds_screen_copy(service->pixels, picture);
+    rc3ds_picture alone = {
+        .pixels = service->pixels, .top_size = size, .top_format = picture->format};
+    if (!rc3ds_screen_encode(&service->encoder, &alone, &service->served))
+        return false;
+    service->has_screenshot = true;
+    *block = service->served;
+    return true;
+}
+
 void rc3ds_screenshot_service_read(void *context, const rc3ds_request *request)
 {
     rc3ds_screenshot_service *service = context;

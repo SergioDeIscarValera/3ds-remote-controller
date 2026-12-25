@@ -41,6 +41,11 @@ void rc3ds_screenshot_service_take(void *service, const rc3ds_request *request);
 void rc3ds_screenshot_service_take_changes(void *service, const rc3ds_request *request);
 void rc3ds_screenshot_service_read(void *service, const rc3ds_request *request);
 
+/* Encodes a copy of the picture as lz4_delta and serves it as the last screenshot. Returns
+   false without memory for it; otherwise *block holds it until the next picture. */
+bool rc3ds_screenshot_service_serve(rc3ds_screenshot_service *service, const rc3ds_screen *picture,
+                                    rc3ds_span *block);
+
 /* Returns once no picture is in the making and all who asked for one have their answer. */
 void rc3ds_screenshot_service_finish(rc3ds_screenshot_service *service);
 

@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define RC3DS_PACER_FREE UINT32_MAX
+#define RC3DS_PACER_AS_TOLD (UINT32_MAX - 1u)
 #define RC3DS_PACER_SHORT_STEP 60
 
 /* Whether the game runs freely, holds at the start of its next frame, or runs
@@ -52,7 +53,8 @@ bool rc3ds_pacer_ends_a_step(rc3ds_pacer *pacer);
 uint32_t rc3ds_pacer_started(rc3ds_pacer *pacer);
 
 /* Puts the game before the frame that started counts, for one that goes back to it, to
-   hold after to_run more or never if that is RC3DS_PACER_FREE. */
+   hold after to_run more or never if that is RC3DS_PACER_FREE. RC3DS_PACER_AS_TOLD leaves
+   the order it has, which another thread may be giving now. */
 void rc3ds_pacer_place(rc3ds_pacer *pacer, uint32_t started, uint32_t to_run);
 
 /* frame counts the frames that ended before the current one started. */
