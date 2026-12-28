@@ -270,11 +270,13 @@ RC3DS_HOST=192.168.1.64 uv run pytest -m hardware
 
 ## From an agent
 
-To give Claude Code the same operations as MCP tools:
+To give Claude Code the same operations as MCP tools, run this in the folder of your game:
 
 ```sh
-claude mcp add rc3ds -- uv run --directory "$PWD/host" --extra mcp rc3ds-mcp
+claude mcp add --scope local rc3ds -- uvx --from "rc3ds[mcp] @ git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.6.0#subdirectory=host" rc3ds-mcp
 ```
+
+With `--scope user` it is there in all your projects. From a clone of this repository, `uv run --directory "$PWD/host" --extra mcp rc3ds-mcp` runs the server as it is in the clone.
 
 Or install the plugin, which registers the same server and adds skills that tell the agent how to build and deploy a game, test it with scenarios, debug a crash and measure performance:
 
@@ -282,6 +284,8 @@ Or install the plugin, which registers the same server and adds skills that tell
 claude plugin marketplace add SergioDeIscarValera/3ds-remote-controller
 claude plugin install rc3ds@3ds-remote-controller
 ```
+
+Claude Code starts the server with every session, called or not, and it takes some 100 MB. Programs that run Claude Code can hold back the servers added with `claude mcp add` until a tool is called, as [Mr. Wolf](https://github.com/SergioDeIscarValera/mr-wolf) does, but not those of a plugin.
 
 Then ask for the job in plain words: *"Install build/game.cia, press A three times, take a screenshot, and tell me whether the p95 frame time stays under 16.8 ms."* The agent finds the console, installs, plays the input, looks at both screens and reads the numbers. Before the game runs, `take_screenshot` shows it the agent's screens, so it sees what the console is doing. When the game crashes, it reads the crash report and goes to the line. It then takes the game back a few frames, puts the fix in and plays them again.
 
