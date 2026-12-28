@@ -73,7 +73,7 @@ cd host
 uv run rc3ds bootstrap path/to/rc3ds-agent.cia --qr agent-qr.png
 ```
 
-The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.6.0#subdirectory=host" rc3ds discover`.
+The commands here run from the `host` directory of a checkout. Without one, `uvx` runs the released command line: `uvx --from "git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.6.1#subdirectory=host" rc3ds discover`.
 
 After that, the agent app must be open on the console, on the same network as the host. Commands find the console by themselves; `--host` or `RC3DS_HOST` choose one by address.
 
@@ -273,7 +273,7 @@ RC3DS_HOST=192.168.1.64 uv run pytest -m hardware
 To give Claude Code the same operations as MCP tools, run this in the folder of your game:
 
 ```sh
-claude mcp add --scope local rc3ds -- uvx --from "rc3ds[mcp] @ git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.6.0#subdirectory=host" rc3ds-mcp
+claude mcp add --scope local rc3ds -- uvx --from "rc3ds[mcp] @ git+https://github.com/SergioDeIscarValera/3ds-remote-controller@v0.6.1#subdirectory=host" rc3ds-mcp
 ```
 
 With `--scope user` it is there in all your projects. From a clone of this repository, `uv run --directory "$PWD/host" --extra mcp rc3ds-mcp` runs the server as it is in the clone.
