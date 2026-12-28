@@ -361,7 +361,9 @@ class DirectoryItem(BaseModel):
     size_bytes: int
 
 
-server: MCPServer[Any] = MCPServer("rc3ds", instructions=INSTRUCTIONS, version=version("rc3ds"))
+server: MCPServer[Any] = MCPServer(
+    "rc3ds", instructions=INSTRUCTIONS, version=version("rc3ds"), subscriptions=False
+)
 
 
 def _hex(title_id: int) -> str:

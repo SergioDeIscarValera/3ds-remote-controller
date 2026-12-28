@@ -94,6 +94,20 @@ async def test_lists_the_tools_with_their_hints() -> None:
     assert all(tools[name].description for name in TOOLS)
 
 
+async def test_offers_nothing_that_has_a_session_keep_it_running() -> None:
+    async with Client(server) as client:
+        capabilities = client.server_capabilities
+
+    assert capabilities.tools is not None
+    assert capabilities.resources is not None
+    assert capabilities.prompts is not None
+    assert not capabilities.tools.list_changed
+    assert not capabilities.resources.list_changed
+    assert not capabilities.resources.subscribe
+    assert not capabilities.prompts.list_changed
+    assert not capabilities.experimental
+
+
 async def test_console_info_describes_the_device(host: str) -> None:
     result = await call("console_info", {"host": host})
 

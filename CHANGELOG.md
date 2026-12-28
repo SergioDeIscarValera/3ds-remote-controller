@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1, 2026-12-28
+
+The MCP server can wait until it is called, which spares its memory in the sessions that never do. The agent and the probe have no change.
+
+### Host
+
+- `rc3ds-mcp` no longer offers subscriptions to lists that never change. Claude Code took them up, so the server had to run for the whole session. A program that starts servers at their first call, as Mr. Wolf does since its version 0.26.0, can do so with this one now: 16 MB in place of 107 in a session that calls none of its tools.
+- The README tells how to add the server to one game or to all your projects with `claude mcp add`, without a clone. A server that comes with the plugin still starts with every session.
+
 ## 0.6.0, 2026-12-25
 
 Frames in a row, as the player sees them, and variables that are read without stopping the game. Install the new agent and build a game again with this version's probe.
